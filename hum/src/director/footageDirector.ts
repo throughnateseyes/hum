@@ -38,7 +38,7 @@ import { notesOf, ownMedia, recallNotes, unwatched, watchMedia } from './media';
 import { beginTiming, landable, readClips, timeCut } from './footageTiming';
 import type { AccentKind, Wanted } from '../timing';
 import { SIGNATURE_LINES, SIGNATURE_OPS, readRecipe, setSignature, type SignatureRecipe } from '../shot/treatments/signature';
-import { beginRhymes, findRhymes, type Rhyme } from './matchCuts';
+import { beginRhymes, bestRhyme, findRhymes, type Rhyme } from './matchCuts';
 import { footageNeed } from '../shot/sequence';
 import { runOfCut } from './footageTiming';
 
@@ -578,6 +578,8 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
   }
   // the match cuts Claude chose: the two clips and their seconds either side of a part boundary
   const pinned = pinRhymes(got, rest, rhymes, open, secs);
+  // Claude placed none: cut on the strongest rhymes its own neighbouring pictures already make (only the seconds change)
+  if (!pinned.size) for (const [k, v] of ownRhymes(got, open, sigPart)) pinned.set(k, v);
   const timed = timeCut(
     { ...cut, shotAt: (i) => layShot(open.has(i) ? (got.get(i)?.shot ?? rest[i]) : cut.plan.shots?.[i], cut.hand?.[i]) },
     { open, free: new Set([...open].filter((i) => !got.has(i))), wanted: new Map([...got].flatMap(([i, g]) => (g.wanted ? [[i, g.wanted] as const] : []))) },
@@ -608,6 +610,8 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
     }
     pinned.set(i, { ...p, from: Math.round((p.end - need) * 100) / 100 });
   }
+  // of the ones code found by itself, only the strongest few that fit
+  [...pinned].filter(([, p]) => p.rhyme === 'own' && p.end !== undefined).slice(OWN_RHYMES).forEach(([i]) => (pinned.delete(i), pinned.delete(i + 1)));
   const cues: ShotCue[] = cut.analysis.sections.flatMap((sec, i) => {
     const g = got.get(i);
     const shot = final(i);
@@ -671,6 +675,43 @@ function pinRhymes(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, r
     const says = `match cut: ${r.saw}`;
     out.set(i - 1, { clip: r.a, from: 0, end: r.at, rhyme: r.key, why: says });
     out.set(i, { clip: r.b, from: r.bt, rhyme: r.key, why: says });
+  }
+  return out;
+}
+
+/** the most match cuts code makes by itself, and how strong a rhyme must be for it */
+const OWN_RHYMES = 2;
+const OWN_SCORE = 0.55;
+
+/**
+ * Match cuts in Claude's own cut: neighbouring parts whose pictures (as Claude chose them) are two clips
+ * that rhyme strongly somewhere. Only parts in the quiet styles (inside or plain, no treatment) and never
+ * the signature, so no exception Claude placed on purpose is undone; the strongest first, apart from each other.
+ */
+function ownRhymes(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, open: Set<number>, sigPart: number): Map<number, Pin> {
+  const quiet = (i: number) => {
+    const g = got.get(i);
+    return !!g && open.has(i) && i !== sigPart && (g.shot.style === 'inside' || g.shot.style === 'plain') && (g.shot.treatment ?? 'none') === 'none';
+  };
+  const found: { i: number; r: Rhyme }[] = [];
+  for (const i of [...got.keys()].sort((x, y) => x - y)) {
+    if (!quiet(i) || !quiet(i - 1)) continue;
+    const a = got.get(i - 1)!.shot.media?.[0];
+    const b = got.get(i)!.shot.media?.[0];
+    const r = a && b && a !== b ? bestRhyme(a, b) : null;
+    if (r && r.score >= OWN_SCORE) found.push({ i, r });
+  }
+  const out = new Map<number, Pin>();
+  const used = new Set<string>();
+  // (one more than wanted: the part before may turn out to have too little clip before its second)
+  for (const { i, r } of found.sort((x, y) => y.r.score - x.r.score)) {
+    if (out.size >= (OWN_RHYMES + 1) * 2) break;
+    // (each rhyme once: the same two seconds cut together twice is a repeat, not a rhyme)
+    if ([i - 2, i - 1, i, i + 1].some((k) => out.has(k)) || used.has(`${r.a}>${r.b}`)) continue;
+    used.add(`${r.a}>${r.b}`);
+    const says = `match cut: ${r.saw}`;
+    out.set(i - 1, { clip: r.a, from: 0, end: r.at, rhyme: 'own', why: says });
+    out.set(i, { clip: r.b, from: r.bt, rhyme: 'own', why: says });
   }
   return out;
 }

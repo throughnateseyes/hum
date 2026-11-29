@@ -61,6 +61,9 @@ export interface Rhyme {
 }
 
 const looked = new Map<string, Frame[]>();
+/** the strongest rhyme out of one clip into another, from the last findRhymes */
+const best = new Map<string, Rhyme>();
+export const bestRhyme = (a: string, b: string): Rhyme | null => best.get(`${a}>${b}`) ?? null;
 const looking = new Map<string, Promise<Frame[]>>();
 
 const wait = (v: HTMLVideoElement, ev: string, ms: number) =>
@@ -271,6 +274,9 @@ export async function findRhymes(clips: ClipAsset[], ms = 8000): Promise<Rhyme[]
     }),
   );
   cands.sort((x, y) => y.score - x.score);
+  // the best for every ordered pair of clips, for code to cut on where Claude's own neighbouring pictures already rhyme
+  best.clear();
+  for (const c of cands) if (!best.has(`${c.a}>${c.b}`)) best.set(`${c.a}>${c.b}`, c);
   // a spread of them: one per pair of clips either way, and never the same second twice
   const out: Rhyme[] = [];
   const pairs = new Set<string>();
