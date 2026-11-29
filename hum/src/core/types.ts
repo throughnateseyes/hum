@@ -427,6 +427,8 @@ export interface PartShot {
   say?: string;
   /** Inside only: the 3D form that stands in the picture, 'none' for none (missing: by the song; inside/formIds.ts) */
   form?: string;
+  /** Inside only: how the camera moves through the place, from its depth: 'still', 'push', 'snap', 'drift', 'orbit' (missing: by the moment; inside/cameraIds.ts) */
+  camera?: string;
   /** Inside only: a drawing that stands in the picture (null: none here, over the director's) */
   drawn?: DrawnShot | null;
   /** a kept part's place when it was kept (its number, and the number of its first shot): what is arranged by place stays as it was */

@@ -431,3 +431,42 @@ void main() {
   gl_FragColor = vec4(mix(c, uFlashC, uFlash), 1.0);
 }
 `;
+
+/**
+ * The picture as the shot's own camera sees it, once it has moved away from the clip's (cameraIds.ts).
+ * Each frame point looks back along its ray into the clip as it was: from the nearest it could be to the
+ * farthest, the first point of the clip that is at least that near is what it sees. What is near slides
+ * further than what is far, and the near things hide what is behind them. Draws the nearness (uMode 0,
+ * as near as it now is) or the picture (1).
+ */
+export const WARP = /* glsl */ `
+precision highp float;
+varying vec2 vUv;
+uniform sampler2D tNearSrc, tBedSrc;
+// the clip lens's vanishing terms, the slide across in frame units at nearness 1, the turn back, the push
+uniform vec2 uE, uA, uC;
+uniform float uPush, uMode;
+vec2 back(vec2 base, float n) { return (base * (1.0 - uPush * n) + uA * n - uE) * 0.5 + 0.5; }
+void main() {
+  vec2 base = vUv * 2.0 - 1.0 + uE - uC;
+  const int N = 40;
+  float was = 1.0 + 1.0 / float(N - 1);
+  float hit = 0.0;
+  for (int i = 0; i < N; i++) {
+    float n = 1.0 - float(i) / float(N - 1);
+    if (texture2D(tNearSrc, back(base, n)).r >= n) { hit = n; break; }
+    was = n;
+  }
+  // between the last miss and the first hit
+  float lo = hit, hi = was;
+  for (int i = 0; i < 5; i++) {
+    float m = (lo + hi) * 0.5;
+    if (texture2D(tNearSrc, back(base, m)).r >= m) lo = m; else hi = m;
+  }
+  vec2 uv = back(base, lo);
+  if (uMode < 0.5) {
+    float n = texture2D(tNearSrc, uv).r;
+    gl_FragColor = vec4(n / max(0.1, 1.0 - uPush * n), 0.0, 0.0, 1.0);
+  } else gl_FragColor = texture2D(tBedSrc, uv);
+}
+`;

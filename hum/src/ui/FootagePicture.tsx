@@ -26,6 +26,7 @@ import { useState } from 'react';
 import type { ParamDef, PartShot, TrackAnalysis } from '../core/types';
 import { getScene } from '../scenes';
 import { FORM_IDS, FORMS, isForm } from '../inside/formIds';
+import { CAMERA_IDS, CAMERAS, isCamera } from '../inside/cameraIds';
 import { offIn, styleOn, treatmentOn } from '../shot/graphics';
 import { activeFinish } from '../state/direction';
 import { inked } from '../state/inks';
@@ -231,6 +232,7 @@ export function FootagePicture({ t, busy, headingId }: { t: ShotTarget; busy: bo
 
   const inks = common(shots.map((r) => r?.inks ?? null));
   const form = common(shots.map((r) => r?.form ?? null));
+  const camera = common(shots.map((r) => r?.camera ?? null));
   const graphics = common(shots.map((r) => r?.graphics ?? null));
 
   // a style or treatment picked for these shots that their graphics don't allow
@@ -344,6 +346,23 @@ export function FootagePicture({ t, busy, headingId }: { t: ShotTarget; busy: bo
                 tryOn={(v) => tryOnShot(t, { form: v === 'song' ? undefined : v })}
               />
               {style !== 'inside' && isForm(form) && <p className="pp-note pp-hint">Forms stand in Inside shots. Pick the Inside style to see it.</p>}
+
+              <div className="pp-sub-h pp-gap">
+                <span>Camera</span>
+                <span>{camera === MIXED ? 'Mixed' : isCamera(camera) ? CAMERAS[camera].label : 'By the moment'}</span>
+              </div>
+              <Seg
+                value={camera === MIXED ? MIXED : (camera ?? 'moment')}
+                options={[
+                  { v: 'moment', label: 'By the moment', tip: "Hum moves into the clip's depth the way the part feels: a push on a build, a snap on a drop" },
+                  ...CAMERA_IDS.map((id) => ({ v: id as string, label: CAMERAS[id].label, tip: CAMERAS[id].tip })),
+                ]}
+                cols={3}
+                disabled={busy}
+                label={`Camera in ${t.scope}`}
+                onChange={(v) => t.set({ camera: v === 'moment' ? undefined : v })}
+                tryOn={(v) => tryOnShot(t, { camera: v === 'moment' ? undefined : v })}
+              />
             </>
           )}
 
