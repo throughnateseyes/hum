@@ -54,6 +54,8 @@ import type { FormWish } from '../inside/formIds';
 import { drawnKey, type Room } from '../inside/drawnIds';
 
 export interface StageClip {
+  /** the clip's or photo's id in the library (the cut-out model reads its file by it) */
+  id?: string;
   /** the video behind it; null for a still stand-in picture */
   footage: Footage | null;
   texture: THREE.Texture;
@@ -803,16 +805,19 @@ export class ShotStage {
   /** the subject of the shot's own clip at the frame shown at song time t (null: not found yet) */
   private subjectOf(rig: Rig, t: number) {
     const scene = rig.clip?.reading?.scene ?? null;
-    if (!scene) return null;
-    const m = maskFor({ id: scene.id, scene }, rig.clip!.footage ? rig.curve.footage(t) : 0);
+    const id = rig.clip?.id ?? scene?.id;
+    if (!id) return null;
+    // a sticker is one person; the other treatments take everyone found
+    const m = maskFor({ id, scene }, rig.clip!.footage ? rig.curve.footage(t) : 0, { one: rig.treatment === 'cutouts' });
     return m && m.area > 0.004 ? m : null;
   }
 
   /** a clip's still with its subject, for Cutouts (none while its depth there is not read) */
   private stillSubject(c: StageClip): SubjectPicture[] {
     const scene = c.reading?.scene ?? null;
-    if (!scene) return [];
-    const m = maskFor({ id: `${scene.id}#still`, scene }, c.footage ? c.duration * STILL_AT : 0);
+    const id = c.id ?? scene?.id;
+    if (!id) return [];
+    const m = maskFor({ id: `${id}#still`, scene }, c.footage ? c.duration * STILL_AT : 0, { one: true });
     if (!m || m.area < 0.004) return [];
     return [{ texture: c.footage ? (c.still ?? c.texture) : c.texture, aspect: c.aspect, mask: m.texture, box: m.box }];
   }

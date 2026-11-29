@@ -193,9 +193,17 @@ export interface SubjectPicture {
 
 export type SubjectKind = 'echo' | 'stepout' | 'cutouts';
 
+/** the subject's mask, small, to find where they stand on screen (Step out places its window from it) */
+const PEEK_W = 48;
+const PEEK_H = 27;
+
 export class Subject {
   readonly material: THREE.ShaderMaterial;
   readonly capture: THREE.ShaderMaterial;
+  private peekRT: THREE.WebGLRenderTarget | null = null;
+  private readonly peekPx = new Uint8Array(PEEK_W * PEEK_H * 4);
+  /** where the subject stood on screen when the shot's window began to close: x0, y0, x1, y1 (uv, v up) */
+  private placed: { key: string; box: [number, number, number, number] | null; tries: number } = { key: '', box: null, tries: 0 };
   private ring: { rt: THREE.WebGLRenderTarget; tick: number; key: string }[] = [];
   private readonly clone = Array.from({ length: MAX_CLONES }, () => new THREE.Vector4());
   private readonly cut = Array.from({ length: MAX_CUTS }, () => new THREE.Vector4());
@@ -262,8 +270,8 @@ export class Subject {
     const kick = hitsBefore(f.kicks, f.t, f.shotStart);
     u.uPulse.value = Math.exp(-kick.since / (f.beat * 0.5));
     if (kind === 'echo') this.echo(f, w, h, o, kick);
-    else if (kind === 'stepout') this.stepout(f);
-    else this.cutouts(f, o.pictures, kick);
+    else if (kind === 'stepout') this.stepout(f, o);
+    else this.cutouts(f, w, h, o.pictures, kick);
   }
 
   private echo(f: TreatFrame, w: number, h: number, o: { renderer: THREE.WebGLRenderer; quad: Quad; bed: THREE.Texture; maskBed: THREE.Texture; key: string }, kick: { n: number; since: number }) {
@@ -315,18 +323,63 @@ export class Subject {
     }
   }
 
-  private stepout(f: TreatFrame) {
+  /** the subject's box on screen, read once per shot from the mask as drawn (a few tries while it comes in) */
+  private screenBox(o: { renderer: THREE.WebGLRenderer; quad: Quad; maskBed: THREE.Texture; key: string }): [number, number, number, number] | null {
+    if (this.placed.key === o.key && (this.placed.box || this.placed.tries >= 12)) return this.placed.box;
+    if (this.placed.key !== o.key) this.placed = { key: o.key, box: null, tries: 0 };
+    this.placed.tries++;
+    this.peekRT ??= new THREE.WebGLRenderTarget(PEEK_W, PEEK_H, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    this.capture.uniforms.tBed.value = o.maskBed;
+    this.capture.uniforms.tMaskBed.value = o.maskBed;
+    const was = o.renderer.getRenderTarget();
+    o.quad.draw(o.renderer, this.capture, this.peekRT);
+    o.renderer.readRenderTargetPixels(this.peekRT, 0, 0, PEEK_W, PEEK_H, this.peekPx);
+    o.renderer.setRenderTarget(was);
+    let x0 = PEEK_W;
+    let x1 = -1;
+    let y0 = PEEK_H;
+    let y1 = -1;
+    let n = 0;
+    for (let y = 0; y < PEEK_H; y++)
+      for (let x = 0; x < PEEK_W; x++) {
+        const i = (y * PEEK_W + x) * 4;
+        // (the capture writes the mask times the picture's alpha into alpha)
+        if (this.peekPx[i + 3] < 128) continue;
+        n++;
+        if (x < x0) x0 = x;
+        if (x > x1) x1 = x;
+        if (y < y0) y0 = y;
+        if (y > y1) y1 = y;
+      }
+    if (n >= 6) this.placed.box = [x0 / PEEK_W, y0 / PEEK_H, (x1 + 1) / PEEK_W, (y1 + 1) / PEEK_H];
+    return this.placed.box;
+  }
+
+  private stepout(f: TreatFrame, o: { renderer: THREE.WebGLRenderer; quad: Quad; maskBed: THREE.Texture; key: string }) {
     const u = this.material.uniforms;
     const len = f.shotEnd - f.shotStart;
     const open = smooth(Math.min(f.beat * 1.5, len * 0.3), f.tau);
     const fallFrom = len > f.beat * 3 ? f.shotEnd - f.beat : f.shotEnd + 1;
     u.uOpen.value = open;
     u.uFall.value = clamp01((f.t - fallFrom) / (f.beat * 0.75));
-    // the window: centred on the focus, its top below the subject's head so they stand out over it
-    const cx = Math.min(0.72, Math.max(0.28, f.focus.x));
-    const top = Math.min(0.66, Math.max(0.4, f.focus.y + 0.02));
-    const ww = 0.25 + 0.04 * unit(f.layout, 3);
-    const target = [cx - ww, 0.1, cx + ww, top];
+    // the window cuts through the subject at the chest and is narrower than they are, so their head and
+    // shoulders stand out over its top and whoever is at the sides steps out past its edges
+    const box = this.screenBox(o);
+    let cx: number;
+    let top: number;
+    let hw: number;
+    if (box) {
+      const [x0, y0, x1, y1] = box;
+      cx = Math.min(0.75, Math.max(0.25, (x0 + x1) / 2));
+      top = Math.min(0.6, Math.max(0.26, y0 + (y1 - y0) * 0.55));
+      hw = Math.min(0.26, Math.max(0.13, (x1 - x0) * 0.32));
+    } else {
+      cx = Math.min(0.72, Math.max(0.28, f.focus.x));
+      top = Math.min(0.55, Math.max(0.3, f.focus.y - 0.12));
+      hw = 0.19 + 0.03 * unit(f.layout, 3);
+    }
+    const bottom = Math.min(0.1, top - 0.18);
+    const target = [cx - hw, bottom, cx + hw, top];
     const ease = 1 - Math.pow(1 - open, 3);
     (u.uWin.value as THREE.Vector4).set(
       target[0] * ease,
@@ -336,7 +389,7 @@ export class Subject {
     );
   }
 
-  private cutouts(f: TreatFrame, pictures: SubjectPicture[], kick: { n: number; since: number }) {
+  private cutouts(f: TreatFrame, w: number, h: number, pictures: SubjectPicture[], kick: { n: number; since: number }) {
     const u = this.material.uniforms;
     const usable = pictures.filter((p) => p.mask).slice(0, 3);
     const tex = ['tP1', 'tP2', 'tP3'];
@@ -374,7 +427,10 @@ export class Subject {
       const [x, y] = order[i].s;
       const jx = (unit(f.layout, bar, i, 5) - 0.5) * 0.05;
       const jy = (unit(f.layout, bar, i, 6) - 0.5) * 0.05;
-      const size = 0.34 + 0.16 * unit(f.layout, bar, i, 7);
+      // a sticker is as tall as a third to a half of the frame, and never wider than about two fifths of it
+      const p = usable[(i + bar) % usable.length];
+      const boxAspect = ((p.box[2] - p.box[0]) * p.aspect) / Math.max(0.02, p.box[3] - p.box[1]);
+      const size = Math.min(0.34 + 0.16 * unit(f.layout, bar, i, 7), (0.42 * (w / h)) / Math.max(0.2, boxAspect));
       const turn = (unit(f.layout, bar, i, 8) - 0.5) * 0.35;
       this.cut[i].set(x + jx, y + jy - 0.08, size, turn);
       this.cutK[i].set(1 + ((i + bar) % usable.length), land, unit(f.layout, bar, i, 9) > 0.5 ? 1 : 0, i);
@@ -387,6 +443,8 @@ export class Subject {
     this.material.dispose();
     this.capture.dispose();
     for (const r of this.ring) r.rt.dispose();
+    this.peekRT?.dispose();
+    this.peekRT = null;
     this.ring = [];
   }
 }

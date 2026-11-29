@@ -221,6 +221,7 @@ export function stillClip(p: PhotoAsset): StageClip {
     palette: paletteFromPixels(g.getImageData(0, 0, 64, 64).data),
     anchors: anchorsOf(p.image, p.width, p.height),
     name: p.name,
+    id: p.id,
     reading: readingOf(p),
   };
   stills.set(p.id, { photo: p, clip });
@@ -542,7 +543,7 @@ class FootageLook implements SceneInstance {
       changed = true;
     }
     if (changed) prune(this.renderer, new Set(clips.map((c) => c.id)), `${this.width}x${this.height}`);
-    const asClip = (c: ClipAsset, p: Player): StageClip => ({ footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c) });
+    const asClip = (c: ClipAsset, p: Player): StageClip => ({ id: c.id, footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c) });
     const ready = wanted.filter((c) => this.held.get(this.poolKey(c.id, false))?.ready);
     const allReady = ready.length === wanted.length;
     const echoReady = wanted.length === 1 && !!this.held.get(this.poolKey(wanted[0].id, true))?.ready;

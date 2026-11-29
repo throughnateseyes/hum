@@ -21,10 +21,16 @@ import * as THREE from 'three';
 import type { ClipScene } from '../depth/types';
 import { momentAt } from '../depth/read';
 
-/** what a masker is handed: the clip's id and its depth reading (null: none yet) */
+/** what a masker is handed: the clip's id, its depth reading (null: none yet) and its file (a model reads the picture) */
 export interface MaskSource {
   id: string;
   scene: ClipScene | null;
+  url?: string;
+}
+
+export interface MaskOptions {
+  /** keep only the one main person (a sticker), not everyone found */
+  one?: boolean;
 }
 
 export interface SubjectMask {
@@ -43,7 +49,7 @@ export interface SubjectMask {
 
 export interface Masker {
   readonly name: string;
-  maskFor(clip: MaskSource, t: number): SubjectMask | null;
+  maskFor(clip: MaskSource, t: number, o?: MaskOptions): SubjectMask | null;
 }
 
 /* ───────── the depth stand-in ───────── */
@@ -58,7 +64,7 @@ interface Cut {
 }
 
 /** find the subject in one depth map (nearness bytes, rows bottom to top) */
-export function cutFromDepth(map: Uint8Array, w: number, h: number): Cut {
+export function cutFromDepth(map: Uint8Array, w: number, h: number, one = false): Cut {
   const n = w * h;
   // what each row's background is: its median nearness, smoothed a little up and down
   const med = new Float32Array(h);
@@ -172,7 +178,7 @@ export function cutFromDepth(map: Uint8Array, w: number, h: number): Cut {
     blobs.push({ score: sum * shape * middle, px, x0, x1, y0, y1, strong });
   }
   blobs.sort((a, b) => b.score - a.score);
-  const kept = blobs.filter((b, i) => i === 0 || (i < 5 && b.score > blobs[0].score * 0.3));
+  const kept = blobs.filter((b, i) => i === 0 || (!one && i < 5 && b.score > blobs[0].score * 0.3));
 
   const bin = new Uint8Array(n);
   let x0 = w;
@@ -267,29 +273,30 @@ class DepthMasker implements Masker {
   /** one texture per clip, filled with the cut at the moment last asked for */
   private readonly out = new Map<string, { texture: THREE.DataTexture; key: string; mask: SubjectMask }>();
 
-  private cut(scene: ClipScene, i: number): Cut | null {
+  private cut(scene: ClipScene, i: number, one: boolean): Cut | null {
     const map = scene.maps[i];
     if (!map) return null;
-    const key = `${scene.id}:${i}`;
+    const key = `${scene.id}:${i}:${one ? 1 : 0}`;
     let c = this.cuts.get(key);
     if (!c) {
-      c = cutFromDepth(map, scene.width, scene.height);
+      c = cutFromDepth(map, scene.width, scene.height, one);
       this.cuts.set(key, c);
       if (this.cuts.size > 400) this.cuts.delete(this.cuts.keys().next().value!);
     }
     return c;
   }
 
-  maskFor(clip: MaskSource, t: number): SubjectMask | null {
+  maskFor(clip: MaskSource, t: number, opts: MaskOptions = {}): SubjectMask | null {
     const s = clip.scene;
+    const one = !!opts.one;
     if (!s || !s.maps.some((m) => m)) return null;
     const mo = momentAt(s, Math.max(0, t));
-    const A = this.cut(s, mo.a);
-    const B = this.cut(s, mo.b) ?? A;
+    const A = this.cut(s, mo.a, one);
+    const B = this.cut(s, mo.b, one) ?? A;
     if (!A || !B) return null;
     const f = Math.round(mo.mix * 8) / 8;
-    const key = `${s.id}:${mo.a}:${mo.b}:${f}`;
-    let o = this.out.get(clip.id);
+    const key = `${s.id}:${mo.a}:${mo.b}:${f}:${one ? 1 : 0}`;
+    let o = this.out.get(`${clip.id}|${one ? 1 : 0}`);
     if (o && o.key === key) return o.mask;
     const w = s.width;
     const h = s.height;
@@ -301,7 +308,7 @@ class DepthMasker implements Masker {
       texture.colorSpace = THREE.NoColorSpace;
       texture.generateMipmaps = false;
       o = { texture, key: '', mask: null as unknown as SubjectMask };
-      this.out.set(clip.id, o);
+      this.out.set(`${clip.id}|${one ? 1 : 0}`, o);
     }
     const data = o.texture.image.data as Uint8Array;
     for (let i = 0; i < w * h; i++) {
@@ -323,19 +330,35 @@ class DepthMasker implements Masker {
   }
 }
 
-let masker: Masker = new DepthMasker();
+const depth = new DepthMasker();
+let masker: Masker = depth;
+/** the cut-out model is loaded the first time a subject is asked for; until it is in (or if it can't
+ *  load) the depth stand-in answers */
+let modelAsked = false;
+function askModel() {
+  if (modelAsked) return;
+  modelAsked = true;
+  void import('./model')
+    .then((m) => m.startModel(depth))
+    .then((model) => {
+      if (model && masker === depth) masker = model;
+    })
+    .catch((err) => console.warn('[hum] the cut-out model could not load; finding people from depth instead', err));
+}
 
 /** the subject of a clip at its second t (null: nothing known yet, e.g. its depth isn't read) */
-export function maskFor(clip: MaskSource, t: number): SubjectMask | null {
-  return masker.maskFor(clip, t);
+export function maskFor(clip: MaskSource, t: number, o?: MaskOptions): SubjectMask | null {
+  askModel();
+  return masker.maskFor(clip, t, o);
 }
 
 /** put another way of finding the subject behind maskFor (a cut-out model, say) */
 export function useMasker(m: Masker) {
+  modelAsked = true;
   masker = m;
 }
 
 export const maskerName = () => masker.name;
 
-/** a fresh depth masker (for trying a change to it in a running page) */
+/** a fresh depth masker (for comparing, or trying a change to it in a running page) */
 export const depthMasker = (): Masker => new DepthMasker();
