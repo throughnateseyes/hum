@@ -12,6 +12,14 @@
  *   collage  one big picture with cut-out fragments of the part's other pictures over it (collage.ts)
  *   trace    the part's pictures pinned up as a tracking board: tiles that slide to a new arrangement
  *            each bar, lines traced from point to point across them, boxes locked on (trace.ts)
+ *   echo     the subject lifted out of the clip: a trail of them behind, and clones of them stepping out
+ *            to either side on every kick, the place left clean (subject.ts)
+ *   stepout  the picture closes into a bordered window and the subject stands out over its edge, then
+ *            the window falls away and leaves them alone (subject.ts)
+ *   cutouts  the subject white-edged on a field, with subjects cut out of the part's other clips landing
+ *            round them on the kicks (subject.ts)
+ *
+ * The last three need the subject found (src/cutout/mask.ts); until it is, the picture plays as it is.
  *
  * Every one is drawn from song time alone (Mosh keeps a field of where each block has been dragged,
  * re-worked from a fixed point whenever the time jumps, so it too is a function of song time).
@@ -19,7 +27,7 @@
 import type { TrackSection } from '../../core/types';
 import { rank, type MomentId, type Serves } from '../../moments';
 
-export const TREATMENT_IDS = ['none', 'mosh', 'sort', 'cells', 'readout', 'collage', 'trace'] as const;
+export const TREATMENT_IDS = ['none', 'mosh', 'sort', 'cells', 'readout', 'collage', 'trace', 'echo', 'stepout', 'cutouts'] as const;
 export type TreatmentId = (typeof TREATMENT_IDS)[number];
 
 export const TREATMENT_NAMES: Record<TreatmentId, string> = {
@@ -30,7 +38,14 @@ export const TREATMENT_NAMES: Record<TreatmentId, string> = {
   readout: 'Readout',
   collage: 'Collage',
   trace: 'Trace',
+  echo: 'Echo',
+  stepout: 'Step out',
+  cutouts: 'Cutouts',
 };
+
+/** the treatments that lift the subject out of the clip (they need its depth read) */
+export const SUBJECT_TREATMENTS: readonly TreatmentId[] = ['echo', 'stepout', 'cutouts'];
+export const isSubjectTreatment = (t: string | undefined) => !!t && (SUBJECT_TREATMENTS as readonly string[]).includes(t);
 
 export const isTreatment = (s: string | undefined): s is TreatmentId => !!s && (TREATMENT_IDS as readonly string[]).includes(s);
 
@@ -43,6 +58,9 @@ export const TREATMENT_SERVES: Record<TreatmentId, Serves> = {
   readout: { held: 1, hush: 1 },
   collage: { release: 1, rush: 1 },
   trace: { lift: 1, drift: 1 },
+  echo: { rush: 2, fury: 2, lift: 2, release: 1, drift: 1 },
+  stepout: { reveal: 3, lift: 2, release: 2, glow: 1 },
+  cutouts: { release: 2, rush: 1, glow: 1 },
 };
 
 /**
@@ -82,7 +100,7 @@ function suits(sec: TrackSection, pictures: number, chosen: boolean): TreatmentI
 export function treatmentForShot(sec: TrackSection, k: number, choice: string, seed: number, prev: TreatmentId | '', pictures: number, chosen = false, moment?: MomentId): TreatmentId {
   if (isTreatment(choice)) return choice;
   if (choice !== 'auto') return 'none';
-  const enough = (t: TreatmentId) => (t !== 'collage' || pictures >= 3) && (t !== 'trace' || pictures >= 2);
+  const enough = (t: TreatmentId) => (t !== 'collage' || pictures >= 3) && (t !== 'cutouts' || pictures >= 2) && (t !== 'trace' || pictures >= 2);
   const list = (moment ? rank(TREATMENT_SERVES, moment, TREATMENT_IDS).filter(enough).slice(0, 3) : suits(sec, pictures, chosen)).filter((s) => s === 'none' || s !== prev);
   if (!list.length) return 'none';
   let h = (Math.floor(seed) * 2654435761 + sec.group * 40503 + k * 97) >>> 0;

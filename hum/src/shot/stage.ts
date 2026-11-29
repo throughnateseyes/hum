@@ -31,7 +31,7 @@ import { usesRing, withMotion, type MotionCurve, type MotionId } from './motion'
 import { FrameRing, RATE, type RingFrame } from './ring';
 import { planFootage, shownOf, type Sequence, type Shot } from './sequence';
 import { SLOW, slowMotionOf, slowMotionUsers, stepping, type SlowMotion } from './slowmo';
-import type { Anchor } from './stills';
+import { STILL_AT, type Anchor } from './stills';
 import { STYLES } from './styles';
 import { GROUND, inkBox, isOverPicture, isType } from './type';
 import { clamp01, dice, easeInCubic, smooth } from './time';
@@ -39,6 +39,9 @@ import type { TreatmentId } from './treatments';
 import { unit, type TreatFrame } from './treatments/common';
 import type { MoshPlan, MoshSegment } from './treatments/mosh';
 import { TreatPass } from './treatments/pass';
+import { isSubjectTreatment } from './treatments';
+import type { SubjectPicture } from './treatments/subject';
+import { maskFor } from '../cutout/mask';
 import { InsidePass } from '../inside/pass';
 import type { InsidePalette } from '../inside/palettes';
 import { insidePalette } from '../inside/palettes';
@@ -309,7 +312,7 @@ export class ShotStage {
       }
       const treatment: TreatmentId = shot.kind === 'footage' ? (shot.treatment ?? 'none') : 'none';
       // Collage's fragments and Trace's other tiles: the shot's other pictures, each once
-      const pieces = treatment === 'collage' || treatment === 'trace' ? [...new Set((shot.extra ?? []).map((i) => o.clips[i % o.clips.length]))].filter((c) => c && c !== clip) : [];
+      const pieces = treatment === 'collage' || treatment === 'trace' || treatment === 'cutouts' ? [...new Set((shot.extra ?? []).map((i) => o.clips[i % o.clips.length]))].filter((c) => c && c !== clip) : [];
       const type: Rig['type'] = [];
       style?.object.traverse((m) => {
         if (isType(m)) type.push({ mesh: m, away: 0 });
@@ -476,7 +479,10 @@ export class ShotStage {
 
   /** the seconds of each clip the inside shots of this run show */
   insideNeeds(): { clip: StageClip; range: [number, number] }[] {
-    return this.rigs.filter((r) => r.shot.style === 'inside' && r.clip).map((r) => ({ clip: r.clip!, range: this.clipRange(r) }));
+    const inside = this.rigs.filter((r) => (r.shot.style === 'inside' || isSubjectTreatment(r.treatment)) && r.clip).map((r) => ({ clip: r.clip!, range: this.clipRange(r) }));
+    // Cutouts: the moment of each clip its still shows, where its subject is cut from
+    const stills = this.rigs.filter((r) => r.treatment === 'cutouts').flatMap((r) => [...(r.clip ? [r.clip] : []), ...r.pieces]).filter((c) => c.footage);
+    return [...inside, ...[...new Set(stills)].map((clip) => ({ clip, range: [Math.max(0, clip.duration * STILL_AT - 0.15), clip.duration * STILL_AT + 0.15] as [number, number] }))];
   }
 
   /** wait for the depth of every inside shot of this run */
@@ -702,7 +708,26 @@ export class ShotStage {
     r.setRenderTarget(target);
     r.setClearColor(this.clear.set(shot.kind === 'card' ? scheme.ink : scheme.paper), 1);
     r.clear(true, true, false);
-    if (shot.kind === 'footage' && rig.treatment !== 'none' && this.treat) {
+    // a subject treatment draws its mask through the same pass as the picture, so the two line up; with
+    // no subject found yet (its depth not read) the shot plays untreated
+    const subject = shot.kind === 'footage' && isSubjectTreatment(rig.treatment) && rig.clip && this.treat ? this.subjectOf(rig, t) : null;
+    if (subject && this.treat && rig.clip) {
+      const state = this.footageState(rig, t, focus.x, zoom);
+      const flash = state.flash;
+      state.flash = 0;
+      r.setRenderTarget(this.treat.bedTarget());
+      r.clear(true, false, false);
+      this.pass.render(r, this.width, this.height, focus, state, bed, mask, { zoom, alpha: true, raw: false });
+      this.pass.setSource(subject.texture, rig.clip.aspect);
+      r.setRenderTarget(this.treat.maskTarget());
+      r.setClearColor(this.black, 0);
+      r.clear(true, false, false);
+      this.pass.render(r, this.width, this.height, focus, state, bed, mask, { zoom, alpha: true, raw: true });
+      if (source) this.pass.setSource(source, rig.clip.aspect);
+      const pictures: SubjectPicture[] = rig.treatment === 'cutouts' ? [rig.clip, ...rig.pieces].flatMap((c) => this.stillSubject(c)) : [];
+      this.treat.render(rig.treatment, this.treatFrame(rig, t, focus, flash), target, { still: !rig.clip.footage, pictures: [], subject: { look: null, pictures, key: `${shot.start}|${shot.layout}` } });
+      r.setRenderTarget(target);
+    } else if (shot.kind === 'footage' && rig.treatment !== 'none' && !isSubjectTreatment(rig.treatment) && this.treat) {
       // a treated shot: the bed goes to the treatment, which breaks it down into the target
       const state = this.footageState(rig, t, focus.x, zoom);
       const flash = state.flash;
@@ -773,6 +798,23 @@ export class ShotStage {
     r.autoClear = autoClear;
     if (inside.spec.sung || inside.spec.hush) noteInside();
     else noteType(r, inside.wordBoxes());
+  }
+
+  /** the subject of the shot's own clip at the frame shown at song time t (null: not found yet) */
+  private subjectOf(rig: Rig, t: number) {
+    const scene = rig.clip?.reading?.scene ?? null;
+    if (!scene) return null;
+    const m = maskFor({ id: scene.id, scene }, rig.clip!.footage ? rig.curve.footage(t) : 0);
+    return m && m.area > 0.004 ? m : null;
+  }
+
+  /** a clip's still with its subject, for Cutouts (none while its depth there is not read) */
+  private stillSubject(c: StageClip): SubjectPicture[] {
+    const scene = c.reading?.scene ?? null;
+    if (!scene) return [];
+    const m = maskFor({ id: `${scene.id}#still`, scene }, c.footage ? c.duration * STILL_AT : 0);
+    if (!m || m.area < 0.004) return [];
+    return [{ texture: c.footage ? (c.still ?? c.texture) : c.texture, aspect: c.aspect, mask: m.texture, box: m.box }];
   }
 
   private treatFrame(rig: Rig, t: number, focus: { x: number; y: number }, flash: number): TreatFrame {
@@ -889,7 +931,7 @@ export function warmShots(renderer: THREE.WebGLRenderer, analysis: TrackAnalysis
   anchors.set(renderer, { stage, target });
   const ids = Object.keys(STYLES).filter((id) => id !== 'card') as Shot['style'][];
   // one shot of every style, and one of every treatment (each on a style, so the pair compiles too)
-  const treats: TreatmentId[] = ['mosh', 'sort', 'cells', 'readout', 'collage', 'trace'];
+  const treats: TreatmentId[] = ['mosh', 'sort', 'cells', 'readout', 'collage', 'trace', 'echo'];
   const shots: Shot[] = [
     ...ids.map((style, i): Shot => ({ index: 0, kind: 'footage', start: i, end: i + 1, footageIndex: 0, arrive: 'hit', leave: 'ramp', rampBeats: 1, colour: 'tinted', style, layout: i, word: 'HUM' })),
     ...treats.map((treatment, i): Shot => ({ index: 0, kind: 'footage', start: ids.length + i, end: ids.length + i + 1, footageIndex: 0, arrive: 'cold', leave: 'cut', rampBeats: 1, colour: 'clean', style: ids[i % ids.length], layout: i, word: 'HUM', treatment, extra: [0] })),

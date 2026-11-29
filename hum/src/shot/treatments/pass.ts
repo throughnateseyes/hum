@@ -11,6 +11,7 @@ import type { TreatmentId } from './index';
 import { Mosh, type MoshPlan } from './mosh';
 import { Readout } from './readout';
 import { Sort } from './sort';
+import { Subject, type SubjectPicture } from './subject';
 import { Trace, type TracePicture } from './trace';
 
 export class TreatPass {
@@ -22,6 +23,8 @@ export class TreatPass {
   private readonly readout = new Readout();
   private readonly collage = new Collage();
   private readonly trace = new Trace();
+  private readonly subject = new Subject();
+  private maskRT: THREE.WebGLRenderTarget | null = null;
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -33,6 +36,12 @@ export class TreatPass {
   bedTarget(): THREE.WebGLRenderTarget {
     this.bedRT ??= new THREE.WebGLRenderTarget(this.width, this.height, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
     return this.bedRT;
+  }
+
+  /** where the stage draws the subject's mask for a subject treatment, through the same footage pass as the bed */
+  maskTarget(): THREE.WebGLRenderTarget {
+    this.maskRT ??= new THREE.WebGLRenderTarget(this.width, this.height, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+    return this.maskRT;
   }
 
   setMoshPlan(plan: MoshPlan, key: string) {
@@ -48,7 +57,7 @@ export class TreatPass {
   }
 
   /** break the bed down into `target` */
-  render(kind: TreatmentId, f: TreatFrame, target: THREE.WebGLRenderTarget | null, extra: { still: boolean; pictures: TracePicture[] }) {
+  render(kind: TreatmentId, f: TreatFrame, target: THREE.WebGLRenderTarget | null, extra: { still: boolean; pictures: TracePicture[]; subject?: { look: THREE.Texture | null; pictures: SubjectPicture[]; key: string } }) {
     const r = this.renderer;
     const w = this.width;
     const h = this.height;
@@ -81,6 +90,12 @@ export class TreatPass {
         this.trace.update(f, w, h, extra.pictures);
         m = this.trace.material;
         break;
+      case 'echo':
+      case 'stepout':
+      case 'cutouts':
+        this.subject.update(kind, f, w, h, { renderer: r, quad: this.quad, bed: this.bedTarget().texture, maskBed: this.maskTarget().texture, look: extra.subject?.look ?? null, pictures: extra.subject?.pictures ?? [], key: extra.subject?.key ?? '' });
+        m = this.subject.material;
+        break;
       default:
         return;
     }
@@ -91,7 +106,7 @@ export class TreatPass {
 
   /** every treatment's material, for compiling them ahead of the first cut */
   materials(): THREE.Material[] {
-    return [this.mosh.material, this.mosh.tick, this.sort.material, this.cells.material, this.readout.coarse, this.readout.material, this.collage.material, this.trace.material];
+    return [this.mosh.material, this.mosh.tick, this.sort.material, this.cells.material, this.readout.coarse, this.readout.material, this.collage.material, this.trace.material, this.subject.material, this.subject.capture];
   }
 
   dispose() {
@@ -103,6 +118,9 @@ export class TreatPass {
     this.readout.dispose();
     this.collage.dispose();
     this.trace.dispose();
+    this.subject.dispose();
+    this.maskRT?.dispose();
+    this.maskRT = null;
     this.quad.dispose();
   }
 }

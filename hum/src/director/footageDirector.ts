@@ -179,6 +179,9 @@ const TREATMENT_LINES: Record<string, string> = {
   readout: 'coarse one-colour pixels with numbered boxes locked on, like a machine looking',
   collage: 'one big picture with cut-out pieces of others over it (give it three or four media)',
   trace: 'pictures pinned up as a tracking board with lines between them (give it two to four media)',
+  echo: 'the person lifted out of their clip: a trail of them behind, and clones of them stepping out to either side on the kicks (a clip with one clear person moving)',
+  stepout: 'the picture closes into a bordered window and the person stands out over its edge, then the window falls away (a clip with one clear person close to the camera)',
+  cutouts: 'a sticker collage: the person white-edged, with people cut out of the other media landing round them on the kicks (give it two to four media with people in them)',
 };
 const MOTION_LINES: Record<string, string> = {
   play: 'plays',

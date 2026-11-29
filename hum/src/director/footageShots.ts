@@ -99,7 +99,7 @@ export function momentShots(plan: VideoPlan, parts: TrackAnalysis, looks: (strin
     const inside = !!plan.paint && (own === 'none' || own === 'auto') && (ownStyle === 'auto' || ownStyle === 'inside' || ownStyle === 'caption') && (k === 0 || (h >>> 4) % 10 < 7);
     if (inside) shot.style = 'inside';
     if (!inside && (own === 'none' || own === 'auto')) {
-      const list = rank(TREATMENT_SERVES, m, TREATMENT_IDS).filter((t) => treatmentOn(t, useStudio.getState().graphicsOff) && (t !== 'collage' || media.length >= 3) && (t !== 'trace' || media.length >= 2));
+      const list = rank(TREATMENT_SERVES, m, TREATMENT_IDS).filter((t) => treatmentOn(t, useStudio.getState().graphicsOff) && (t !== 'collage' || media.length >= 3) && (t !== 'cutouts' || media.length >= 2) && (t !== 'trace' || media.length >= 2));
       // the plain picture most of the time: a treatment is for the moments that want one
       const strong = list.filter((t) => t !== 'none' && (TREATMENT_SERVES[t][m] ?? 0) >= 2 && t !== lastTreat);
       const pick = strong.length && h % 5 < (m === 'fury' ? 3 : 2) ? strong[h % strong.length] : 'none';

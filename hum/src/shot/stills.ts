@@ -15,7 +15,7 @@ export type Anchor = [number, number];
 /** the longest side a grabbed still is kept at */
 const STILL_SIDE = 1280;
 /** where in the clip the still is taken (a share of its length) */
-const STILL_AT = 0.35;
+export const STILL_AT = 0.35;
 
 /** a canvas as a texture the shaders read like any picture */
 export function canvasTexture(c: HTMLCanvasElement): THREE.CanvasTexture {

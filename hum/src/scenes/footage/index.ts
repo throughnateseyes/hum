@@ -62,7 +62,7 @@ import { drawnIn } from '../../inside/cast';
 import { drawnKey } from '../../inside/drawnIds';
 import { readingHeld, readingOf } from '../../inside/readings';
 import { STYLE_IDS, STYLE_NAMES } from '../../shot/styles';
-import { TREATMENT_IDS, TREATMENT_NAMES, type TreatmentId } from '../../shot/treatments';
+import { TREATMENT_IDS, TREATMENT_NAMES, isSubjectTreatment, type TreatmentId } from '../../shot/treatments';
 import { originalOf, parentsOf } from '../../state/planCache';
 import { useStudio } from '../../state/store';
 
@@ -395,7 +395,8 @@ function flatRun(a: TrackAnalysis, deck: StageClip[], deckIds: string[], words: 
 /** the seconds of its clip each inside shot of a run shows, in order */
 export function insideRanges(seq: Sequence): { clip: number; range: [number, number] }[] {
   return seq.shots.flatMap((shot) => {
-    if (shot.style !== 'inside') return [];
+    // Inside shots, and the treatments that lift the subject out (they find it from depth)
+    if (shot.style !== 'inside' && !isSubjectTreatment(shot.treatment)) return [];
     const from = shot.clipFrom ?? 0;
     return [{ clip: shot.footageIndex, range: [Math.max(0, from - 0.1), from + footageNeed(seq, shot) * (shot.clipRate ?? 1) + 0.3] as [number, number] }];
   });
