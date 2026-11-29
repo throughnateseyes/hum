@@ -240,10 +240,19 @@ Work like a director with limited material:
   - note: what we see and why it is here, at most 16 words.
 - paint: the set of colours the whole video is painted in, one id from the list. Words and flat colour stand inside the footage in these colours, so choose the set that suits the song first and sits well with the pictures second.
 
+Then cast it, as an editor does before cutting:
+- cast: who or what comes back across the clips (a person, an animal, a thing, a vehicle, a light), at most four, each with a name a viewer would use ("the man in the grey coat") and the keys it is in. Only what the notes really show; an empty list is honest when nothing comes back.
+- world: where and when it all happens, at most 10 words ("a city crossing at dusk, then night"), from the notes.
+- roles: for every key worth using, what it does in the telling: establishing (shows where we are), character (shows who we follow), detail (a close thing that means something), payoff (the picture the video earns, held back for the moment it pays off), texture (movement between). At most one payoff.
+- signature: the one line or hit that matters most in the whole song, and one treatment you invent for it, seen there and nowhere else, so that moment looks like nothing else in the video. section: its index. words: up to six words of the line as written, or empty for a hit with no words. name: two to four words for the treatment. ops: one to three ingredients from the list that together say what that moment means (hue with isolate, dir with mirror or scan). why: at most 14 words.
+
 Moments:
 ${MOMENT_LINES}
 
 Write plainly, sentence case, no exclamation marks, no dashes used as punctuation. ${DATA_RULE}`;
+
+/** what a picture does in the telling (the story step's roles) */
+const ROLES = ['establishing', 'character', 'detail', 'payoff', 'texture'] as const;
 
 const STORY_TOOL = {
   name: 'write_story',
@@ -255,6 +264,29 @@ const STORY_TOOL = {
       idea: { type: 'string' },
       arc: { type: 'string' },
       paint: { type: 'string', description: 'A colour set id.' },
+      cast: {
+        type: 'array',
+        description: 'At most four.',
+        items: { type: 'object', properties: { name: { type: 'string' }, keys: { type: 'array', items: { type: 'string' } } }, required: ['name', 'keys'] },
+      },
+      world: { type: 'string' },
+      roles: {
+        type: 'array',
+        items: { type: 'object', properties: { key: { type: 'string' }, role: { type: 'string', enum: [...ROLES] } }, required: ['key', 'role'] },
+      },
+      signature: {
+        type: 'object',
+        properties: {
+          section: { type: 'integer' },
+          words: { type: 'string' },
+          name: { type: 'string' },
+          ops: { type: 'array', items: { type: 'string' }, description: 'One to three ingredient ids.' },
+          hue: { type: 'string', enum: ['accent', 'red', 'orange', 'yellow', 'green', 'cyan', 'blue', 'magenta'] },
+          dir: { type: 'string', enum: ['down', 'across', 'up', 'left', 'right'] },
+          why: { type: 'string' },
+        },
+        required: ['section', 'name', 'ops', 'why'],
+      },
       sections: {
         type: 'array',
         items: {
@@ -296,13 +328,14 @@ const story: Step = {
     });
     const plain = line(body.lyrics, 1500);
     const paints = readChoices(body.paints);
+    const ingredients = readChoices(body.ingredients);
     return {
       tier: 'main',
       effort: 'low',
       system: STORY_SYSTEM,
-      prompt: [wishLine(body), Object.hasOwn(MIX_STORY, line(body.mix, 8)) ? MIX_STORY[line(body.mix, 8)] : MIX_STORY.most, `The song:\n${describeSong(body)}${line(body.about, 200) ? `\nWhat it is about: ${line(body.about, 200)}` : ''}`, `Sections:\n${lines.join('\n')}`, plain ? `Lyrics, not timed: "${plain}"` : '', paints.lines ? `Colour sets:\n${paints.lines}` : '', `The person's media:\n${media.lines.join('\n')}`].filter(Boolean).join('\n\n'),
+      prompt: [wishLine(body), Object.hasOwn(MIX_STORY, line(body.mix, 8)) ? MIX_STORY[line(body.mix, 8)] : MIX_STORY.most, `The song:\n${describeSong(body)}${line(body.about, 200) ? `\nWhat it is about: ${line(body.about, 200)}` : ''}`, `Sections:\n${lines.join('\n')}`, plain ? `Lyrics, not timed: "${plain}"` : '', paints.lines ? `Colour sets:\n${paints.lines}` : '', ingredients.lines ? `Signature ingredients:\n${ingredients.lines}` : '', `The person's media:\n${media.lines.join('\n')}`].filter(Boolean).join('\n\n'),
       tool: STORY_TOOL,
-      maxTokens: 4000 + secs.length * 130,
+      maxTokens: 4400 + secs.length * 130,
       finish(output) {
         if (!isObj(output)) return null;
         const idea = line(output.idea, 220);
@@ -322,7 +355,24 @@ const story: Step = {
           });
         }
         const paint = typeof output.paint === 'string' && paints.ids.includes(output.paint) ? output.paint : '';
-        return out.length ? { title: line(output.title, 60), idea, arc: line(output.arc, 320), ...(paint ? { paint } : {}), sections: out } : null;
+        const cast = list(output.cast, 4)
+          .filter(isObj)
+          .map((x) => ({ name: line(x.name, 60), keys: [...new Set(list(x.keys, 6).map(key).filter((k) => media.seconds.has(k)))] }))
+          .filter((x) => x.name && x.keys.length);
+        const roles = list(output.roles, MAX_MEDIA)
+          .filter(isObj)
+          .map((x) => ({ key: key(x.key), role: oneOf(x.role, ROLES, 'texture') }))
+          .filter((x) => media.seconds.has(x.key));
+        const sg = isObj(output.signature) ? output.signature : null;
+        const ops = sg ? [...new Set(list(sg.ops, 3).filter((o): o is string => typeof o === 'string' && ingredients.ids.includes(o)))] : [];
+        const at = sg && typeof sg.section === 'number' && Number.isInteger(sg.section) && sg.section >= 0 && sg.section < secs.length ? sg.section : -1;
+        const signature =
+          sg && ops.length && at >= 0
+            ? { section: at, words: line(sg.words, 60), name: line(sg.name, 40), ops, ...(typeof sg.hue === 'string' ? { hue: line(sg.hue, 10) } : {}), ...(typeof sg.dir === 'string' ? { dir: line(sg.dir, 8) } : {}), why: line(sg.why, 110) }
+            : null;
+        return out.length
+          ? { title: line(output.title, 60), idea, arc: line(output.arc, 320), ...(paint ? { paint } : {}), sections: out, ...(cast.length ? { cast } : {}), ...(line(output.world, 80) ? { world: line(output.world, 80) } : {}), ...(roles.length ? { roles } : {}), ...(signature ? { signature } : {}) }
+          : null;
       },
     };
   },
@@ -379,6 +429,7 @@ const SHOT_PROPS = {
   zoom: { type: 'number', description: '1 to 2.2. Leave out for 1.' },
   say: { type: 'string', description: 'Style inside only, in a part with no words: one to three words, at most 24 letters, to stand in the picture. Usually left out.' },
   lyric: { type: 'string', description: 'Only for a part with words that is not inside, and only to change how they appear.' },
+  rhyme: { type: 'string', description: 'Only on the part a match cut cuts into: the rhyme\'s key. Then leave out from and land here and on the part before.' },
   why: { type: 'string' },
 };
 
@@ -398,6 +449,9 @@ const SHOT_RULES = `How the shots work:
 const SHOTS_SYSTEM = `You are the editor of a music video made from a person's own clips and photos. The idea and a moment for each section are set, and the song is already cut into parts (each part is one shot, its length fixed). For every part marked footage, choose what it shows. You work from an assistant's notes on the pictures.
 
 ${SHOT_RULES}
+- cast and roles, when given: tell it with them, not only with energy. A section new to us opens on an establishing picture before we meet the character; a detail comes after we know whose it is; the character comes back across sections so the viewer follows someone; the payoff picture is seen first where it pays off, never before.
+- rhyme, when rhymes are given: a match cut. Code ends the part before on the rhyme's first clip at its second and opens this part on its second clip at its second, and the cut between parts is already on the beat. Choose one to three where the rhyme means something to the idea (one person becomes another, a light becomes a light), best where a word is sung on the cut or the song lands. Both parts must be footage and next to each other; each rhyme once.
+- the signature part, when one is named: the moment the whole video turns on. Code gives it a treatment of its own; choose the one picture that carries it best (the character, a face, the payoff if it pays off here), style plain, treatment none, motion play, no zoom.
 - Parts marked graphic are cutaways to other looks and need nothing from you. Parts marked set by the person already have their picture: leave them out, and cut around them.
 - Give every other footage part an entry, in order.
 - lyric: how the words appear in a part that has them: subtitle (a quiet caption), sparse (small and quiet), big (a display line), knockout (one word at a time, huge, few words only). Put words where they won't sit on a face or fight words in the picture.
@@ -484,6 +538,7 @@ function cleanShot(x: unknown, o: { open: Map<number, number>; words: Set<number
   const land = typeof x.land === 'number' && Number.isInteger(x.land) && x.land >= 1 && x.land <= (o.moments.get(media[0]) ?? 0) ? x.land : 0;
   const landOn = oneOf(x.landOn, ['', ...LAND_ON] as const, '');
   const why = line(x.why, 110);
+  const rhyme = typeof x.rhyme === 'string' && /^r[1-9]$/.test(x.rhyme) ? x.rhyme : '';
   const say = style === 'inside' && !o.words.has(x.i) ? line(x.say, 28) : '';
   return {
     i: x.i,
@@ -498,6 +553,7 @@ function cleanShot(x: unknown, o: { open: Map<number, number>; words: Set<number
     ...(focused ? { focusX: round(num(x.focusX, 0, 1, 0.5)), focusY: round(num(x.focusY, 0, 1, 0.5)) } : {}),
     ...(typeof x.zoom === 'number' && Number.isFinite(x.zoom) ? { zoom: round(num(x.zoom, 1, 2.2, 1)) } : {}),
     ...(o.words.has(x.i) && (LYRIC as readonly unknown[]).includes(x.lyric) ? { lyric: x.lyric } : {}),
+    ...(rhyme ? { rhyme } : {}),
     ...(why ? { why } : {}),
   };
 }
@@ -519,10 +575,28 @@ function readCut(body: Obj) {
     .filter(Boolean);
   const idea = line(st.idea, 220);
   const arc = line(st.arc, 320);
+  const cast = list(st.cast, 4)
+    .filter(isObj)
+    .map((x) => `${line(x.name, 60)} (${list(x.keys, 6).map(key).filter(Boolean).join(' ')})`)
+    .filter((x) => !x.startsWith(' '));
+  const roles = list(st.roles, MAX_MEDIA)
+    .filter(isObj)
+    .map((x) => (key(x.key) && line(x.role, 14) ? `${key(x.key)} ${line(x.role, 14)}` : ''))
+    .filter(Boolean);
+  const sig = isObj(body.signature) && typeof body.signature.part === 'number' ? body.signature : null;
+  const rhymes = list(body.rhymes, 8)
+    .filter(isObj)
+    .map((x) => (/^r[1-9]$/.test(String(x.key)) && key(x.a) && key(x.b) ? `${String(x.key)}: out of ${key(x.a)} at ${round(num(x.at, 0, 36000, 0), 10)}s into ${key(x.b)} at ${round(num(x.bt, 0, 36000, 0), 10)}s, ${line(x.saw, 120)} (strength ${round(num(x.score, 0, 2, 0))})` : ''))
+    .filter(Boolean);
   const text = [
     wishLine(body),
     idea ? `Idea: ${idea}${arc ? `\nArc: ${arc}` : ''}` : '',
+    line(st.world, 80) ? `World: ${line(st.world, 80)}` : '',
+    cast.length ? `Cast (who or what comes back): ${cast.join('; ')}` : '',
+    roles.length ? `Roles of the pictures: ${roles.join(', ')}` : '',
     sections.length ? sections.join('\n') : '',
+    sig ? `Signature: part ${Math.round(num(sig.part, 0, 400, 0))} is the moment the video turns on${line(sig.words, 60) ? `, the line "${line(sig.words, 60)}"` : ''}. Its treatment, ${line(sig.name, 40) || 'the signature'}, is seen only there: ${line(sig.why, 110)}` : '',
+    rhymes.length ? `Rhymes (match cuts measured between the clips):\n${rhymes.join('\n')}` : '',
     `Styles (graphics over the picture):\n${styles.lines}`,
     `Treatments (the picture itself):\n${treatments.lines}`,
     `Motions (clips only):\n${motions.lines}`,

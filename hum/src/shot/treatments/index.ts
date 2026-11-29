@@ -20,9 +20,11 @@ import type { TrackSection } from '../../core/types';
 import { rank, type MomentId, type Serves } from '../../moments';
 
 export const TREATMENT_IDS = ['none', 'mosh', 'sort', 'cells', 'readout', 'collage', 'trace'] as const;
-export type TreatmentId = (typeof TREATMENT_IDS)[number];
+/** the treatments on offer; 'signature' is the one a video has only once, never offered (signature.ts) */
+export type OfferedTreatment = (typeof TREATMENT_IDS)[number];
+export type TreatmentId = OfferedTreatment | 'signature';
 
-export const TREATMENT_NAMES: Record<TreatmentId, string> = {
+export const TREATMENT_NAMES: Record<OfferedTreatment, string> = {
   none: 'None',
   mosh: 'Mosh',
   sort: 'Sort',
@@ -32,10 +34,10 @@ export const TREATMENT_NAMES: Record<TreatmentId, string> = {
   trace: 'Trace',
 };
 
-export const isTreatment = (s: string | undefined): s is TreatmentId => !!s && (TREATMENT_IDS as readonly string[]).includes(s);
+export const isTreatment = (s: string | undefined): s is OfferedTreatment => !!s && (TREATMENT_IDS as readonly string[]).includes(s);
 
 /** the moments each treatment serves (src/moments): 3 made for it, 2 good, 1 now and then */
-export const TREATMENT_SERVES: Record<TreatmentId, Serves> = {
+export const TREATMENT_SERVES: Record<OfferedTreatment, Serves> = {
   none: { ache: 3, hush: 3, held: 3, lift: 3, rush: 3, release: 3, float: 3, glow: 3, drift: 3, reveal: 3, aftermath: 3, fury: 1 },
   mosh: { fury: 3, release: 2, float: 1, aftermath: 1 },
   sort: { rush: 2, fury: 2, lift: 1 },
@@ -49,21 +51,21 @@ export const TREATMENT_SERVES: Record<TreatmentId, Serves> = {
  * The treatments that suit a part, best first (Auto). Trace leads when the part has several pictures
  * of its own chosen, and comes into builds and breaks (with one picture its tiles are crops of it).
  */
-function suits(sec: TrackSection, pictures: number, chosen: boolean): TreatmentId[] {
+function suits(sec: TrackSection, pictures: number, chosen: boolean): OfferedTreatment[] {
   const e = sec.energy;
-  const collage: TreatmentId[] = pictures >= 3 ? ['collage'] : [];
-  const lead: TreatmentId[] = chosen && pictures >= 2 && sec.label !== 'intro' && sec.label !== 'outro' ? ['trace'] : [];
+  const collage: OfferedTreatment[] = pictures >= 3 ? ['collage'] : [];
+  const lead: OfferedTreatment[] = chosen && pictures >= 2 && sec.label !== 'intro' && sec.label !== 'outro' ? ['trace'] : [];
   switch (sec.label) {
     case 'chorus':
     case 'drop':
-      return [...lead, ...(e > 0.6 ? (['mosh', 'sort', ...collage] as TreatmentId[]) : (['sort', 'mosh', 'none'] as TreatmentId[]))];
+      return [...lead, ...(e > 0.6 ? (['mosh', 'sort', ...collage] as OfferedTreatment[]) : (['sort', 'mosh', 'none'] as OfferedTreatment[]))];
     case 'build':
       return pictures >= 2 ? ['trace', 'cells', 'sort'] : ['cells', 'sort', 'trace', 'readout'];
     case 'break':
     case 'bridge':
       return pictures >= 3 ? ['trace', 'readout', 'cells', ...collage] : ['readout', 'trace', 'cells', ...collage];
     case 'verse':
-      return [...lead, ...(e > 0.55 ? (['sort', 'none', 'cells'] as TreatmentId[]) : (['none', 'readout', 'none'] as TreatmentId[]))];
+      return [...lead, ...(e > 0.55 ? (['sort', 'none', 'cells'] as OfferedTreatment[]) : (['none', 'readout', 'none'] as OfferedTreatment[]))];
     case 'intro':
     case 'outro':
       return ['none', 'readout'];
@@ -80,9 +82,9 @@ function suits(sec: TrackSection, pictures: number, chosen: boolean): TreatmentI
  * `moment`: what the part is meant to feel like; its own treatments are then drawn from.
  */
 export function treatmentForShot(sec: TrackSection, k: number, choice: string, seed: number, prev: TreatmentId | '', pictures: number, chosen = false, moment?: MomentId): TreatmentId {
-  if (isTreatment(choice)) return choice;
+  if (isTreatment(choice) || choice === 'signature') return choice;
   if (choice !== 'auto') return 'none';
-  const enough = (t: TreatmentId) => (t !== 'collage' || pictures >= 3) && (t !== 'trace' || pictures >= 2);
+  const enough = (t: OfferedTreatment) => (t !== 'collage' || pictures >= 3) && (t !== 'trace' || pictures >= 2);
   const list = (moment ? rank(TREATMENT_SERVES, moment, TREATMENT_IDS).filter(enough).slice(0, 3) : suits(sec, pictures, chosen)).filter((s) => s === 'none' || s !== prev);
   if (!list.length) return 'none';
   let h = (Math.floor(seed) * 2654435761 + sec.group * 40503 + k * 97) >>> 0;

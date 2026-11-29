@@ -889,7 +889,7 @@ export function warmShots(renderer: THREE.WebGLRenderer, analysis: TrackAnalysis
   anchors.set(renderer, { stage, target });
   const ids = Object.keys(STYLES).filter((id) => id !== 'card') as Shot['style'][];
   // one shot of every style, and one of every treatment (each on a style, so the pair compiles too)
-  const treats: TreatmentId[] = ['mosh', 'sort', 'cells', 'readout', 'collage', 'trace'];
+  const treats: TreatmentId[] = ['mosh', 'sort', 'cells', 'readout', 'collage', 'trace', 'signature'];
   const shots: Shot[] = [
     ...ids.map((style, i): Shot => ({ index: 0, kind: 'footage', start: i, end: i + 1, footageIndex: 0, arrive: 'hit', leave: 'ramp', rampBeats: 1, colour: 'tinted', style, layout: i, word: 'HUM' })),
     ...treats.map((treatment, i): Shot => ({ index: 0, kind: 'footage', start: ids.length + i, end: ids.length + i + 1, footageIndex: 0, arrive: 'cold', leave: 'cut', rampBeats: 1, colour: 'clean', style: ids[i % ids.length], layout: i, word: 'HUM', treatment, extra: [0] })),

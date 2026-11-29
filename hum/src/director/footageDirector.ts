@@ -37,6 +37,10 @@ import { momentShots } from './footageShots';
 import { notesOf, ownMedia, recallNotes, unwatched, watchMedia } from './media';
 import { beginTiming, landable, readClips, timeCut } from './footageTiming';
 import type { AccentKind, Wanted } from '../timing';
+import { SIGNATURE_LINES, SIGNATURE_OPS, readRecipe, setSignature, type SignatureRecipe } from '../shot/treatments/signature';
+import { beginRhymes, findRhymes, type Rhyme } from './matchCuts';
+import { footageNeed } from '../shot/sequence';
+import { runOfCut } from './footageTiming';
 
 /** one Make: what stops it and how it says where it is */
 export interface MakeRun {
@@ -54,6 +58,31 @@ export interface Story {
   /** the colours the whole video is painted in (src/inside/palettes.ts) */
   paint?: string;
   sections: { moment: MomentId; media: string[]; footage: boolean; note: string }[];
+  /** who or what comes back across the clips (media ids), where and when, and what each picture does in the telling */
+  cast?: { name: string; media: string[] }[];
+  world?: string;
+  roles?: Record<string, Role>;
+  /** the one moment the video turns on: the song second, and the treatment invented for it */
+  signature?: SignatureRecipe & { at: number; words: string; why: string };
+}
+
+export type Role = 'establishing' | 'character' | 'detail' | 'payoff' | 'texture';
+const ROLES: readonly Role[] = ['establishing', 'character', 'detail', 'payoff', 'texture'];
+
+/** the second a signature starts: the line in its section with most of its words, else the section's start */
+function signatureAt(a: TrackAnalysis, lyr: Lyrics | null, section: number, words: string): number {
+  const sec = a.sections[section];
+  if (!sec) return -1;
+  const want: string[] = words.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+  if (!want.length || !lyr?.synced) return sec.start;
+  let best = { at: sec.start, n: 0 };
+  for (const l of lyr.lines) {
+    if (l.t < sec.start - 0.05 || l.t >= sec.end) continue;
+    const has: string[] = l.text.toLowerCase().match(/[\p{L}']+/gu) ?? [];
+    const n = want.filter((w) => has.includes(w)).length;
+    if (n > best.n) best = { at: l.t, n };
+  }
+  return best.at;
 }
 
 let current: AbortController | null = null;
@@ -83,6 +112,11 @@ export function beginMake(): MakeRun & { end: () => void; abort: () => void } {
     abort: () => ctrl.abort(),
   };
 }
+
+// the signature the video on now has, for the stage to draw (shot/treatments/signature.ts)
+useStudio.subscribe((s, was) => {
+  if (s.plan !== was.plan) setSignature(s.plan?.signature ?? s.plan?.flat?.src.signature);
+});
 
 // what went wrong belongs to the song it was said about
 useStudio.subscribe((s, was) => {
@@ -209,6 +243,7 @@ const vocabulary = (lyr: Lyrics | null, off = useStudio.getState().graphicsOff) 
 export async function findStory(a: TrackAnalysis, lyr: Lyrics | null, wish: string, run: MakeRun): Promise<{ story: Story | null; closed: boolean }> {
   // (what happens in the clips before how far away things are in them: the watching shows Claude the first)
   beginTiming();
+  beginRhymes(useStudio.getState().clips);
   const depth = import('./footageDepth');
   void depth.then((m) => m.beginDepth());
   // (while Claude is waited for, the depth of the seconds its notes name)
@@ -272,6 +307,7 @@ export async function findStory(a: TrackAnalysis, lyr: Lyrics | null, wish: stri
       ...(lyr && !lyr.synced && lyr.plain ? { lyrics: lyr.plain.slice(0, 1500) } : {}),
       media: mediaBody(seen),
       paints: INSIDE_PALETTES.map((x) => ({ id: x.id, line: PALETTE_LINES[x.id] ?? x.name })),
+      ingredients: SIGNATURE_OPS.map((id) => ({ id, line: SIGNATURE_LINES[id] })),
     },
     { signal: run.signal },
   );
@@ -294,6 +330,16 @@ export async function findStory(a: TrackAnalysis, lyr: Lyrics | null, wish: stri
   });
   const deal = dealMix(a, mix, sections.map((x) => x.moment), sections.map((x) => x.footage));
   likely(sections.flatMap((x) => x.media));
+  // the cast, the world, the roles and the signature (any of them may be missing: the cut goes on without)
+  const cast = (Array.isArray(r.json.cast) ? r.json.cast.filter(isObj) : []).map((x) => ({ name: text(x.name, 60), media: idsOf(x.keys, seen, 6) })).filter((x) => x.name && x.media.length).slice(0, 4);
+  const roles: Record<string, Role> = {};
+  for (const x of Array.isArray(r.json.roles) ? r.json.roles.filter(isObj) : []) {
+    const id = seen.find((m) => m.key === x.key)?.id;
+    if (id && ROLES.includes(x.role as Role)) roles[id] = x.role as Role;
+  }
+  const sg = isObj(r.json.signature) ? r.json.signature : null;
+  const recipe = readRecipe(sg);
+  const at = sg && recipe && typeof sg.section === 'number' ? signatureAt(a, lyr, sg.section, text(sg.words, 60)) : -1;
   return {
     story: {
       title: text(r.json.title, 60),
@@ -301,6 +347,10 @@ export async function findStory(a: TrackAnalysis, lyr: Lyrics | null, wish: stri
       arc: text(r.json.arc, 320),
       ...(paint ? { paint } : {}),
       sections: deal ? sections.map((x, i) => ({ ...x, footage: deal[i] })) : sections,
+      ...(cast.length ? { cast } : {}),
+      ...(text(r.json.world, 80) ? { world: text(r.json.world, 80) } : {}),
+      ...(Object.keys(roles).length ? { roles } : {}),
+      ...(recipe && at >= 0 ? { signature: { ...recipe, at, words: text(sg!.words, 60), why: text(sg!.why, 110) } } : {}),
     },
     closed: false,
   };
@@ -391,6 +441,9 @@ export function cutBody(cut: { plan: VideoPlan; analysis: TrackAnalysis; hand: (
         idea: story?.idea ?? '',
         arc: story?.arc ?? '',
         sections: moments.map((m, i) => ({ moment: m ?? '', media: (story?.sections[i]?.media ?? []).map(keyOf).filter(Boolean), note: story?.sections[i]?.note ?? '' })),
+        ...(story?.world ? { world: story.world } : {}),
+        ...(story?.cast ? { cast: story.cast.map((c) => ({ name: c.name, keys: c.media.map(keyOf).filter(Boolean) })) } : {}),
+        ...(story?.roles ? { roles: Object.entries(story.roles).flatMap(([id, role]) => (keyOf(id) ? [{ key: keyOf(id), role }] : [])) } : {}),
       },
       ...vocabulary(lyr),
       media: mediaBody(seen),
@@ -402,7 +455,7 @@ export function cutBody(cut: { plan: VideoPlan; analysis: TrackAnalysis; hand: (
 const LAND_ON: Partial<Record<string, AccentKind>> = { start: 'in', word: 'word', beat: 'bar', end: 'out' };
 
 /** one shot from Claude, checked again here: only ids this browser has, numbers inside their ranges */
-export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot; why: string; lyric?: LyricMedium; wanted?: Wanted } | null {
+export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot; why: string; lyric?: LyricMedium; wanted?: Wanted; rhyme?: string } | null {
   if (!isObj(x) || typeof x.i !== 'number' || !Number.isInteger(x.i)) return null;
   const media = idsOf(x.media, seen, 4);
   const moment = text(x.moment, 20);
@@ -439,6 +492,7 @@ export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot;
     why: text(x.why, 110),
     ...(land ? { wanted: { clip: land.at, ...(landOn ? { on: landOn } : {}) } } : {}),
     ...(LYRIC_MEDIUMS.includes(lyric) && lyric !== 'own' && lyric !== 'none' ? { lyric } : {}),
+    ...(typeof x.rhyme === 'string' && /^r[1-9]$/.test(x.rhyme) ? { rhyme: x.rhyme } : {}),
   };
 }
 
@@ -480,8 +534,24 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
   const { seen, lines, body } = cutBody(cut, o.story, o.lyrics, o.wish);
   const open = new Set(lines.flatMap((p) => (p.kind === 'footage' ? [p.i] : [])));
   if (!seen.length || !open.size) return alone;
+  const secs = cut.analysis.sections;
+  // the signature: the footage part nearest its second (within a couple of seconds), or none
+  const sig = o.story?.signature;
+  const sigPart = sig ? nearestOpen(secs, open, sig.at) : -1;
+  // the rhymes between the clips, measured here; only clips this request names
+  const keyOf = (id: string) => seen.find((x) => x.id === id)?.key ?? '';
+  const clips = useStudio.getState().clips.filter((c) => keyOf(c.id));
+  const rhymes = clips.length > 1 ? (await findRhymes(clips)).filter((x) => keyOf(x.a) && keyOf(x.b)) : [];
   run.say('Choosing shots');
-  const r = await requestStep('shots', body, { signal: run.signal });
+  const r = await requestStep(
+    'shots',
+    {
+      ...body,
+      ...(sig && sigPart >= 0 ? { signature: { part: sigPart, name: sig.name, words: sig.words, why: sig.why } } : {}),
+      ...(rhymes.length ? { rhymes: rhymes.map((x) => ({ key: x.key, a: keyOf(x.a), at: x.at, b: keyOf(x.b), bt: x.bt, saw: x.saw, score: x.score })) } : {}),
+    },
+    { signal: run.signal },
+  );
   if (!r.ok) {
     run.note('Claude couldn’t choose the shots this time, so Hum chose them from its notes.');
     return alone;
@@ -497,17 +567,109 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
   }
   fewerPlain(got, cut.analysis, o.lyrics, told.paint);
   const rest = momentShots(cut.plan.flat?.src ?? told, cut.analysis, cut.plan.looks, findLook, curvesFor(told, a, o.lyrics));
+  // the signature part: the picture Claude chose for it, plainly, with the treatment no other part has
+  if (sigPart >= 0) {
+    const g = got.get(sigPart);
+    const base = g?.shot ?? rest[sigPart];
+    if (base) {
+      const { zoom: _z, ...plain } = base;
+      got.set(sigPart, { i: sigPart, why: g?.why || `the signature: ${sig!.name}`, ...(g?.lyric ? { lyric: g.lyric } : {}), shot: { ...plain, style: 'plain', treatment: 'signature', motion: 'play' } });
+    }
+  }
+  // the match cuts Claude chose: the two clips and their seconds either side of a part boundary
+  const pinned = pinRhymes(got, rest, rhymes, open, secs);
   const timed = timeCut(
     { ...cut, shotAt: (i) => layShot(open.has(i) ? (got.get(i)?.shot ?? rest[i]) : cut.plan.shots?.[i], cut.hand?.[i]) },
     { open, free: new Set([...open].filter((i) => !got.has(i))), wanted: new Map([...got].flatMap(([i, g]) => (g.wanted ? [[i, g.wanted] as const] : []))) },
   );
+  const final = (i: number): PartShot | null => {
+    const shot = got.get(i)?.shot ?? rest[i];
+    if (!shot) return null;
+    const p = pinned.get(i);
+    if (!p) return timed[i] ? withTiming(shot, timed[i]!) : shot;
+    // a pinned part keeps its clip and plays plainly into (or out of) the cut: nothing lands inside it
+    const { hit: _h, on: _o, ramp: _r, ...plain } = shot;
+    const n = notesOf(p.clip);
+    return { ...plain, media: [p.clip], from: p.from, ...(n ? { focusX: n.focusX, focusY: n.focusY } : {}) };
+  };
+  // the part before a match cut ends on its second: where it starts is worked back from how much clip it plays
+  const ran = pinned.size ? runOfCut({ ...cut, shotAt: (i) => layShot(open.has(i) ? final(i) : cut.plan.shots?.[i], cut.hand?.[i]) }) : null;
+  for (const [i, p] of pinned) {
+    if (p.end === undefined) continue;
+    const seq = ran?.run.seqs[i];
+    const first = seq?.shots[0];
+    const need = seq && first ? footageNeed(seq, first) * (first.clipRate ?? 1) : NaN;
+    if (!Number.isFinite(need) || p.end - need < 0) {
+      // the clip has too little before its second: no match cut here after all
+      pinned.delete(i);
+      pinned.delete(i + 1);
+      continue;
+    }
+    pinned.set(i, { ...p, from: Math.round((p.end - need) * 100) / 100 });
+  }
   const cues: ShotCue[] = cut.analysis.sections.flatMap((sec, i) => {
     const g = got.get(i);
-    const shot = g?.shot ?? rest[i];
+    const shot = final(i);
     if (!shot) return [];
-    return [{ at: sec.start, end: sec.end, shot: timed[i] ? withTiming(shot, timed[i]!) : shot, ...(g?.why ? { why: g.why } : {}), ...(g?.lyric ? { lyric: g.lyric } : {}) }];
+    const p = pinned.get(i);
+    const why = p?.why ?? g?.why;
+    return [{ at: sec.start, end: sec.end, shot, ...(why ? { why } : {}), ...(g?.lyric ? { lyric: g.lyric } : {}) }];
   });
-  return { plan: { ...told, cues }, chosen: { cut, cues, open: [...open] } };
+  const signature = sig && sigPart >= 0 ? { name: sig.name, ops: sig.ops, ...(sig.hue ? { hue: sig.hue } : {}), ...(sig.dir ? { dir: sig.dir } : {}), at: secs[sigPart].start, why: sig.why } : undefined;
+  // (what this Make decided, for whoever is looking: the console, a test)
+  (globalThis as { __editor?: unknown }).__editor = {
+    rhymes,
+    cuts: [...pinned].filter(([, p]) => p.end === undefined).map(([i, p]) => ({ part: i, at: secs[i].start, rhyme: p.rhyme })),
+    signature: signature ? { ...signature, part: sigPart } : null,
+    cast: o.story?.cast ?? [],
+    world: o.story?.world ?? '',
+  };
+  return { plan: { ...told, cues, ...(signature ? { signature } : {}) }, chosen: { cut, cues, open: [...open] } };
+}
+
+/** the open part nearest a second, if one starts within a couple of seconds of it or holds it */
+function nearestOpen(secs: TrackAnalysis['sections'], open: Set<number>, at: number): number {
+  let best = -1;
+  let d = Infinity;
+  for (const i of open) {
+    const s = secs[i];
+    const k = at >= s.start && at < s.end ? 0 : Math.min(Math.abs(at - s.start), Math.abs(at - s.end));
+    if (k < d) {
+      d = k;
+      best = i;
+    }
+  }
+  return d <= 2 ? best : -1;
+}
+
+interface Pin {
+  clip: string;
+  from: number;
+  /** the part before the cut: the second its clip must reach at the cut (its start is worked out later) */
+  end?: number;
+  rhyme: string;
+  why: string;
+}
+
+/**
+ * The rhymes Claude placed, checked: both parts footage and Claude's to choose, next to each other, each
+ * rhyme once, no part in two. The part after the cut opens on the second clip at its second; the part
+ * before is marked to end on the first clip at its second.
+ */
+function pinRhymes(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, rest: (PartShot | null)[], rhymes: Rhyme[], open: Set<number>, secs: TrackAnalysis['sections']): Map<number, Pin> {
+  const out = new Map<number, Pin>();
+  const used = new Set<string>();
+  for (const [i, g] of [...got].sort((x, y) => x[0] - y[0])) {
+    const r = g.rhyme ? rhymes.find((x) => x.key === g.rhyme) : undefined;
+    if (!r || used.has(r.key) || !open.has(i - 1) || out.has(i) || out.has(i - 1) || !secs[i - 1]) continue;
+    if (g.shot.treatment === 'signature' || got.get(i - 1)?.shot.treatment === 'signature') continue;
+    if (!(got.get(i - 1)?.shot ?? rest[i - 1])) continue;
+    used.add(r.key);
+    const says = `match cut: ${r.saw}`;
+    out.set(i - 1, { clip: r.a, from: 0, end: r.at, rhyme: r.key, why: says });
+    out.set(i, { clip: r.b, from: r.bt, rhyme: r.key, why: says });
+  }
+  return out;
 }
 
 /** a choice with what timing decided about it: its clip, its second and what lands */
@@ -601,7 +763,9 @@ export async function reviewCut(chosen: Chosen, stills: { sheets: string[]; part
   const wanted = new Map<number, Wanted>();
   for (const x of Array.isArray(r.json.weak) ? r.json.weak : []) {
     const g = readShot(x, seen);
-    const cue = g && stills.parts.includes(g.i) ? chosen.cues.find((c) => Math.abs(c.at - chosen.cut.analysis.sections[g.i].start) < 0.06) : undefined;
+    const found = g && stills.parts.includes(g.i) ? chosen.cues.find((c) => Math.abs(c.at - chosen.cut.analysis.sections[g.i].start) < 0.06) : undefined;
+    // the signature and the two sides of a match cut were placed on purpose: the check leaves them be
+    const cue = found && found.shot.treatment !== 'signature' && !found.why?.startsWith('match cut') ? found : undefined;
     // a shot made Inside stays it
     if (g && cue?.shot.style === 'inside' && g.shot.style === 'plain') g.shot = { ...g.shot, style: 'inside', treatment: 'none' };
     if (g?.wanted && cue && !at.has(g.i)) wanted.set(g.i, g.wanted);

@@ -9,6 +9,7 @@
  * different look, whoever made the plan. Picking a look while the plan plays puts it into the current section (and into the
  * sections that sound the same), so editing is just: play to a part, pick a look.
  */
+import type { SignatureRecipe } from '../shot/treatments/signature';
 import { popSetFor, type Placed } from '../arrange/types';
 import { audioEngine } from '../audio/engine';
 import { textBetween } from '../audio/lyrics';
@@ -91,6 +92,8 @@ export interface VideoPlan {
    * the planner's plan, by time; dealt to the parts as `shots` when the plan is flattened (flatPlan.ts).
    */
   cues?: ShotCue[];
+  /** the one treatment this video has only once (src/shot/treatments/signature.ts), and the song second it is at */
+  signature?: SignatureRecipe & { at: number; why?: string };
   /** the cues are Hum's own, worked out at the Pace it was made at: a part they don't fit is dealt afresh */
   dealt?: boolean;
   shots?: (PartShot | null)[];

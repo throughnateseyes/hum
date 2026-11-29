@@ -10,6 +10,7 @@ import { Quad, type TreatFrame } from './common';
 import type { TreatmentId } from './index';
 import { Mosh, type MoshPlan } from './mosh';
 import { Readout } from './readout';
+import { Signature } from './signature';
 import { Sort } from './sort';
 import { Trace, type TracePicture } from './trace';
 
@@ -22,6 +23,7 @@ export class TreatPass {
   private readonly readout = new Readout();
   private readonly collage = new Collage();
   private readonly trace = new Trace();
+  private readonly signature = new Signature();
 
   constructor(
     private readonly renderer: THREE.WebGLRenderer,
@@ -81,6 +83,10 @@ export class TreatPass {
         this.trace.update(f, w, h, extra.pictures);
         m = this.trace.material;
         break;
+      case 'signature':
+        this.signature.update(f);
+        m = this.signature.material;
+        break;
       default:
         return;
     }
@@ -91,7 +97,7 @@ export class TreatPass {
 
   /** every treatment's material, for compiling them ahead of the first cut */
   materials(): THREE.Material[] {
-    return [this.mosh.material, this.mosh.tick, this.sort.material, this.cells.material, this.readout.coarse, this.readout.material, this.collage.material, this.trace.material];
+    return [this.mosh.material, this.mosh.tick, this.sort.material, this.cells.material, this.readout.coarse, this.readout.material, this.collage.material, this.trace.material, this.signature.material];
   }
 
   dispose() {
@@ -103,6 +109,7 @@ export class TreatPass {
     this.readout.dispose();
     this.collage.dispose();
     this.trace.dispose();
+    this.signature.dispose();
     this.quad.dispose();
   }
 }
