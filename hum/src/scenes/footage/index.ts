@@ -62,7 +62,7 @@ import { drawnIn } from '../../inside/cast';
 import { drawnKey } from '../../inside/drawnIds';
 import { readingHeld, readingOf } from '../../inside/readings';
 import { STYLE_IDS, STYLE_NAMES } from '../../shot/styles';
-import { TREATMENT_IDS, TREATMENT_NAMES, type TreatmentId } from '../../shot/treatments';
+import { TREATMENT_IDS, TREATMENT_NAMES, isSubjectTreatment, type TreatmentId } from '../../shot/treatments';
 import { originalOf, parentsOf } from '../../state/planCache';
 import { useStudio } from '../../state/store';
 
@@ -221,6 +221,7 @@ export function stillClip(p: PhotoAsset): StageClip {
     palette: paletteFromPixels(g.getImageData(0, 0, 64, 64).data),
     anchors: anchorsOf(p.image, p.width, p.height),
     name: p.name,
+    id: p.id,
     reading: readingOf(p),
   };
   stills.set(p.id, { photo: p, clip });
@@ -395,7 +396,8 @@ function flatRun(a: TrackAnalysis, deck: StageClip[], deckIds: string[], words: 
 /** the seconds of its clip each inside shot of a run shows, in order */
 export function insideRanges(seq: Sequence): { clip: number; range: [number, number] }[] {
   return seq.shots.flatMap((shot) => {
-    if (shot.style !== 'inside') return [];
+    // Inside shots, and the treatments that lift the subject out (they find it from depth)
+    if (shot.style !== 'inside' && !isSubjectTreatment(shot.treatment)) return [];
     const from = shot.clipFrom ?? 0;
     return [{ clip: shot.footageIndex, range: [Math.max(0, from - 0.1), from + footageNeed(seq, shot) * (shot.clipRate ?? 1) + 0.3] as [number, number] }];
   });
@@ -541,7 +543,7 @@ class FootageLook implements SceneInstance {
       changed = true;
     }
     if (changed) prune(this.renderer, new Set(clips.map((c) => c.id)), `${this.width}x${this.height}`);
-    const asClip = (c: ClipAsset, p: Player): StageClip => ({ footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c) });
+    const asClip = (c: ClipAsset, p: Player): StageClip => ({ id: c.id, footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c) });
     const ready = wanted.filter((c) => this.held.get(this.poolKey(c.id, false))?.ready);
     const allReady = ready.length === wanted.length;
     const echoReady = wanted.length === 1 && !!this.held.get(this.poolKey(wanted[0].id, true))?.ready;

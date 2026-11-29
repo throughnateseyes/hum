@@ -32,6 +32,9 @@ const TREAT: [GraphicTreatment, string, string][] = [
   ['readout', 'Readout', 'Coarse pixels with boxes and captions'],
   ['collage', 'Collage', 'Cut-out pieces of other clips on top'],
   ['trace', 'Trace', 'Clips pinned up with lines between them'],
+  ['echo', 'Echo', 'The person trails copies of themselves on the beat'],
+  ['stepout', 'Step out', 'The person steps out of their frame'],
+  ['cutouts', 'Cutouts', 'People cut out of several clips, stuck down on the beat'],
 ];
 
 export const GRAPHICS: { group: string; items: { id: GraphicId; label: string; tip: string }[] }[] = [
