@@ -39,16 +39,16 @@ export function VideoPanel() {
   return (
     <div className="vp">
       <MakeBlock />
-      {/* the ones reached for most, Finish open; the rest folded under More (both remembered: controls.tsx) */}
+      {/* the ones reached for most (Finish open, Frames beside it); the rest folded under More (both remembered: controls.tsx) */}
       <Group label="The look of it">
         <FinishSection />
+        <FramesSection />
         <ColourSection />
         <TransitionSection />
         <WordsSection />
         <CoversSection />
       </Group>
-      <Group label="More" id="video.morefold" hint="Frames, pace, pop-ups, drawings, settings">
-        <FramesSection />
+      <Group label="More" id="video.morefold" hint="Pace, pop-ups, drawings, settings">
         <MoveSection />
         <PopupSection />
         <DrawingsSection />
