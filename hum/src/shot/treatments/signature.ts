@@ -10,7 +10,7 @@
  *   scan       a line crosses the frame over the part: colour behind it, ink and paper ahead
  *   strobe     on every beat the picture flips to two tones for an instant
  *   split      the colour channels pull apart on the kicks
- *   bloom      the highlights burn and spill in the accent
+ *   bloom      the light burns over to one colour (the accent or a named hue) and spills a halo
  *
  * The recipe is kept by the module (set from the plan in the store), so the stage needs no new plumbing.
  */
@@ -26,7 +26,7 @@ export interface SignatureRecipe {
   /** what Claude called it, two to four words */
   name: string;
   ops: SignatureOp[];
-  /** isolate: which colour stays */
+  /** isolate: which colour stays; bloom: which colour the light burns to */
   hue?: SignatureHue;
   /** mirror: 'down' folds left onto right, 'across' top onto bottom; scan: which way the line goes */
   dir?: 'down' | 'across' | 'up' | 'left' | 'right';
@@ -37,11 +37,11 @@ export const SIGNATURE_LINES: Record<SignatureOp, string> = {
   mirror: 'the frame folds onto itself down the middle (dir down) or across (dir across), so the subject meets itself',
   punch: 'the picture snaps in on every kick and eases back',
   posterize: 'the picture in four flat bands of its own colours',
-  isolate: 'everything goes grey but one colour (hue: accent or a named colour)',
+  isolate: 'everything goes grey but one colour (hue: accent or a named colour; leave it out to burn in the picture\'s own colours)',
   scan: 'a line crosses the frame over the part, colour behind it, ink and paper ahead (dir up, down, left or right)',
   strobe: 'on every beat the picture flips to two tones for an instant',
   split: 'the colour channels pull apart on the kicks',
-  bloom: 'the highlights burn and spill over in the accent colour',
+  bloom: 'the light burns: bright areas go over to one colour and spill a halo round them (hue: accent or a named colour; left out, it burns in the picture’s own colours)',
 };
 
 const HUE_DEG: Record<Exclude<SignatureHue, 'accent'>, number> = { red: 0, orange: 30, yellow: 58, green: 120, cyan: 185, blue: 225, magenta: 300 };
@@ -68,9 +68,9 @@ export function readRecipe(x: unknown): SignatureRecipe | null {
 const FRAG = /* glsl */ `
 ${HEAD_GLSL}
 ${TAIL_GLSL}
-uniform float uMirror, uMirrorAcross, uPunch, uPoster, uIsolate, uHue, uScan, uScanPos, uStrobe, uSplit, uBloom;
+uniform float uBloomOwn, uMirror, uMirrorAcross, uPunch, uPoster, uIsolate, uHue, uScan, uScanPos, uStrobe, uSplit, uBloom;
 uniform vec2 uScanDir, uFocus;
-uniform vec3 uAccent, uInk;
+uniform vec3 uAccent, uInk, uBloomCol;
 
 vec3 rgb2hsv(vec3 c) {
   vec4 K = vec4(0.0, -1.0 / 3.0, 2.0 / 3.0, -1.0);
@@ -103,8 +103,21 @@ void main() {
     c = mix(vec3(l * 1.05), c * 1.15, keep);
   }
   if (uBloom > 0.0) {
-    float hi = smoothstep(0.55, 0.95, l);
-    c = mix(c, uAccent + (1.0 - uAccent) * hi * 0.6, hi * uBloom);
+    // the light burns: what is bright goes over to the bloom colour, and spills as a halo round it
+    float hi = smoothstep(0.32, 0.85, l);
+    float halo = 0.0;
+    for (int k = 0; k < 12; k++) {
+      float a = float(k) * 0.5236;
+      vec2 o = vec2(cos(a), sin(a) * uRes.x / uRes.y) * (0.018 + 0.012 * float(k - (k / 2) * 2));
+      halo += smoothstep(0.45, 0.9, luma(bed(uv + o).rgb));
+    }
+    halo /= 12.0;
+    c = mix(c, c * 0.55, uBloom * 0.5 * (1.0 - hi));
+    // (with no colour named, the light burns in the picture's own colours, pushed richer: gold for a sunset)
+    vec3 own = clamp(mix(vec3(luma(bed(uv).rgb)), bed(uv).rgb, 2.6), 0.0, 1.0);
+    vec3 col = mix(uBloomCol, own, uBloomOwn);
+    c += col * (hi * 0.75 + halo * 0.9) * uBloom;
+    c = min(c, vec3(1.0));
   }
   if (uScan > 0.5) {
     float s = dot(vUv - 0.5, uScanDir) + 0.5;
@@ -139,6 +152,8 @@ export class Signature {
       uFocus: { value: new THREE.Vector2(0.5, 0.5) },
       uAccent: { value: new THREE.Color('#ff3b30') },
       uInk: { value: new THREE.Color('#111111') },
+      uBloomCol: { value: new THREE.Color('#ffb347') },
+      uBloomOwn: { value: 1 },
     });
   }
 
@@ -151,7 +166,8 @@ export class Signature {
     const sinceBeat = (beatIn - Math.floor(beatIn)) * f.beat;
     u.uMirror.value = on('mirror');
     u.uMirrorAcross.value = r.dir === 'across' ? 1 : 0;
-    u.uPunch.value = on('punch') * 0.22 * Math.exp(-kick / 0.16);
+    // pushed in a little all through, and snapping further on every kick
+    u.uPunch.value = on('punch') * (0.06 + 0.24 * Math.exp(-kick / 0.18));
     u.uPoster.value = on('posterize');
     u.uIsolate.value = on('isolate');
     const accent = new THREE.Color(f.scheme.accent);
@@ -171,6 +187,8 @@ export class Signature {
     (u.uFocus.value as THREE.Vector2).set(f.focus.x, f.focus.y);
     (u.uAccent.value as THREE.Color).copy(accent);
     (u.uInk.value as THREE.Color).set(f.scheme.ink);
+    u.uBloomOwn.value = r.hue ? 0 : 1;
+    (u.uBloomCol.value as THREE.Color).copy(!r.hue || r.hue === 'accent' ? accent : new THREE.Color().setHSL(HUE_DEG[r.hue] / 360, 0.95, 0.55));
   }
 
   dispose() {

@@ -588,9 +588,10 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
     const p = pinned.get(i);
     if (!p) return timed[i] ? withTiming(shot, timed[i]!) : shot;
     // a pinned part keeps its clip and plays plainly into (or out of) the cut: nothing lands inside it
-    const { hit: _h, on: _o, ramp: _r, ...plain } = shot;
+    // (and calmly: the two pictures as they are, no flat colour or graphics over them, no zoom, so the rhyme reads)
+    const { hit: _h, on: _o, ramp: _r, zoom: _z, say: _s, ...plain } = shot;
     const n = notesOf(p.clip);
-    return { ...plain, media: [p.clip], from: p.from, ...(n ? { focusX: n.focusX, focusY: n.focusY } : {}) };
+    return { ...plain, media: [p.clip], from: p.from, style: 'plain', treatment: 'none', motion: 'play', ...(n ? { focusX: n.focusX, focusY: n.focusY } : {}) };
   };
   // the part before a match cut ends on its second: where it starts is worked back from how much clip it plays
   const ran = pinned.size ? runOfCut({ ...cut, shotAt: (i) => layShot(open.has(i) ? final(i) : cut.plan.shots?.[i], cut.hand?.[i]) }) : null;
@@ -652,8 +653,8 @@ interface Pin {
 }
 
 /**
- * The rhymes Claude placed, checked: both parts footage and Claude's to choose, next to each other, each
- * rhyme once, no part in two. The part after the cut opens on the second clip at its second; the part
+ * The rhymes Claude placed, checked: both parts footage and Claude's to choose, next to each other, showing
+ * the rhyme's two clips as Claude chose them, each rhyme once, no part in two. The part after the cut opens on the second clip at its second; the part
  * before is marked to end on the first clip at its second.
  */
 function pinRhymes(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, rest: (PartShot | null)[], rhymes: Rhyme[], open: Set<number>, secs: TrackAnalysis['sections']): Map<number, Pin> {
@@ -663,7 +664,9 @@ function pinRhymes(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, r
     const r = g.rhyme ? rhymes.find((x) => x.key === g.rhyme) : undefined;
     if (!r || used.has(r.key) || !open.has(i - 1) || out.has(i) || out.has(i - 1) || !secs[i - 1]) continue;
     if (g.shot.treatment === 'signature' || got.get(i - 1)?.shot.treatment === 'signature') continue;
-    if (!(got.get(i - 1)?.shot ?? rest[i - 1])) continue;
+    // Claude's own pictures must agree with the rhyme on both sides: one placed on a part whose pictures are
+    // others was misread, and following it would put a picture where the story has none (live run, Pressure)
+    if (g.shot.media?.[0] !== r.b || (got.get(i - 1)?.shot ?? rest[i - 1])?.media?.[0] !== r.a) continue;
     used.add(r.key);
     const says = `match cut: ${r.saw}`;
     out.set(i - 1, { clip: r.a, from: 0, end: r.at, rhyme: r.key, why: says });

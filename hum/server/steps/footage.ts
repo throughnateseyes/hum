@@ -244,7 +244,7 @@ Then cast it, as an editor does before cutting:
 - cast: who or what comes back across the clips (a person, an animal, a thing, a vehicle, a light), at most four, each with a name a viewer would use ("the man in the grey coat") and the keys it is in. Only what the notes really show; an empty list is honest when nothing comes back.
 - world: where and when it all happens, at most 10 words ("a city crossing at dusk, then night"), from the notes.
 - roles: for every key worth using, what it does in the telling: establishing (shows where we are), character (shows who we follow), detail (a close thing that means something), payoff (the picture the video earns, held back for the moment it pays off), texture (movement between). At most one payoff.
-- signature: the one line or hit that matters most in the whole song, and one treatment you invent for it, seen there and nowhere else, so that moment looks like nothing else in the video. section: its index. words: up to six words of the line as written, or empty for a hit with no words. name: two to four words for the treatment. ops: one to three ingredients from the list that together say what that moment means (hue with isolate, dir with mirror or scan). why: at most 14 words.
+- signature: the one line or hit that matters most in the whole song, and one treatment you invent for it, seen there and nowhere else, so that moment looks like nothing else in the video. section: its index. words: up to six words of the line as written, or empty for a hit with no words. name: two to four words for the treatment. ops: one to three ingredients from the list that together say what that moment means (hue with isolate or bloom, dir with mirror or scan). why: at most 14 words.
 
 Moments:
 ${MOMENT_LINES}
@@ -429,7 +429,7 @@ const SHOT_PROPS = {
   zoom: { type: 'number', description: '1 to 2.2. Leave out for 1.' },
   say: { type: 'string', description: 'Style inside only, in a part with no words: one to three words, at most 24 letters, to stand in the picture. Usually left out.' },
   lyric: { type: 'string', description: 'Only for a part with words that is not inside, and only to change how they appear.' },
-  rhyme: { type: 'string', description: 'Only on the part a match cut cuts into: the rhyme\'s key. Then leave out from and land here and on the part before.' },
+  rhyme: { type: 'string', description: 'Only on the part a match cut cuts into, which shows the rhyme\'s second picture while the part before shows its first: the rhyme\'s key. Then leave out from and land on both.' },
   why: { type: 'string' },
 };
 
@@ -450,7 +450,7 @@ const SHOTS_SYSTEM = `You are the editor of a music video made from a person's o
 
 ${SHOT_RULES}
 - cast and roles, when given: tell it with them, not only with energy. A section new to us opens on an establishing picture before we meet the character; a detail comes after we know whose it is; the character comes back across sections so the viewer follows someone; the payoff picture is seen first where it pays off, never before.
-- rhyme, when rhymes are given: a match cut. Code ends the part before on the rhyme's first clip at its second and opens this part on its second clip at its second, and the cut between parts is already on the beat. Choose one to three where the rhyme means something to the idea (one person becomes another, a light becomes a light), best where a word is sung on the cut or the song lands. Both parts must be footage and next to each other; each rhyme once.
+- rhyme, when rhymes are given: a match cut between two neighbouring parts. To use one, give the part before the rhyme's first picture ("out of"), give this part its second picture ("into") and put the rhyme's key on this part; a rhyme whose pictures are not the ones you gave those two parts is ignored. Code then sets both seconds, so the first picture ends on its second and the second picture opens on its second, on the beat, and plays both plainly so the rhyme is seen. Choose one to three where the rhyme means something to the idea (one person becomes another, a light becomes a light), best where a word is sung on the cut or the song lands. Both parts must be footage and next to each other; each rhyme once.
 - the signature part, when one is named: the moment the whole video turns on. Code gives it a treatment of its own; choose the one picture that carries it best (the character, a face, the payoff if it pays off here), style plain, treatment none, motion play, no zoom.
 - Parts marked graphic are cutaways to other looks and need nothing from you. Parts marked set by the person already have their picture: leave them out, and cut around them.
 - Give every other footage part an entry, in order.
