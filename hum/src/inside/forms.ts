@@ -223,7 +223,7 @@ export class Forms {
     // one colour and its shade where words stand, two where the shot is the form's own
     const b = p.words ? `#${new THREE.Color(a).multiplyScalar(0.62).getHexString()}` : (others.find((c) => c !== a) ?? pal.paper);
     const paper = p.words ? a : pal.paper;
-    const eye = new THREE.Vector3(0, EYE, -l.ahead);
+    const eye = new THREE.Vector3(l.move?.x ?? 0, EYE + (l.move?.y ?? 0), -l.ahead);
     for (const [m, c, light] of [
       [this.lit, a, paper],
       [this.lit2, b, paper],

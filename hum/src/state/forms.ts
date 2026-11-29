@@ -2,6 +2,7 @@
 import type { TrackAnalysis } from '../core/types';
 import type { ClipScene } from '../depth/types';
 import { formMoment, formParts, formShot, isForm, songForms, type FormId, type FormWish } from '../inside/formIds';
+import { isCamera, type CameraId } from '../inside/cameraIds';
 import { sceneOf } from '../inside/readings';
 import { offIn } from '../shot/graphics';
 import type { Shot } from '../shot/sequence';
@@ -78,4 +79,10 @@ export function formIn(shot: Shot, a: TrackAnalysis, mediaId: string | null): Fo
   if (kind === 'main' && mediaId && /zebra|cross-?walk|pedestrian crossing|road marking|lane marking/i.test(notesOf(mediaId)?.subject ?? '')) ids.unshift('crossing');
   const on = ids.filter((id) => !off.includes(`f-${id}`));
   return on.length ? { ids: on, level, asked: false } : null;
+}
+
+/** the camera an inside shot moves through its place with: the person's or the planner's pick, else by its moment (undefined) */
+export function cameraIn(shot: Shot): CameraId | undefined {
+  const own = shotRecordAt(shot.start + 0.01)?.camera;
+  return isCamera(own) ? own : undefined;
 }

@@ -21,11 +21,12 @@ import { chunksOf, keepFor, place, standing, type Keep, type Chunk, type FrameBo
 import type { InsidePalette } from './palettes';
 import type { Finish, InsidePass, Paint } from './pass';
 import { notePush } from './reading';
-import { cropOf, goesAhead, lens, mapAt, nearnessAt, project, pushCentre, unproject, type Crop, type Lens } from './place';
+import { cropOf, goesAhead, lens, mapAt, type CameraMove, nearnessAt, project, pushCentre, unproject, type Crop, type Lens } from './place';
 import { insideFor, type ActId, type ExtraId, type InsideRecipe, type PaintId, type PutId } from './recipes';
 import { FLAT_FRAG, FLAT_VERT, MAX_LETTERS, RAYS_FRAG, RIBBON_FRAG, RIBBON_VERT, WORD_FRAG, WORD_VERT, FULLSCREEN_VERT } from './shaders';
 import { SceneLines, strokeMaterial } from './sceneLines';
 import { advance, setWord } from './words';
+import { cameraOfMoment, cameraStep, reachOfMoment, type CameraId } from './cameraIds';
 
 export interface InsideSpec {
   scene: ClipScene | null;
@@ -69,6 +70,8 @@ export interface InsideSpec {
   drawn?: Drawn | null;
   /** a form that stands in this shot, or is pulled out of it (forms.ts) */
   form?: FormWish | null;
+  /** how the shot's own camera moves through the place (cameraIds.ts; missing: by the moment) */
+  camera?: CameraId;
 }
 
 interface WordMesh {
@@ -163,6 +166,7 @@ export class InsideShot {
     const s = spec;
     this.recipe = insideFor(s.moment, s.energy);
     this.rnd = dice(s.layout + 41);
+    this.camera = s.camera ?? cameraOfMoment(s.moment);
     // with nothing sung in it, a quiet shot still has the far field and a ribbon to carry it
     const bare = !s.sung && this.recipe.paint[0] === 'none';
     this.bare = bare;
@@ -190,7 +194,19 @@ export class InsideShot {
   }
 
   private lensAt(t: number): Lens {
-    return lens(this.spec.scene, this.spec.clipAspect, this.spec.clipAt(t), this.clip0, this.crop);
+    return lens(this.spec.scene, this.spec.clipAspect, this.spec.clipAt(t), this.clip0, this.crop, this.moveAt(t));
+  }
+
+  /** the camera this shot moves through its place, the same at any song time (none without depth) */
+  readonly camera: CameraId;
+  private moveAt(t: number): CameraMove | undefined {
+    const s = this.spec;
+    const c = s.scene;
+    if (!c || this.camera === 'still') return undefined;
+    // an orbit turns round what is in front: the nearest layer, or what is near when there are no layers
+    const subject = Math.min(0.9, Math.max(0.25, c.splits.length ? c.splits[c.splits.length - 1] * 1.5 : 0.45));
+    const step = cameraStep(this.camera, { tau: t - s.start, length: s.end - s.start, beat: s.beat, side: s.layout & 1 ? 1 : -1, reach: reachOfMoment(s.moment), subject });
+    return { x: step.x * c.zScale, y: step.y * c.zScale, z: step.z * c.zScale, hold: step.hold };
   }
 
   /** how far the picture is pushed in at song time t, before any kick or cut adds to it */
@@ -668,7 +684,8 @@ export class InsideShot {
     const ramp = s.leave === 'ramp' ? clamp01(1 - (s.end - t) / (s.beat * 2)) : 0;
     const finish: Finish = {
       // a kick or a cut pushes in no further than the words have room for
-      zoom: Math.min(steady + bump + 0.1 * ramp ** 3, Math.max(steady, most)),
+      // and further by what the camera's turn would otherwise show past the frame's edge
+      zoom: Math.min(steady + bump + 0.1 * ramp ** 3, Math.max(steady, most)) * (1 + Math.max(Math.abs(l.pan?.x ?? 0), Math.abs(l.pan?.y ?? 0)) * 1.05),
       smear: Math.min(0.2, (s.arrive === 'hit' ? 0.2 * Math.exp(-tau / 0.09) : 0) + 0.16 * ramp ** 4 + Math.max(0, o.speed - 2) * 0.02),
       flash: black ? 1 : o.flash * 0.85,
       flashColor: black ? '#08090b' : p.paper,

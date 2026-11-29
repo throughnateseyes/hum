@@ -10,6 +10,7 @@
  * Every shot has its own colours (a footage shot's come from its clip; a card or a look borrows the
  * colours of the footage next to it), its own style arrangement and its own speed curve.
  */
+import type { CameraId } from '../inside/cameraIds';
 import * as THREE from 'three';
 import type { Rect } from '../render/legibility';
 import { finished, lyricsOn, noteCut, noteType } from '../render/typeRoom';
@@ -89,7 +90,7 @@ export interface StageOptions {
    *  shot (replaying seconds of a look to catch up would stall the cut) */
   live?: boolean;
   /** Inside: the colours of the whole video, and the words that stand in a shot */
-  inside?: { palette: InsidePalette; words: (shot: Shot) => { words: SungWord[]; sung: boolean; hush?: boolean }; drawn?: (shot: Shot) => Drawn | null; form?: (shot: Shot, clip: StageClip) => FormWish | null };
+  inside?: { palette: InsidePalette; words: (shot: Shot) => { words: SungWord[]; sung: boolean; hush?: boolean }; drawn?: (shot: Shot) => Drawn | null; form?: (shot: Shot, clip: StageClip) => FormWish | null; camera?: (shot: Shot) => CameraId | undefined };
   /** the inks a drawn or printed finish prints this clip's shots in, at song time t (null: the clip's own scheme) */
   inks?: (p: ShotPalette, t: number) => InkSet | null;
   /** do the song's lyrics show over a shot? (its type then keeps to the top of the frame) */
@@ -501,7 +502,8 @@ export class ShotStage {
     const read = hasRange(scene, from, to);
     const drawn = this.insideOf?.drawn?.(shot) ?? null;
     const form = this.insideOf?.form?.(shot, clip) ?? null;
-    const key = `${read ? `${scene!.id}:${scene!.zScale.toFixed(3)}` : '-'}${hasEdges(scene, from, to) ? '+' : ''}|${focus.x.toFixed(3)}|${focus.y.toFixed(3)}|${zoom.toFixed(3)}|${drawn ? `${drawn.asset.id}:${drawnKey(drawn)}` : ''}|${form ? `${form.ids.join()}:${form.level.toFixed(2)}:${form.asked}` : ''}`;
+    const camera = this.insideOf?.camera?.(shot);
+    const key = `${read ? `${scene!.id}:${scene!.zScale.toFixed(3)}` : '-'}${hasEdges(scene, from, to) ? '+' : ''}|${focus.x.toFixed(3)}|${focus.y.toFixed(3)}|${zoom.toFixed(3)}|${drawn ? `${drawn.asset.id}:${drawnKey(drawn)}` : ''}|${form ? `${form.ids.join()}:${form.level.toFixed(2)}:${form.asked}` : ''}|${camera ?? ''}`;
     if (rig.inside?.key === key) return rig.inside.shot;
     rig.inside?.shot.dispose();
     const seq = this.seq!;
@@ -536,6 +538,7 @@ export class ShotStage {
       growAt: (t) => this.pictureMotion(rig, t, focus.x, zoom).grow,
       drawn,
       form,
+      camera,
     });
     rig.inside = { shot: made, key };
     return made;

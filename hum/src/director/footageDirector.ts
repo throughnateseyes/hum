@@ -12,6 +12,7 @@
  * (VideoPlan.cues), under whatever the person set by hand. Any step may fail: the next one carries on
  * with what there is, and `note` says so in a line.
  */
+import { isCamera } from '../inside/cameraIds';
 import { textBetween } from '../audio/lyrics';
 import type { Lyrics, MediaNotes, PartShot, TrackAnalysis } from '../core/types';
 import { feltLine } from '../feeling';
@@ -351,6 +352,7 @@ export function cutBody(cut: { plan: VideoPlan; analysis: TrackAnalysis; hand: (
     moment: s.moment ?? '',
     style: s.style ?? '',
     ...(s.say ? { say: s.say } : {}),
+    ...(s.camera ? { camera: s.camera } : {}),
     treatment: s.treatment ?? '',
     motion: s.motion ?? '',
     ...(s.zoom !== undefined ? { zoom: r2(s.zoom) } : {}),
@@ -418,6 +420,7 @@ export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot;
   const fy = n(x.focusY, 0, 1);
   const focused = fx !== undefined && fy !== undefined;
   const say = text(x.say, 28);
+  const camera = text(x.camera, 8);
   const land = first.seconds && typeof x.land === 'number' ? landable(first.id, first.notes)[Math.round(x.land) - 1] : undefined;
   const landOn = LAND_ON[text(x.landOn, 8)];
   const lyric = text(x.lyric, 12) as LyricMedium;
@@ -430,6 +433,7 @@ export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot;
       treatment: isTreatment(treatment) && style !== 'inside' ? treatment : 'none',
       motion: isMotion(motion) ? motion : 'play',
       ...(say ? { say } : {}),
+      ...(isCamera(camera) && style === 'inside' ? { camera } : {}),
       ...(from !== undefined ? { from } : {}),
       // looking where the subject is, unless Claude pointed somewhere else (it counts from the top)
       focusX: focused ? fx : first.notes.focusX,
