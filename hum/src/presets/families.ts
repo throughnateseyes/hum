@@ -776,7 +776,7 @@ export const FAMILY_TABLE: Record<string, FamilyDef> = {
   precast: {
     name: 'Precast',
     blurb: 'Brutalism as pattern: a facade of hundreds of identical concrete cells with the light raking into each one. The sun sweeps the shadows with the song, kicks ripple through the grid, snares flick the windows, and every drop turns the cells into the next module.',
-    takes: { precast: 'Winter', 'precast-coffer': 'Coffer', 'precast-night': 'Night', 'precast-sawtooth': 'Sawtooth' },
+    takes: { precast: 'Winter', 'precast-coffer': 'Coffer', 'precast-night': 'Night', 'precast-sawtooth': 'Sawtooth', 'precast-coffer-pulse': 'Coffer Pulse (proto)', 'precast-pulse': 'Winter Pulse (proto)', 'precast-tunnel': 'Tunnel (proto)', 'precast-tunnel-night': 'Tunnel Night (proto)' },
     roles: ['verse', 'peak', 'build', 'intro', 'outro'],
     energy: [0.2, 0.95],
     motion: 'pulsing',

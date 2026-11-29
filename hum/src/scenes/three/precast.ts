@@ -23,6 +23,17 @@
  *                      (porthole → coffer → slot → sawtooth)
  *   chorus             faster tracking, more windows lit, bigger kick waves; a calm part holds still
  *
+ * Played on the beat (Hit pulse, Bar tumbles, Build strain; all off unless a take turns them up). These
+ * read the kicks from the song's analysis, so they can move ahead of the hit, not after it:
+ *   kick               a breath in just before it, then the cells slam deeper in a ripple out from the
+ *                      middle of the frame, with one small heavy rebound; the lens punches in a touch
+ *   downbeat           a quarter turn sweeps the cells and lands on the bar with a clunk (every phrase in
+ *                      a verse, every bar in a chorus), back and forth so the facade comes home
+ *   build              each snare winds the cells a notch tighter; the drop snaps them free
+ *   Tunnel framing     a square tunnel lined with cells: a lurch forward on every kick, a glide that
+ *                      quickens through a build, a quarter roll landing on each big phrase, and the drop
+ *                      surges forward and folds the world over
+ *
  * Colours: concrete tones run along a ramp through the palette's non-accent roles sorted by
  * lightness (so a light palette and a night palette both work), the sky is `bg`, lit windows are
  * `accent`. Under the hand-drawn finish each tone lands on its own ink.
@@ -31,7 +42,34 @@ import * as THREE from 'three';
 import { FULLSCREEN_VERT, GLSL_COMMON, GLSL_HEADER, paramUniformDecls } from '../../core/glsl';
 import { createFullscreenQuad } from '../../core/sceneHelpers';
 import { createBaseUniforms, num, str, bool, updateBaseUniforms, updateParamUniforms } from '../../core/uniforms';
-import type { ParamDef, SceneDef } from '../../core/types';
+import type { ParamDef, SceneDef, TrackAnalysis } from '../../core/types';
+
+/** the song's kicks, sorted and thinned (a flam is one hit), worked out once per analysis */
+const kickCache = new WeakMap<TrackAnalysis, number[]>();
+function kicksOf(a: TrackAnalysis | null): number[] | null {
+  if (!a?.layers?.kick?.length) return null;
+  let k = kickCache.get(a);
+  if (!k) {
+    const s = [...a.layers.kick].sort((x, y) => x - y);
+    k = s.filter((t, i) => i === 0 || t - s[i - 1] > 0.12);
+    kickCache.set(a, k);
+  }
+  return k;
+}
+/** index of the last time at or before t (-1 when none) */
+function lastAt(xs: number[], t: number): number {
+  let lo = 0;
+  let hi = xs.length - 1;
+  let f = -1;
+  while (lo <= hi) {
+    const m = (lo + hi) >> 1;
+    if (xs[m] <= t) {
+      f = m;
+      lo = m + 1;
+    } else hi = m - 1;
+  }
+  return f;
+}
 
 const MODULES = ['porthole', 'coffer', 'sawtooth', 'slot'] as const;
 type ModuleId = (typeof MODULES)[number];
@@ -45,7 +83,7 @@ const MODULE_SHAPE: Record<ModuleId, [number, number, number, number, number, nu
   sawtooth: [0.52, 0.5, 0.04, 0.92, 0.34, 1.0, 1.0],
 };
 
-const FRAMINGS = ['front', 'corner', 'curve', 'tower', 'oblique'] as const;
+const FRAMINGS = ['front', 'corner', 'curve', 'tower', 'oblique', 'tunnel'] as const;
 
 const params: ParamDef[] = [
   { id: 'module', label: 'Module', group: 'Shape', type: 'select', default: 'porthole', options: MODULES.map((m) => ({ value: m, label: m[0].toUpperCase() + m.slice(1) })) },
@@ -66,6 +104,9 @@ const params: ParamDef[] = [
   { id: 'wave', label: 'Kick wave', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 0.8 },
   { id: 'bands', label: 'Spectrum depth', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.55, hint: 'Each column\'s glass moves with its band' },
   { id: 'flick', label: 'Snare flicks', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6 },
+  { id: 'pulse', label: 'Hit pulse', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 0, hint: 'Every kick slams the cells deeper in a ripple from the middle of the frame, with a breath in just before it' },
+  { id: 'tumble', label: 'Bar tumbles', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'Cells make a quarter turn in a sweep that lands on the downbeat: every phrase in a verse, every bar in a chorus' },
+  { id: 'strain', label: 'Build strain', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'The build twists the cells a notch tighter on every snare, and the drop snaps them free' },
   { id: 'weather', label: 'Weathering', group: 'Style', type: 'number', min: 0, max: 1, step: 0.01, default: 0.55, hint: 'Rain streaks under the sills, stained concrete' },
   { id: 'sky', label: 'Grey sky', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 0.3, hint: 'How far the sky leans from the background colour toward muted' },
   { id: 'exposure', label: 'Exposure', group: 'Light', type: 'number', min: 0.6, max: 1.5, step: 0.01, default: 1 },
@@ -93,6 +134,12 @@ uniform float uGlow, uFlash, uRowsOut;
 uniform vec3 uR0, uR1, uR2, uR3;
 uniform vec4 uTree1, uTree2;   // world anchor (xyz) and height
 uniform vec3 uFh, uRh;         // the camera's horizontal forward and right
+uniform float uKS, uKN;        // seconds since the last kick and to the next one (from the song's analysis, so the breath before it can land)
+uniform float uPulse;          // how hard the kicks slam the cells now
+uniform float uTumbleA, uTumbleT, uTumbleD, uTumbleMode; // the tumble: resting angle, seconds into the one under way, its direction (+-1), the sweep's pattern
+uniform float uStrain;         // the build's twist, 0..1
+uniform float uTunnel;         // tunnel half width (cells)
+vec2 gOrigin;                  // where the frame's middle meets the facade: kicks ripple out from here
 
 float sdSeg(vec2 p, vec2 a, vec2 b) {
   vec2 pa = p - a, ba = b - a;
@@ -172,9 +219,23 @@ vec3 skyCol(vec3 rd) {
 }
 
 /* facade hit: t, local frame and facade coords */
-float hitFacade(vec3 ro, vec3 rd, out vec3 T, out vec3 N, out vec2 uv) {
+float hitFacade(vec3 ro, vec3 rd, out vec3 T, out vec3 N, out vec3 B, out vec2 uv) {
   float t = -1.0;
-  T = vec3(1.0, 0.0, 0.0); N = vec3(0.0, 0.0, 1.0); uv = vec2(0.0);
+  T = vec3(1.0, 0.0, 0.0); N = vec3(0.0, 0.0, 1.0); B = vec3(0.0, 1.0, 0.0); uv = vec2(0.0);
+  if (uFraming > 4.5) {
+    // a square tunnel lined with cells on all four sides, running along -z: the nearest wall the ray meets
+    float W = uTunnel;
+    float tx = rd.x > 0.0 ? (W - ro.x) / rd.x : rd.x < 0.0 ? (-W - ro.x) / rd.x : 1e9;
+    float ty = rd.y > 0.0 ? (W - ro.y) / rd.y : rd.y < 0.0 ? (-W - ro.y) / rd.y : 1e9;
+    T = vec3(0.0, 0.0, -1.0);
+    if (tx < ty) { t = tx; N = vec3(-sign(rd.x), 0.0, 0.0); }
+    else { t = ty; N = vec3(0.0, -sign(rd.y), 0.0); }
+    B = cross(N, T);
+    vec3 p = ro + rd * t;
+    // each wall offset by half a cell so the corners don't line up into one seam
+    uv = vec2(dot(p, T), dot(p, B) + (abs(N.x) > 0.5 ? 0.5 : 0.0));
+    return t;
+  }
   if (uFraming < 0.5 || uFraming > 2.5) {
     if (rd.z < 0.0) {
       t = -ro.z / rd.z;
@@ -230,11 +291,36 @@ vec3 shadeCell(vec2 uv, vec3 dl, vec3 ls, float flood) {
   float k = smoothstep(0.0, 1.0, clamp(uMorph * 1.8 - delay * 0.8, 0.0, 1.0));
   vec4 mA = mix(uModA, uModA1, k);
   vec4 mB = mix(uModB, uModB1, k);
-  mat2 R = rot2(uTurnBase + PI * k);
+
+  // the kick, as it reaches this cell: a ripple out from the middle of the frame. A breath in just
+  // before it (the cell eases forward), then the slam (deeper, the opening punches wider) with one
+  // small heavy rebound
+  vec2 toO = (c + 0.5) * cs - gOrigin;
+  float dist = uFraming > 4.5 ? abs(toO.x) + 0.15 * abs(toO.y) : length(toO * vec2(1.0, 1.3));
+  float cd = min(dist * 0.014, 0.28);
+  float ks = uKS - cd;
+  float kn = ks < 0.0 ? -ks : uKN + cd;
+  float kh = ks < 0.0 ? 0.0 : exp(-ks * 7.5) * (1.0 + 0.5 * sin(ks * 24.0) * exp(-ks * 9.0));
+  float breath = smoothstep(0.17, 0.0, kn) * (1.0 - kh);
+  float pulseEnv = (kh - 0.5 * breath) * uPulse;
+
+  // the tumble: a quarter turn sweeping out from the middle (or across, or alternating like a
+  // checkerboard), each cell landing with a heavy clunk
+  float cb = mod(c.x + c.y, 2.0) * 2.0 - 1.0;
+  float tsgn = uTumbleMode > 1.5 ? cb : 1.0;
+  float td = uTumbleMode > 0.5 && uTumbleMode < 1.5 ? clamp((c.x - gOrigin.x / cs.x + c.y * 0.6) * 0.02 + 0.25, 0.0, 0.5) : min(dist * 0.02, 0.45);
+  float tx = clamp((uTumbleT - td) / 0.42, 0.0, 1.0);
+  float te = 1.0 + 2.4 * pow(tx - 1.0, 3.0) + 1.4 * pow(tx - 1.0, 2.0);   // ease out with a little overshoot
+  float tumble = tsgn * (uTumbleA + uTumbleD * 0.5 * PI * te);
+  // the build's twist: every cell wound its own way, by its own amount
+  float strain = uStrain * cb * (0.3 + 0.7 * hash21(c * 1.37 + 0.4)) * 0.75;
+
+  mat2 R = rot2(uTurnBase + PI * k + tumble + strain);
   vec2 f = R * f0;
   dl.xy = R * dl.xy;
   ls.xy = R * ls.xy;
-  vec2 hs = mA.xy * 0.5 * cs;
+  vec2 hs = mA.xy * 0.5 * cs * (1.0 + 0.07 * max(pulseEnv, -0.5));
+  hs = min(hs, cs * 0.485);
   float r = mA.z;
   float taper = mA.w;
 
@@ -242,6 +328,7 @@ vec3 shadeCell(vec2 uv, vec3 dl, vec3 ls, float flood) {
   float band = spectrum(0.04 + 0.8 * fract((c.x + 0.5) / 20.0));
   float wv = kickWave(c);
   float D = mB.x * min(cs.x, cs.y) * (1.0 + 0.55 * wv) * (1.0 - u_bands * 0.55 * smoothstep(0.1, 0.9, band));
+  D *= (1.0 + 0.85 * pulseEnv) * (1.0 - 0.45 * uStrain);
   D = max(D, 0.06);
 
   // which windows are lit: a base share, snare flicks, the drop's flood, rows going out in a build
@@ -251,7 +338,7 @@ vec3 shadeCell(vec2 uv, vec3 dl, vec3 ls, float flood) {
   lit = mix(lit, 1.0 - lit, flickSel * step(uSnareAge, 0.9));
   lit = max(lit, uFlash);
   lit *= 1.0 - step(fract(c.y * 0.37 + 0.5) , uRowsOut) * (1.0 - uFlash);
-  float glow = lit * (0.75 + 0.25 * hash21(c + 9.1)) + wv * 0.35;
+  float glow = lit * (0.75 + 0.25 * hash21(c + 9.1)) + wv * 0.35 + 0.3 * max(pulseEnv, 0.0);
 
   float dOpen = sdOpen(f, hs, r);
   float amb, direct, alb = 1.0, sky;
@@ -268,6 +355,7 @@ vec3 shadeCell(vec2 uv, vec3 dl, vec3 ls, float flood) {
     float rim = 1.0 - smoothstep(0.0, 0.03 * min(cs.x, cs.y), dOpen);
     vec2 g = normalize(vec2(sdOpen(f + vec2(0.003, 0.0), hs, r) - dOpen, sdOpen(f + vec2(0.0, 0.003), hs, r) - dOpen) + 1e-6);
     n.xy += g * rim * 0.45;
+    mB.y += 0.6 * max(pulseEnv, 0.0) * step(0.001, mB.y + uPulse);
     if (mB.y > 0.001) {
       // sculpted relief: a row of shallow pyramids on the spandrels (each straddles the joint between two
       // floors) and asymmetric saw ridges on the piers, so a flip of the light reverses their reading
@@ -389,11 +477,16 @@ void main() {
   vec2 p = (vUv * 2.0 - 1.0) * vec2(uAspect, 1.0);
   vec3 rd = normalize(p.x * uCamR + p.y * uCamU + uFocal * uCamF);
   vec3 ro = uCamPos;
-  vec3 T, N; vec2 uv;
-  float t = hitFacade(ro, rd, T, N, uv);
+  vec3 T, N, B; vec2 uv;
+  float t = hitFacade(ro, rd, T, N, B, uv);
+  {
+    // the ripple's centre: where the frame's middle meets the facade (along the tunnel: level with the camera)
+    vec3 T2, N2, B2; vec2 uv2;
+    float tc = hitFacade(ro, uCamF, T2, N2, B2, uv2);
+    gOrigin = uFraming > 4.5 ? vec2(dot(ro, vec3(0.0, 0.0, -1.0)) + 1.5, 0.0) : tc > 0.0 ? uv2 : vec2(uTrack, 2.0);
+  }
   vec3 col;
   if (t > 0.0 && uv.y < uTop) {
-    vec3 B = vec3(0.0, 1.0, 0.0);
     vec3 dl = vec3(dot(rd, T), dot(rd, B), dot(rd, N));
     vec3 ls = normalize(vec3(dot(uSun, T), dot(uSun, B), dot(uSun, N)));
     // floodlight from below at night: brightest near the ground
@@ -426,6 +519,12 @@ void main() {
     // aerial haze
     float fog = 1.0 - exp(-t * (0.002 + 0.016 * u_haze * u_haze));
     vec3 sky = mix(uBg, uMuted, 0.25 + 0.6 * u_sky);   // the haze takes the sky's low tone (no clouds needed)
+    if (uFraming > 4.5) {
+      // down the tunnel the cells melt into the light at its end (the drop flares it)
+      fog = 1.0 - exp(-t * (0.012 + 0.03 * u_haze));
+      vec3 endC = mix(ramp(0.97), uAccent, 0.15 + 0.5 * uFlash);
+      col = mix(col, endC, clamp(fog, 0.0, 1.0));
+    } else
     col = mix(col, mix(sky, uBg, 0.4), clamp(fog, 0.0, 0.85));
   } else {
     col = skyCol(rd);
@@ -507,6 +606,15 @@ export const precast: SceneDef = {
       uTK: { value: new Array(18).fill(0.74) },
       uFh: { value: new THREE.Vector3(0, 0, -1) },
       uRh: { value: new THREE.Vector3(1, 0, 0) },
+      uKS: { value: 9 },
+      uKN: { value: 9 },
+      uPulse: { value: 0 },
+      uTumbleA: { value: 0 },
+      uTumbleT: { value: 9 },
+      uTumbleD: { value: 0 },
+      uTumbleMode: { value: 0 },
+      uStrain: { value: 0 },
+      uTunnel: { value: 3.2 },
     };
     const uniforms = { ...createBaseUniforms(init.shared, params), ...extra };
     const material = new THREE.ShaderMaterial({
@@ -540,6 +648,27 @@ export const precast: SceneDef = {
     let tens = 0;
     let orbit = 0;
     let glowE = 0.25;
+    // the kicks as felt (live fallback when the analysis has no drum layer)
+    let liveKS = 9;
+    // tumbles: the resting angle, the one under way, and the downbeat it was scheduled for
+    let tumbleA = 0;
+    let tumbleD = 0;
+    let tumbleT = 9;
+    let tumbleN = 0;
+    let lastBoundary = -1;
+    // the build's twist ratchets up a notch on each snare and snaps back on the drop
+    let strain = 0;
+    let strainTo = 0;
+    // the tunnel: how far along it the camera is, the kick lurch, and the roll
+    let travel = 0;
+    let lurchK = -1;
+    let lurchE = 1;
+    let rollFrom = 0;
+    let rollTo = 0;
+    let rollT = 9;
+    let rollDur = 0.6;
+    let rollN = 0;
+    let surge = 0;
 
     const cam = new THREE.Vector3();
     const tgt = new THREE.Vector3();
@@ -547,6 +676,7 @@ export const precast: SceneDef = {
     const r = new THREE.Vector3();
     const u = new THREE.Vector3();
     const up = new THREE.Vector3(0, 1, 0);
+    const upRoll = new THREE.Vector3(0, 1, 0);
     const sorted: THREE.Color[] = [];
 
     return {
@@ -627,6 +757,64 @@ export const precast: SceneDef = {
           hatN = (hatN + 1) % 997;
           hatAge = 0;
         }
+        /* the kick, ahead of time: seconds since the last and to the next, from the song's analysis */
+        const beat = 60 / (audio.bpm > 0 ? audio.bpm : 110);
+        const now = audio.time;
+        let KS = 9;
+        let KN = 9;
+        let kickIdx = -1;
+        const kicks = kicksOf(frame.analysis);
+        liveKS = audio.kickHit ? 0 : liveKS + dt;
+        if (kicks) {
+          const i = lastAt(kicks, now);
+          kickIdx = i;
+          if (i >= 0) KS = now - kicks[i];
+          if (i + 1 < kicks.length) KN = kicks[i + 1] - now;
+        } else {
+          // no drum layer: the kick as it is heard (no breath before it)
+          KS = liveKS;
+          kickIdx = Math.floor(audio.beatCount);
+        }
+        if (KN > beat * 2.2) KN = 9;
+        uniforms.uKS.value = Math.min(KS, 9);
+        uniforms.uKN.value = KN;
+        const pulse = num(p, 'pulse', 0);
+        uniforms.uPulse.value = pulse * (0.45 + 0.8 * feel.intensity) * (1 + 0.5 * feel.release);
+
+        /* tumbles: a quarter turn landing on the downbeat, every phrase in a verse, every bar when it's big.
+           Bars count from the start of the part (parts start on a downbeat) */
+        tumbleT += dt;
+        const tumbleAmt = num(p, 'tumble', 0);
+        if (tumbleAmt > 0 && frame.analysis && feel.sectionIndex >= 0) {
+          const sec = frame.analysis.sections[feel.sectionIndex];
+          const bar = beat * 4;
+          const every = feel.intensity > 0.72 ? 1 : feel.intensity > 0.35 ? 4 : 0;
+          const lead = 0.3; // the sweep starts a little early so the middle lands on the downbeat
+          const nb = Math.floor((now + lead - sec.start) / bar + 1e-3);
+          const boundary = sec.start + nb * bar;
+          const key = feel.sectionIndex * 1000 + nb;
+          const busy = KS < beat * 1.5 || KN < beat; // only where the drums are playing
+          if (every > 0 && nb > 0 && nb % every === 0 && key !== lastBoundary && busy && feel.sinceDrop > 1.2 && feel.toDrop > bar * 0.5 && tumbleAmt > ((nb * 0.618) % 1) * 0.999) {
+            lastBoundary = key;
+            tumbleA += tumbleD * 0.5 * Math.PI;
+            // back and forth, so the facade comes home every second tumble
+            tumbleD = tumbleN % 2 === 0 ? 1 : -1;
+            tumbleT = now - (boundary - lead);
+            tumbleN++;
+            uniforms.uTumbleMode.value = [0, 2, 1, 2][tumbleN % 4];
+          }
+        }
+        uniforms.uTumbleA.value = tumbleA;
+        uniforms.uTumbleD.value = tumbleD;
+        uniforms.uTumbleT.value = tumbleT;
+
+        /* the build's twist: a notch tighter on each snare, released all at once on the drop */
+        const strainAmt = num(p, 'strain', 0);
+        if (audio.snareHit && feel.tension > 0.08) strainTo = Math.max(strainTo, Math.min(1, feel.tension * 1.1) * strainAmt);
+        if (feel.tension < 0.05 || feel.sinceDrop < 0.3) strainTo = 0;
+        strain = strainTo > strain ? ease(strain, strainTo, 30, dt) : ease(strain, strainTo, 9, dt);
+        uniforms.uStrain.value = strain;
+
         uniforms.uSnareN.value = snareN;
         uniforms.uSnareAge.value = snareAge;
         uniforms.uHatN.value = hatN;
@@ -664,7 +852,65 @@ export const precast: SceneDef = {
         let trackU = shown;
         let waveO = -14;
         let waveSpd = 20 + 14 * feel.intensity;
-        if (framing === 0) {
+        // the kick punches the lens in a touch (a breath out just before)
+        const kh = KS < 9 ? Math.exp(-KS * 9) : 0;
+        const kb = KN < 0.17 ? (1 - KN / 0.17) ** 2 : 0;
+        focal *= 1 + pulse * (0.03 * kh - 0.012 * kb) * (0.5 + feel.intensity);
+        const up2 = framing === 5 ? upRoll : up;
+        if (framing === 5) {
+          // down a tunnel of cells: a glide that quickens through a build, a lurch forward on every kick,
+          // a quarter roll landing on each phrase when it's big, and the drop surges and folds the world
+          const glide = num(p, 'track', 0.7) * (0.25 + 1.2 * feel.intensity + 3.2 * tens * tens) * (feel.toDrop < beat * 1.2 ? 0.1 : 1);
+          travel += dt * bps * glide;
+          const L = 0.55 * (0.4 + pulse) * (0.5 + feel.intensity);
+          if (kickIdx !== lurchK) {
+            travel += L * (1 - lurchE);
+            lurchK = kickIdx;
+            lurchE = 0;
+          }
+          const e = KS < 9 ? 1 - Math.exp(-KS * 11) : 1;
+          travel += L * Math.max(0, e - lurchE);
+          lurchE = Math.max(lurchE, e);
+          if (dropped) surge = 1;
+          surge *= Math.exp(-dt * 2.2);
+          travel += dt * surge * 9;
+          if (travel > 4096) travel -= 4096;
+          // the roll: a quarter turn that starts early and lands on the phrase (or snaps on the drop)
+          rollT += dt;
+          const sec = frame.analysis && feel.sectionIndex >= 0 ? frame.analysis.sections[feel.sectionIndex] : null;
+          if (sec) {
+            const phrase = beat * 16;
+            const lead = 0.7;
+            const nb = Math.floor((now + lead - sec.start) / phrase + 1e-3);
+            const key = feel.sectionIndex * 1000 + nb;
+            if (nb > 0 && key !== rollN && feel.intensity > 0.6 && feel.sinceDrop > 2 && feel.toDrop > 2) {
+              rollN = key;
+              rollFrom = rollFrom + (rollTo - rollFrom) * Math.min(1, rollT / rollDur);
+              rollTo = Math.round(rollFrom / (Math.PI / 2)) * (Math.PI / 2) + (Math.PI / 2) * (nb % 2 ? 1 : -1);
+              rollDur = lead;
+              rollT = now - (sec.start + nb * phrase - lead);
+            }
+          }
+          if (dropped) {
+            rollFrom = rollFrom + (rollTo - rollFrom) * Math.min(1, rollT / rollDur);
+            rollTo = Math.round(rollFrom / (Math.PI / 2)) * (Math.PI / 2) + Math.PI / 2;
+            rollDur = 0.45;
+            rollT = 0;
+          }
+          const rx = Math.min(1, rollT / rollDur);
+          const re = rx < 0.5 ? 4 * rx * rx * rx : 1 - (-2 * rx + 2) ** 3 / 2;
+          // the twist of the build leans the camera a little, wound up against the coming roll
+          const roll = rollFrom + (rollTo - rollFrom) * re + 0.12 * strain;
+          const W = 3.2 / zoom;
+          uniforms.uTunnel.value = W;
+          cam.set(0.35 * W * Math.sin(frame.time * 0.13), 0.25 * W * Math.sin(frame.time * 0.09 + 1), -travel);
+          tgt.set(cam.x * 0.4 + 0.3 * Math.sin(frame.time * 0.07), cam.y * 0.4, cam.z - 6);
+          up2.set(-Math.sin(roll), Math.cos(roll), 0);
+          focal *= 0.75 / dz;
+          trackU = 0;
+          waveO = 0;
+          waveSpd = 30;
+        } else if (framing === 0) {
           // the elevation, nearly square on: a flat field of cells, tracked sideways
           const d = (4.6 / zoom) * dz;
           cam.set(sway * 0.6, 1.0, d);
@@ -706,7 +952,7 @@ export const precast: SceneDef = {
           focal *= 0.75;
         }
         f.subVectors(tgt, cam).normalize();
-        r.crossVectors(f, up).normalize();
+        r.crossVectors(f, up2).normalize();
         u.crossVectors(r, f);
         // bare trees stand between the camera and the facade
         const fh = uniforms.uFh.value.set(f.x, 0, f.z).normalize();
@@ -772,6 +1018,14 @@ export const precast: SceneDef = {
           lx = Math.cos(el) * Math.cos(psi);
           ly = Math.sin(el);
           lz = Math.cos(el) * Math.sin(psi);
+        }
+        if (framing === 5) {
+          // in the tunnel the light pours in from its far end, grazing the walls; the song's sun turns it
+          // round the tunnel, so one side and then another stands lit
+          const el = num(p, 'rake', 0.38) * (1 - 0.42 * tens) + 0.25;
+          lx = Math.cos(a) * Math.sin(el);
+          ly = Math.sin(a) * Math.sin(el);
+          lz = -Math.cos(el);
         }
         if (night > 0.001) {
           // floodlights at the foot of the building, grazing up the facade

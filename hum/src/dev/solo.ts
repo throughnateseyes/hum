@@ -459,7 +459,22 @@ async function boot() {
     return { sheet: sheet.toDataURL('image/png'), errors, ms: Math.round(ms * 10) / 10, gpu, finishMs, lyricMs };
   }
 
-  return { shots, scene: def.id };
+  /** frames from `from` to `to` at `fps`, each handed to window.__frame as a jpeg data url (scripts/look-film.mjs) */
+  async function film(o: { from: number; to: number; fps?: number; warm?: number }) {
+    const fps = o.fps ?? 30;
+    const sink = (window as unknown as { __frame?: (jpg: string) => Promise<void> }).__frame;
+    // start a little early so eased state (light, tension) has settled by the first frame
+    start(Math.max(0, o.from - (o.warm ?? 2)));
+    while (t < o.from - 1e-6) step(Math.min(1 / 60, o.from - t));
+    const n = Math.round((o.to - o.from) * fps);
+    for (let i = 0; i < n; i++) {
+      step(1 / fps);
+      if (sink) await sink(canvas.toDataURL('image/jpeg', 0.9));
+    }
+    return { frames: n, errors };
+  }
+
+  return { shots, film, scene: def.id };
 }
 
 // ?space=1: the lyric spacing check takes the page instead (src/dev/space.ts)
@@ -473,4 +488,5 @@ const booted: ReturnType<typeof boot> = q.get('space') ? import('./space').then(
     },
   ),
   shots: async (o: ShotOptions) => (await booted).shots(o),
+  film: async (o: { from: number; to: number; fps?: number; warm?: number }) => (await booted).film(o),
 };
