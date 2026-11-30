@@ -1,0 +1,250 @@
+/* the hum menu: the brand as a button, and the popover under it (HumMenu.tsx). Its Project group is in project.css */
+.hum-brand {
+  position: relative;
+}
+.hum-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--s-2);
+  height: var(--h);
+  /* the orb stays where it was: the button's padding hangs out to the left */
+  margin-left: -6px;
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  color: var(--ink);
+  font-weight: 600;
+  font-size: var(--fs-4);
+  transition: background 0.12s;
+}
+.hum-btn:hover,
+.hum-btn.open {
+  background: var(--wash);
+}
+.hum-btn .brand-mark {
+  position: relative;
+  flex: none;
+}
+.hum-caret {
+  flex: none;
+  margin-left: -3px;
+  color: var(--ink-3);
+  transition: transform 0.16s ease, color 0.12s;
+}
+.hum-btn:hover .hum-caret,
+.hum-btn.open .hum-caret {
+  color: var(--ink-2);
+}
+.hum-btn.open .hum-caret {
+  transform: rotate(180deg);
+}
+
+/* its tooltip starts at the orb (centred, it would run off the left edge) */
+.hum-btn.has-tip.tip-below:hover::after {
+  left: 0;
+  transform: none;
+}
+
+/* the project needs a look (locked, newer, error) or is busy: a dot on the orb */
+.hum-dot {
+  position: absolute;
+  top: -3px;
+  right: -4px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 2px var(--panel);
+}
+.hum-dot.busy {
+  background: var(--ink-3);
+  animation: hum-dot-pulse 1.2s ease-in-out infinite;
+}
+@keyframes hum-dot-pulse {
+  50% {
+    opacity: 0.35;
+  }
+}
+
+/* the popover */
+.hum-pop {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: -6px;
+  z-index: 70;
+  width: 288px;
+  padding: var(--s-1);
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-pop);
+  font-size: var(--fs-3);
+  font-weight: 400;
+  color: var(--ink);
+  animation: hum-in 0.14s ease-out;
+  transform-origin: top left;
+}
+@keyframes hum-in {
+  from {
+    opacity: 0;
+    transform: translateY(-4px) scale(0.985);
+  }
+}
+.hm-group {
+  display: flex;
+  flex-direction: column;
+  padding: 2px 0;
+}
+.hm-h {
+  padding: 6px var(--s-2) 6px;
+  font-size: var(--fs-2);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.hm-seg {
+  padding: 0 var(--s-2) var(--s-2);
+}
+.hm-sep {
+  height: 1px;
+  margin: var(--s-1) var(--s-2);
+  background: var(--line);
+  flex: none;
+}
+
+/* a row: icon, words, maybe a key on the right */
+.hm-item {
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  width: 100%;
+  min-height: 30px;
+  padding: 6px var(--s-2);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: transparent;
+  color: var(--ink-2);
+  text-align: left;
+  transition: background 0.1s;
+}
+.hm-item svg {
+  flex: none;
+  color: var(--ink-3);
+}
+.hm-item b {
+  font-weight: 500;
+  color: var(--ink);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hm-item:hover:not(:disabled),
+.hm-item:focus-visible {
+  background: var(--wash);
+}
+.hm-item:hover:not(:disabled) svg {
+  color: var(--ink-2);
+}
+.hm-item:focus-visible {
+  outline-offset: -2px;
+}
+.hm-item:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.hm-item.on {
+  background: var(--sel);
+}
+/* two lines: a name and when */
+.hm-item.two {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 1px;
+}
+.hm-item.two span {
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.hm-key {
+  margin-left: auto;
+  padding-left: var(--s-2);
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+.hm-back b {
+  font-weight: 600;
+}
+
+/* Made by, last and quiet */
+.hm-foot {
+  padding: 0 0 2px;
+}
+.hm-made {
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 5px;
+  padding: 6px var(--s-2);
+  border-radius: var(--r-sm);
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+  text-decoration: none;
+}
+/* Nate's two links sit side by side: the portfolio at the left, X at the right */
+.hm-foot {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
+a.hm-made {
+  transition: background 0.1s, color 0.1s;
+}
+a.hm-made:hover,
+a.hm-made:focus-visible {
+  background: var(--wash);
+  color: var(--ink-2);
+}
+a.hm-made:focus-visible {
+  outline-offset: -2px;
+}
+
+/* the phone: a finger-sized orb, the popover as wide as the screen allows */
+.app.phone .ph-top .hum-brand {
+  width: auto;
+  flex: none;
+  margin-right: 0;
+}
+.app.phone .ph-top .hum-btn {
+  height: 44px;
+  min-width: 44px;
+  margin-left: -10px;
+  padding: 0 8px 0 10px;
+  justify-content: center;
+}
+.app.phone .ph-top .hum-btn .brand-mark {
+  width: 18px;
+  height: 18px;
+}
+.app.phone .ph-top .hum-pop {
+  top: calc(100% + 4px);
+  left: -10px;
+  width: min(320px, calc(100vw - 16px));
+  max-height: calc(100dvh - 72px);
+  overflow-y: auto;
+}
+.app.phone .ph-top .hm-item {
+  min-height: 44px;
+}
+.app.phone .ph-top .hm-made {
+  min-height: 40px;
+}
+.app.phone .ph-top .hm-seg .seg button {
+  height: 34px;
+}
+.app.phone .ph-top .hm-key {
+  display: none;
+}
