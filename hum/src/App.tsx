@@ -22,7 +22,7 @@ import { TapSync } from './ui/TapSync';
 import { pickLook } from './state/plan';
 import { noteHandPick } from './state/taste';
 import { applyQuickPick, likeShot, skipShot } from './ui/shotActions';
-import { ProjectMenu } from './ui/ProjectMenu';
+import { HumMenu } from './ui/HumMenu';
 import { guarded, openDir, save } from './project/project';
 import { StageView } from './ui/StageView';
 import { Breakdown } from './ui/Breakdown';
@@ -212,13 +212,9 @@ function Topbar() {
   return (
     <header className="topbar">
       <div className="tb-left">
-        <div className="brand" aria-label="hum">
-          <span className="brand-mark" />
-          <span className="brand-word">hum</span>
-        </div>
+        <HumMenu />
         <SourceMenu onOpenFiles={openFiles} />
         <LyricsChip />
-        <ProjectMenu />
         <button className="btn icon ghost has-tip tip-below" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
           <Upload width={15} height={15} />
         </button>
@@ -258,11 +254,8 @@ function PhoneTopbar() {
   };
   return (
     <header className="topbar ph-top">
-      <div className="brand" aria-label="hum">
-        <span className="brand-mark" />
-      </div>
+      <HumMenu word={false} />
       <SourceMenu onOpenFiles={openFiles} />
-      <ProjectMenu />
       <button className="btn icon ghost ph-open" aria-label="Open a song" onClick={openFiles}>
         <Upload width={18} height={18} />
       </button>
