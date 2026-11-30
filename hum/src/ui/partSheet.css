@@ -401,10 +401,8 @@ html.phone.land .ps-phone {
   font-size: var(--fs-1);
   line-height: 1.2;
   text-align: center;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .ps-seg {
   width: 100%;
@@ -512,9 +510,7 @@ html.phone.land .ps-phone {
   display: block;
   font-size: var(--fs-2);
   color: var(--ink-3);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  text-wrap: pretty;
 }
 .pp-actions {
   display: flex;
@@ -579,9 +575,10 @@ html.phone.land .ps-phone {
   margin-top: 12px;
 }
 .pp-qrow {
+  /* three across so a look's whole name fits under its picture (five across cut most of them) */
   display: grid;
-  grid-template-columns: repeat(5, minmax(0, 1fr));
-  gap: 6px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px 8px;
 }
 .pp-q {
   display: flex;
@@ -597,7 +594,7 @@ html.phone.land .ps-phone {
 .pp-qpic {
   position: relative;
   display: block;
-  aspect-ratio: 4 / 3;
+  aspect-ratio: 16 / 10;
   border-radius: var(--r-sm);
   overflow: hidden;
   background: var(--well);
@@ -628,10 +625,9 @@ html.phone.land .ps-phone {
 }
 .pp-qn {
   font-size: var(--fs-1);
-  line-height: 1.2;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
+  line-height: 1.25;
+  text-wrap: balance;
+  overflow-wrap: break-word;
 }
 .pp-q:hover .pp-qpic {
   box-shadow: 0 0 0 2px var(--ink-3);

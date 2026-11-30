@@ -552,7 +552,7 @@
 .fin-tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
+  gap: 4px;
 }
 /* option tiles: wells; the chosen one takes the accent */
 .fin-tile {
@@ -573,11 +573,12 @@
   transition: background var(--ease), color var(--ease), box-shadow var(--ease);
 }
 .fin-tile span {
-  max-width: calc(100% - 4px);
+  /* the whole tile is the label's room ("Hand-drawn" is the longest and fits at 1280 and up); a
+     narrower panel wraps it rather than cutting it */
+  max-width: 100%;
   letter-spacing: -0.01em;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  text-align: center;
+  text-wrap: balance;
 }
 .fin-tile:hover,
 .fin-tile.trying {
