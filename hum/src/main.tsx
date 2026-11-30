@@ -2,6 +2,8 @@ import { createRoot } from 'react-dom/client';
 import './index.css';
 import './state/theme';
 import App from './App';
+// after App, so the store loads in the order the app expects (the accent follows the song playing)
+import './ui/songAccent';
 
 // no StrictMode: the WebGL stage owns a single context and should mount once
 createRoot(document.getElementById('root')!).render(<App />);

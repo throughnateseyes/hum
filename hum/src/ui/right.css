@@ -6,16 +6,17 @@
   font-size: var(--fs-2);
   font-weight: 500;
   color: var(--ink-3);
+  letter-spacing: 0.005em;
 }
 .grp {
-  padding: var(--s-3) 0 var(--s-2);
+  padding: var(--s-4) 0 var(--s-2);
   border-bottom: 1px solid var(--line);
 }
 .grp:last-child {
   border-bottom: 0;
 }
 .grp > .grp-l {
-  margin-bottom: 2px;
+  margin-bottom: var(--s-1);
 }
 /* a group that folds (More): its label is the button, naming what is inside while closed */
 .grp-toggle {
@@ -32,9 +33,10 @@
   text-align: left;
   color: var(--ink-3);
   cursor: pointer;
+  transition: background var(--ease);
 }
 .grp-toggle:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .grp-toggle .grp-l {
   flex: none;
@@ -56,9 +58,13 @@
   margin-bottom: 2px;
 }
 
-/* a settings row: its name, what it is set to, a caret; it opens where it stands */
+/* a settings row: its name, what it is set to, a caret; it opens where it stands. One height
+   everywhere, a hairline between rows, a wash under the pointer */
 .sec.row {
   border-bottom: 0;
+}
+.sec.row + .sec {
+  border-top: 1px solid var(--line);
 }
 .sec.row > .sec-head {
   min-height: 0;
@@ -70,22 +76,23 @@
   align-items: center;
   justify-content: space-between;
   gap: var(--s-3);
-  min-height: var(--h-lg);
+  min-height: var(--h-row);
   padding: 0 var(--s-2);
   border-radius: var(--r-ctl);
+  transition: background var(--ease);
 }
 .sec.row button.sec-toggle:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .sec.row button.sec-toggle:focus-visible {
   outline-offset: -2px;
 }
 .sec.row .sec-t {
   flex: none;
-  font-weight: 500;
+  font-weight: 400;
 }
 .sec.row.open .sec-t {
-  font-weight: 600;
+  font-weight: 500;
 }
 .sec-v {
   display: flex;
@@ -115,7 +122,8 @@
 
 /* ── Video ── */
 .vp-make {
-  padding: var(--s-3) 0 var(--s-2);
+  gap: var(--s-3);
+  padding: var(--s-4) 0;
 }
 .vp-story {
   display: flex;
@@ -136,7 +144,13 @@
   line-height: 1.5;
   text-wrap: pretty;
 }
+/* the video's idea: one of the few lines set in the display face */
 .vp-story .vp-idea {
+  margin-top: 2px;
+  font-family: var(--font-display);
+  font-size: 19px;
+  line-height: 1.22;
+  letter-spacing: -0.003em;
   color: var(--ink);
 }
 .vp-story .vp-about {
@@ -158,7 +172,7 @@
   gap: var(--s-3);
   padding: var(--s-2) var(--s-2) var(--s-2) 10px;
   border-radius: var(--r);
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink-2);
 }
 .vp-next {
@@ -325,23 +339,23 @@
   flex-direction: column;
   justify-content: center;
   gap: 6px;
-  height: 66px;
+  height: 70px;
   padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--r);
-  background: var(--panel);
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
   color: var(--ink-2);
   font-size: var(--fs-2);
   font-variant-numeric: tabular-nums;
-  transition: border-color 0.12s;
+  transition: background var(--ease), color var(--ease);
 }
 .rb-size:hover {
-  border-color: var(--line-2);
+  background: var(--well-hover);
+  color: var(--ink);
 }
 .rb-size.on {
-  border-color: var(--ink);
-  background: var(--raised);
-  box-shadow: inset 0 0 0 1px var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .rb-frame {
   display: grid;
@@ -355,8 +369,8 @@
   border-radius: 3px;
 }
 .rb-size.on .rb-shape {
-  border-color: var(--ink);
-  background: var(--panel-2);
+  border-color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
 }
 .rb-size:has(input:focus-visible) {
   outline: 2px solid var(--accent);
@@ -458,7 +472,7 @@
   color: var(--ink-3);
 }
 .rp-item:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .rp-item.off b {
   color: var(--ink-3);
@@ -538,23 +552,25 @@
 .fin-tiles {
   display: grid;
   grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 4px;
+  gap: 5px;
 }
+/* option tiles: wells; the chosen one takes the accent */
 .fin-tile {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 3px;
-  padding: 7px 0 6px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-ctl);
-  background: var(--panel);
+  gap: 4px;
+  padding: 10px 0 8px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--well);
   color: var(--ink-2);
   font-size: var(--fs-1);
   font-weight: 500;
   line-height: 1.15;
   min-width: 0;
   cursor: pointer;
+  transition: background var(--ease), color var(--ease), box-shadow var(--ease);
 }
 .fin-tile span {
   max-width: calc(100% - 4px);
@@ -565,12 +581,10 @@
 }
 .fin-tile:hover,
 .fin-tile.trying {
-  border-color: var(--line-2);
   color: var(--ink);
-  background: var(--raised);
+  background: var(--well-hover);
 }
 .fin-tile.on {
-  border-color: var(--accent);
   color: var(--accent);
   background: var(--accent-soft);
 }
@@ -611,57 +625,129 @@
   display: none;
 }
 
-/* where the video stands: Song · Clips · Lyrics · Made · Rendered (Checklist.tsx) */
+/* where the video stands: a thin rail of Song · Lyrics · Made · Render, and the next thing to do
+   (Checklist.tsx) */
 .vp-check {
-  margin-bottom: var(--s-3);
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-3);
 }
-.vp-steps {
+.vp-rail {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 3px;
   margin: 0;
   padding: 0;
   list-style: none;
 }
-.vp-stepbtn {
+.vp-railbtn {
   display: flex;
   flex-direction: column;
-  align-items: center;
-  gap: 1px;
+  align-items: flex-start;
+  gap: 7px;
   width: 100%;
-  padding: 5px 0 4px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
+  padding: 2px 0 0;
+  border: 0;
   background: transparent;
-  color: var(--ink-2);
+  color: var(--ink-3);
   font: inherit;
   font-size: var(--fs-2);
+  text-align: left;
   cursor: pointer;
+  transition: color var(--ease);
 }
-.vp-stepbtn b {
-  font-weight: 600;
-  font-size: var(--fs-1);
-  color: var(--ink-3);
+.vp-railbtn i {
+  position: relative;
+  overflow: hidden;
+  display: block;
+  width: 100%;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--well);
+  transition: background 0.3s ease;
 }
-.vp-stepbtn.done b {
-  color: var(--ok);
+.vp-rail li:first-child .vp-railbtn i {
+  border-radius: 3px 2px 2px 3px;
 }
-.vp-stepbtn.next {
-  border-color: var(--accent);
+.vp-rail li.done .vp-railbtn {
+  color: var(--ink-2);
+}
+.vp-rail li.done .vp-railbtn i {
+  background: var(--accent);
+}
+.vp-rail li.next .vp-railbtn {
   color: var(--accent);
+  font-weight: 500;
+}
+.vp-rail li.next .vp-railbtn i {
   background: var(--accent-soft);
 }
-.vp-stepbtn.next b {
-  color: var(--accent);
+/* under way: a soft light runs along it */
+.vp-rail li.busy .vp-railbtn i::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 40%;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent), transparent);
+  animation: rail-run 1.1s ease-in-out infinite;
 }
-.vp-stepbtn:disabled {
+@keyframes rail-run {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+.vp-railbtn:disabled {
   cursor: default;
 }
-.vp-stepbtn:not(:disabled):hover {
-  border-color: var(--line-2);
+.vp-railbtn:not(:disabled):hover {
+  color: var(--ink);
+}
+.vp-rail li.next .vp-railbtn:not(:disabled):hover {
+  color: var(--accent-hover);
+}
+.vp-railbtn:focus-visible {
+  outline-offset: 3px;
+  border-radius: 2px;
 }
 .vp-nextstep {
-  margin: 6px 0 0;
-  font-size: var(--fs-1);
+  margin: -4px 0 0;
+  font-size: var(--fs-2);
   color: var(--ink-3);
+}
+.vp-check > .field-note {
+  margin: 0;
+}
+/* the next thing to do, and a quieter Remake beside Render */
+.vp-actions {
+  display: flex;
+  gap: 6px;
+}
+.vp-actions .btn.vp-go {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.vp-actions .btn.vp-remake {
+  flex: none;
+  padding: 0 var(--s-3);
+}
+/* the main button's tip wraps inside the panel, starting at the button's edge */
+.vp-actions .has-tip.tip-below:hover::after {
+  left: 0;
+  right: auto;
+  transform: none;
+  width: max-content;
+  max-width: 288px;
+  white-space: normal;
+}
+.vp-actions .has-tip.tip-below.tip-end:hover::after {
+  left: auto;
+  right: 0;
+}
+/* while it makes, the button stays itself (the spinner says it's busy) */
+.vp-actions .btn.vp-go[disabled]:has(.spin) {
+  opacity: 0.85;
 }

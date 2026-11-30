@@ -116,9 +116,9 @@
   display: inline-flex;
   align-items: stretch;
   height: var(--h-sm);
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r-ctl);
-  background: var(--panel);
+  background: var(--well);
   flex: none;
 }
 .rb-time,
@@ -146,13 +146,13 @@
   display: inline-grid;
   place-items: center;
   width: 24px;
-  border-left: 1px solid var(--line);
+  border-left: 1px solid var(--panel);
   border-radius: 0 var(--r-ctl) var(--r-ctl) 0;
   color: var(--ink-2);
 }
 .rb-time:hover,
 .rb-set:hover {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .rb-time:focus-visible,
@@ -165,7 +165,7 @@
   gap: 2px;
   padding: 2px;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
 }
 .rb-size {
   display: inline-flex;
@@ -216,7 +216,7 @@
   flex: 1;
   height: 28px;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
   overflow: hidden;
   isolation: isolate;
   display: flex;

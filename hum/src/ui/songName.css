@@ -60,7 +60,7 @@
   gap: 8px;
   padding: 8px 10px;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
 }
 .lyr-card .lyr-top {
   flex: 1;
@@ -84,7 +84,7 @@
   color: var(--ink-3);
 }
 .lyr-res.now {
-  background: var(--panel-2);
+  background: var(--well);
 }
 .lyr-back {
   display: inline-flex;

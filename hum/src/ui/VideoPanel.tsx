@@ -20,7 +20,7 @@ import { setGraphic } from '../state/graphics';
 import { inked } from '../state/inks';
 import { InkControls } from './InkColours';
 import { GRAPHIC_IDS, GRAPHICS } from '../shot/graphics';
-import { makeVideo, validPlan } from '../state/plan';
+import { validPlan } from '../state/plan';
 import { useStudio, type LyricStyle, type Pace, type PopupMode, type SongColors, type TypeKitSetting, type WindowKind } from '../state/store';
 import { changeLyrics } from './lyricsOpen';
 import { Checklist } from './Checklist';
@@ -29,7 +29,6 @@ import { FinishTiles, finishTip } from './FinishTiles';
 import { seeNextCut, seeWords } from './seeTry';
 import { getScene } from '../scenes';
 import { Field, Group, Section, Seg, Slider, SwitchRow } from './controls';
-import { Lock, Sparkle } from './Icons';
 import { MOODS } from '../presets/moods';
 import { MoodRow } from './Moods';
 import { TasteGroup } from './Taste';
@@ -71,8 +70,6 @@ function MakeBlock() {
   const hasPlan = validPlan(plan, analysis);
   const about = plan?.feeling?.about || plan?.flat?.src.feeling?.about;
   const parts = analysis?.sections.length ?? 0;
-  // without a code on a site that wants one, the button wears a lock (it still works: it asks first)
-  const locked = useAccessGate((s) => s.need === 'code' && !s.saved);
   // after a reload the start screen never shows, so ask the server here too (once per page, free)
   useEffect(() => {
     void learnNeed();
@@ -80,25 +77,9 @@ function MakeBlock() {
   }, []);
   return (
     <div className="vp-make">
-      <Checklist />
-      <FramesNote />
-      <button
-        className={`btn primary vp-go has-tip tip-below ${locked ? 'locked' : ''}`}
-        disabled={planning || !parts}
-        // locked: the press goes through the access gate first (postDirector opens it straight away,
-        // since the server's answer is already known), then plans once the code is in
-        onClick={() => void makeVideo('', { fresh: hasPlan })}
-        data-tip={
-          locked
-            ? `Claude’s version needs an access code. Press to enter one. ${hasPlan ? 'The video playing now was made by Hum’s built-in director.' : 'Without a code, Hum’s built-in director makes it.'}`
-            : hasPlan
-              ? 'A fresh take on this song: new looks for every part, played from the top.'
-              : 'Gives every part of the song a look (calm intro, big drops, the chorus coming back) and plays it from the top. A song you made a video for before plays its saved video.'
-        }
-      >
-        {planning ? <span className="spin" /> : locked ? <Lock width={13} height={13} aria-hidden /> : <Sparkle width={13} height={13} />}
-        {planning ? (making ? 'Making your video' : 'Planning…') : hasPlan ? 'Remake video' : 'Make a video'}
-      </button>
+      <Checklist>
+        <FramesNote />
+      </Checklist>
       {making && (
         <div className="vp-step" role="status">
           <span>

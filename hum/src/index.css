@@ -21,26 +21,32 @@
 @import '@fontsource-variable/archivo/wdth.css';
 
 :root {
-  --canvas: #f1f0ec;
-  --panel: #fbfbf9;
-  --panel-2: #f3f2ee;
-  --sel: #ebe9e3;
-  --line: #e7e5df;
-  --line-2: #d9d6ce;
-  --ink: #1b1b1a;
-  --ink-2: #5d5c57;
-  --ink-3: #9a988f;
+  /* surfaces, told apart by fill rather than outline: the canvas behind the stage, the panels, a
+     recessed well for every control, one raised pill for what is chosen */
+  --canvas: #efede8;
+  --panel: #f7f6f2;
+  --panel-2: #f1efea;
+  --sel: #e6e4dd; /* a chosen row in a list (menus) */
+  --line: rgba(0, 0, 0, 0.09); /* dividers between sections, never round a control */
+  --line-2: rgba(0, 0, 0, 0.16);
+  --ink: #1a1a18;
+  --ink-2: #62605a;
+  --ink-3: #98958c;
+  /* the accent: the brand blue until a song plays, then the colour of the look playing
+     (src/ui/songAccent.ts sets these five on <html>, eased over 600ms) */
   --accent: #2f4bff;
-  --accent-soft: #eaedff;
+  --accent-soft: #e4e7fb;
   --danger: #d93d42;
   --rec: #ff3b30;
-  --radius: 8px;
+  --radius: 12px;
   --shadow: 0 1px 2px rgba(20, 20, 20, 0.05), 0 6px 18px -10px rgba(20, 20, 20, 0.18);
   --shadow-lg: 0 18px 48px -22px rgba(20, 20, 30, 0.3), 0 1px 4px rgba(20, 20, 30, 0.05);
 
   /* surfaces that sit on the panels */
-  --raised: #fff; /* a chosen segment, a hovered button, a tile being tried */
-  --well: #fff; /* text fields and the chat box */
+  --raised: #fff; /* the chosen pill, popovers, toasts, tooltips, a tile being tried */
+  --well: #e9e7e0; /* recessed: segmented tracks, buttons, tiles, chips, text fields, the chat box */
+  --well-hover: #e2e0d8; /* a well under the pointer */
+  --hover: rgba(26, 26, 24, 0.05); /* the wash under a row or a quiet button on hover */
   --knob: #fff; /* slider and toggle knobs */
   --stage-empty: #ddd; /* behind the stage before it draws */
   --veil: color-mix(in srgb, var(--panel) 72%, transparent); /* dims a busy area to show it's resting */
@@ -71,7 +77,8 @@
   --glow-2: rgba(255, 226, 236, 0.75);
 
   /* elevation */
-  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.1); /* a chosen segment */
+  --shadow-raised: 0 1px 2px rgba(30, 28, 20, 0.08), 0 1px 1px rgba(30, 28, 20, 0.04); /* the chosen pill */
+  --focus: 0 0 0 2px var(--panel), 0 0 0 4px color-mix(in srgb, var(--accent) 55%, transparent); /* a focused field */
   --shadow-pop: 0 0 0 1px var(--ring), 0 10px 30px rgba(0, 0, 0, 0.14); /* menus, popovers */
   --shadow-peek: 0 0 0 1px var(--ring), 0 10px 30px rgba(0, 0, 0, 0.16); /* the look preview on hover */
   --shadow-float: 0 0 0 1px var(--ring), 0 14px 40px rgba(0, 0, 0, 0.2); /* the tap-tempo panel */
@@ -109,24 +116,28 @@
   --kind-standing-ink: #6b3506;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
 
-  /* the UI system: five type sizes, one spacing scale, three control heights, four radii */
-  --fs-1: 10.5px; /* badges, meter labels */
-  --fs-2: 11.5px; /* secondary text, hints, values */
-  --fs-3: 12px; /* body, controls */
-  --fs-4: 13px; /* panel and group titles */
-  --fs-5: 15px; /* headings */
+  /* the UI system: five type sizes, one spacing scale, three control heights, a row height,
+     four radii, one ease. Display type (Instrument Serif) only for the few lines that carry a feeling */
+  --font-display: 'Instrument Serif', Georgia, serif;
+  --fs-1: 11px; /* badges, tile labels, meter labels */
+  --fs-2: 12px; /* secondary text, hints, values, group labels */
+  --fs-3: 13px; /* body, controls */
+  --fs-4: 14px; /* panel titles */
+  --fs-5: 17px; /* headings */
   --s-1: 4px;
   --s-2: 8px;
   --s-3: 12px;
   --s-4: 16px;
   --s-5: 24px;
-  --h-sm: 24px;
-  --h: 28px;
-  --h-lg: 32px;
-  --r-sm: 6px;
-  --r-ctl: 7px;
-  --r: 8px;
-  --r-lg: 12px;
+  --h-sm: 26px;
+  --h: 30px;
+  --h-lg: 36px;
+  --h-row: 34px; /* a settings row */
+  --r-sm: 6px; /* small: chips, badges, thumbnails */
+  --r-ctl: 9px; /* controls: buttons, wells, segmented tracks */
+  --r: 12px; /* cards, menus, popovers */
+  --r-lg: 16px; /* frames: the stage, sheets */
+  --ease: 140ms cubic-bezier(0.3, 0.7, 0.4, 1);
   color-scheme: light;
 }
 
@@ -151,6 +162,8 @@
 
   --raised: #34343a;
   --well: #232327;
+  --well-hover: #2a2a2f;
+  --hover: rgba(255, 255, 255, 0.05);
   --knob: #ecebe7;
   --stage-empty: #232327;
   --scrim: rgba(0, 0, 0, 0.55);
@@ -176,7 +189,7 @@
   --glow-1: rgba(124, 140, 255, 0.18);
   --glow-2: rgba(255, 120, 170, 0.1);
 
-  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
   --shadow-pop: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.55);
   --shadow-peek: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 0 0 1px var(--ring), 0 16px 44px rgba(0, 0, 0, 0.65);
@@ -210,6 +223,47 @@
   --kind-standing: #4b3420;
   --kind-standing-ink: #ffd5ab;
   color-scheme: dark;
+}
+
+/* the accent tokens are registered as colours so they can ease: songAccent.ts moves them to the
+   colour of the look playing, and the whole UI warms from one to the next */
+@property --accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #2f4bff;
+}
+@property --accent-soft {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e4e7fb;
+}
+@property --accent-hover {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #2440f5;
+}
+@property --accent-tint {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e6eaff;
+}
+@property --on-accent {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #fff;
+}
+:root {
+  transition:
+    --accent 600ms ease,
+    --accent-soft 600ms ease,
+    --accent-hover 600ms ease,
+    --accent-tint 600ms ease,
+    --on-accent 600ms ease;
+}
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    transition: none;
+  }
 }
 
 * {
@@ -345,15 +399,15 @@ textarea:focus-visible {
   padding: 0 var(--s-2) 0 5px;
   border: 0;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
   min-width: 0;
   max-width: 460px;
   text-align: left;
-  transition: background 0.12s;
+  transition: background var(--ease);
 }
 .trackpill:hover,
 .trackpill.open {
-  background: var(--sel);
+  background: var(--well-hover);
 }
 .trackpill .dot {
   width: 18px;
@@ -401,8 +455,8 @@ textarea:focus-visible {
   padding: var(--s-1);
   display: flex;
   flex-direction: column;
-  background: var(--panel);
-  border-radius: var(--r-lg);
+  background: var(--raised);
+  border-radius: var(--r);
   box-shadow: var(--shadow-pop);
   animation: menu-in 0.12s ease-out;
 }
@@ -423,11 +477,12 @@ textarea:focus-visible {
   align-items: flex-start;
   gap: 1px;
   width: 100%;
-  padding: 6px var(--s-2);
+  padding: 7px var(--s-2);
   border: 0;
   border-radius: var(--r-sm);
   background: transparent;
   text-align: left;
+  transition: background var(--ease);
 }
 .menu-item.row {
   flex-direction: row;
@@ -436,7 +491,7 @@ textarea:focus-visible {
   color: var(--ink-2);
 }
 .menu-item:hover {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .menu-item.on {
@@ -467,41 +522,42 @@ textarea:focus-visible {
   color: var(--ink-3);
 }
 
-/* ───────── buttons ───────── */
+/* ───────── buttons ─────────
+   fills, not outlines: secondary sits in a well, primary is the accent, ghost is bare until hovered */
 .btn {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   gap: 6px;
   height: var(--h);
-  padding: 0 10px;
+  padding: 0 var(--s-3);
   border-radius: var(--r-ctl);
-  border: 1px solid var(--line);
-  background: var(--panel);
+  border: 0;
+  background: var(--well);
   color: var(--ink);
   font-weight: 500;
   white-space: nowrap;
-  transition: background 0.12s, border-color 0.12s;
+  transition: background var(--ease), color var(--ease), box-shadow var(--ease), opacity var(--ease);
 }
 .btn:hover {
-  border-color: var(--line-2);
-  background: var(--raised);
+  background: var(--well-hover);
+}
+.btn:active {
+  transform: translateY(0.5px);
 }
 .btn.primary {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
+  background: var(--accent);
+  color: var(--on-accent);
 }
 .btn.primary:hover {
-  background: var(--ink-hover);
+  background: var(--accent-hover);
 }
 .btn.ghost {
   background: transparent;
-  border-color: transparent;
   color: var(--ink-2);
 }
 .btn.ghost:hover {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .btn.icon {
@@ -510,11 +566,16 @@ textarea:focus-visible {
 }
 .btn.sm {
   height: var(--h-sm);
-  padding: 0 var(--s-2);
+  padding: 0 10px;
+  font-size: var(--fs-2);
 }
 .btn.icon.sm {
   width: var(--h-sm);
   padding: 0;
+}
+.btn.lg {
+  height: var(--h-lg);
+  padding: 0 var(--s-4);
 }
 /* clip export: fills left to right while it records */
 .btn.clip {
@@ -528,7 +589,6 @@ textarea:focus-visible {
 .btn.clip.on {
   min-width: 120px;
   color: var(--on-ink);
-  border-color: var(--ink);
   background: var(--ink-2);
 }
 .btn.clip.on::before {
@@ -550,8 +610,8 @@ textarea:focus-visible {
 }
 .btn.primary.tb-render.on,
 .btn.primary.tb-render.on:hover {
-  background: var(--accent);
-  border-color: var(--accent);
+  background: var(--accent-hover);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--on-accent) 22%, transparent);
 }
 .btn.primary.tb-render.off {
   opacity: 0.55;
@@ -564,21 +624,24 @@ textarea:focus-visible {
   opacity: 0.45;
   pointer-events: none;
 }
+/* segmented control: a recessed track, the choice that's on a raised pill */
 .seg {
   display: inline-flex;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
-  padding: 2px;
+  background: var(--well);
+  padding: 3px;
   gap: 2px;
 }
 .seg button {
   border: 0;
   background: transparent;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: var(--r-sm);
+  height: calc(var(--h) - 6px);
+  padding: 0 10px;
+  border-radius: calc(var(--r-ctl) - 3px);
   color: var(--ink-2);
-  font-weight: 500;
+  font-weight: 400;
+  white-space: nowrap;
+  transition: background var(--ease), color var(--ease), box-shadow var(--ease);
 }
 .seg button:hover {
   color: var(--ink);
@@ -586,6 +649,7 @@ textarea:focus-visible {
 .seg button.on {
   background: var(--raised);
   color: var(--ink);
+  font-weight: 500;
   box-shadow: var(--shadow-raised);
 }
 .seg.full {
@@ -631,7 +695,6 @@ textarea:focus-visible {
 }
 .btn.danger {
   background: var(--danger);
-  border-color: var(--danger);
   color: var(--on-danger);
 }
 
@@ -644,6 +707,20 @@ textarea:focus-visible {
 .section-h .label + .label {
   color: var(--ink-3);
   font-weight: 400;
+}
+
+/* buttons that sit on a well (a card, a note) stand up out of it */
+.lyr-card .btn,
+.vp-off .btn,
+.dr-detail .btn {
+  background: var(--raised);
+  box-shadow: var(--shadow-raised);
+}
+.lyr-card .btn:hover,
+.vp-off .btn:hover,
+.dr-detail .btn:hover {
+  background: var(--raised);
+  box-shadow: var(--shadow-raised), 0 0 0 1px var(--line);
 }
 
 /* hover help: data-tip on any .has-tip element */
@@ -659,14 +736,14 @@ textarea:focus-visible {
   max-width: 236px;
   white-space: normal;
   text-align: left;
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--raised);
+  color: var(--ink);
   font-size: var(--fs-2);
   font-weight: 400;
   line-height: 1.45;
-  padding: 7px 9px;
+  padding: 7px 10px;
   border-radius: var(--r-ctl);
-  box-shadow: var(--shadow-lg);
+  box-shadow: var(--shadow-pop);
   z-index: 60;
   pointer-events: none;
   animation: tipIn 0.12s 0.35s both;
@@ -699,6 +776,7 @@ textarea:focus-visible {
   left: auto;
   right: 0;
 }
+.tb-render.has-tip:hover::after,
 .has-tip.tip-below.tip-end:hover::after {
   left: auto;
   right: 0;
@@ -751,15 +829,12 @@ textarea:focus-visible {
 /* the right panel's three tabs: one segmented control across the top */
 .insp-tabs {
   flex: none;
-  padding: 8px var(--s-3);
+  padding: var(--s-3) var(--s-4);
   border-bottom: 1px solid var(--line);
-}
-.insp-tabs .seg button {
-  height: 26px;
 }
 .inspector .panel-body {
   overflow-x: hidden;
-  padding: 0 var(--s-4) 24px;
+  padding: 0 var(--s-4) var(--s-5);
 }
 .inspector .panel-intro {
   margin: 0 0 var(--s-3);
@@ -773,7 +848,7 @@ textarea:focus-visible {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 2px 14px 24px;
+  padding: 2px var(--s-4) var(--s-5);
   scrollbar-width: thin;
   scrollbar-color: var(--line-2) transparent;
 }
@@ -805,12 +880,14 @@ textarea:focus-visible {
   background: transparent;
   text-align: left;
   width: 100%;
+  transition: background var(--ease), box-shadow var(--ease);
 }
 .card:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .card.on {
-  background: var(--sel);
+  background: var(--raised);
+  box-shadow: var(--shadow-raised);
 }
 .card .thumb {
   width: 40px;
@@ -892,20 +969,22 @@ div:hover > .card-del {
 }
 .chip {
   border: 0;
-  background: var(--panel-2);
+  background: var(--well);
   border-radius: var(--r-sm);
-  height: 22px;
-  padding: 0 7px;
+  height: var(--h-sm);
+  padding: 0 9px;
   font-size: var(--fs-2);
   color: var(--ink-2);
+  transition: background var(--ease), color var(--ease);
 }
 .chip:hover {
   color: var(--ink);
-  background: var(--sel);
+  background: var(--well-hover);
 }
 .chip.on {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 500;
 }
 
 /* scene list */
@@ -922,10 +1001,11 @@ div:hover > .card-del {
   text-align: left;
 }
 .scene-row:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .scene-row.on {
-  background: var(--sel);
+  background: var(--raised);
+  box-shadow: var(--shadow-raised);
 }
 .scene-row .glyph {
   width: 26px;
@@ -933,12 +1013,13 @@ div:hover > .card-del {
   border-radius: var(--r-sm);
   display: grid;
   place-items: center;
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink-2);
   flex: none;
 }
 .scene-row.on .glyph {
-  background: var(--raised);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .scene-row .t {
   font-weight: 500;
@@ -1101,7 +1182,7 @@ div:hover > .card-del {
 }
 .msg.user .bubble {
   max-width: 88%;
-  background: var(--panel-2);
+  background: var(--well);
   border-radius: 10px 10px 3px 10px;
   padding: 6px 9px;
   line-height: 1.45;
@@ -1190,16 +1271,19 @@ div:hover > .card-del {
 }
 .dir-input {
   margin: 0 var(--s-3) var(--s-3);
-  border: 1px solid var(--line);
-  border-radius: var(--r-lg);
+  border: 0;
+  border-radius: var(--r);
   background: var(--well);
-  padding: 7px 6px 6px 10px;
+  padding: var(--s-2) 6px 6px var(--s-3);
   flex: none;
-  transition: border-color 0.12s, box-shadow 0.12s;
+  transition: box-shadow var(--ease), background var(--ease);
+}
+.dir-input:hover {
+  background: var(--well-hover);
 }
 .dir-input:focus-within {
-  border-color: var(--line-2);
-  box-shadow: 0 0 0 3px var(--panel-2);
+  background: var(--well);
+  box-shadow: var(--focus);
 }
 .dir-input textarea {
   display: block;
@@ -1224,17 +1308,22 @@ div:hover > .card-del {
   margin-left: -4px;
 }
 .send {
-  width: 26px;
-  height: 26px;
-  border-radius: var(--r-ctl);
+  width: var(--h-sm);
+  height: var(--h-sm);
+  border-radius: calc(var(--r-ctl) - 2px);
   border: 0;
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent);
+  color: var(--on-accent);
   display: grid;
   place-items: center;
+  transition: background var(--ease), color var(--ease);
+}
+.send:hover {
+  background: var(--accent-hover);
 }
 .send[disabled] {
-  background: var(--line-2);
+  background: var(--line);
+  color: var(--ink-3);
   cursor: default;
 }
 
@@ -1263,7 +1352,7 @@ div:hover > .card-del {
   height: var(--h);
   padding: 0 10px;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
 }
 .impact-l {
   font-weight: 500;
@@ -1288,10 +1377,14 @@ div:hover > .card-del {
   height: 32px;
   border-radius: 50%;
   border: 0;
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent);
+  color: var(--on-accent);
   display: grid;
   place-items: center;
+  transition: background var(--ease), transform var(--ease);
+}
+.play:active {
+  transform: scale(0.96);
 }
 .play svg {
   width: 14px;
@@ -1319,7 +1412,7 @@ div:hover > .card-del {
   position: relative;
   height: 22px;
   border-radius: 5px;
-  background: var(--panel-2);
+  background: var(--well);
   overflow: hidden;
   cursor: grab;
   user-select: none;
@@ -1400,7 +1493,7 @@ div:hover > .card-del {
   cursor: pointer;
 }
 .vol-btn:hover {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .vol-btn[aria-pressed='true'] {
@@ -1450,7 +1543,7 @@ div:hover > .card-del {
   height: var(--h);
   padding: 0 10px 0 var(--s-2);
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
 }
 
 /* ───────── the timeline: parts with their looks over the waveform, one playhead ───────── */
@@ -1485,24 +1578,24 @@ div:hover > .card-del {
   gap: 6px;
   padding: 6px 10px;
   border-radius: var(--r-ctl);
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-pop);
   white-space: nowrap;
   pointer-events: none;
-  box-shadow: var(--shadow-lg);
 }
 .tl-droptip span {
-  color: color-mix(in srgb, var(--on-ink) 75%, transparent);
+  color: var(--ink-2);
 }
 .tl-droptip em {
   font-style: normal;
-  color: color-mix(in srgb, var(--on-ink) 55%, transparent);
+  color: var(--ink-3);
   font-size: var(--fs-2);
 }
 .tl-wave {
   position: relative;
   border-radius: var(--r-sm);
-  background: var(--panel-2);
+  background: var(--well);
   cursor: pointer;
   touch-action: none;
 }
@@ -1586,9 +1679,8 @@ div:hover > .card-del {
   font-weight: 500;
 }
 .tl-bd.on {
-  background: var(--ink);
-  color: var(--on-ink);
-  border-color: var(--ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ───────── breakdown: how Hum took the song apart ───────── */
@@ -1602,7 +1694,7 @@ div:hover > .card-del {
   flex-direction: column;
   background: var(--panel);
   border-radius: var(--r-lg);
-  box-shadow: 0 0 0 1px var(--line), var(--shadow-lg);
+  box-shadow: var(--shadow-float);
   overflow: hidden;
   animation: bd-in 0.16s ease-out;
 }
@@ -1690,7 +1782,7 @@ div:hover > .card-del {
   font-style: normal;
   padding: 2px 7px;
   border-radius: var(--r-lg);
-  background: var(--panel-2);
+  background: var(--well);
   font-size: var(--fs-2);
 }
 .bd-mood {
@@ -1710,7 +1802,7 @@ div:hover > .card-del {
 .bd-mb i {
   height: 4px;
   border-radius: 2px;
-  background: var(--panel-2);
+  background: var(--well);
   overflow: hidden;
 }
 .bd-mb u {
@@ -1766,7 +1858,7 @@ div:hover > .card-del {
   margin: 12px 0 0 122px;
   padding: 9px 12px;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink-2);
   max-width: 620px;
 }
@@ -1794,7 +1886,7 @@ div:hover > .card-del {
   text-align: left;
 }
 .bd-drop:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .bd-drop .t,
 .bd-drop .pct {
@@ -1804,7 +1896,7 @@ div:hover > .card-del {
 .bd-drop .bar {
   height: 6px;
   border-radius: 3px;
-  background: var(--panel-2);
+  background: var(--well);
   overflow: hidden;
 }
 .bd-drop .bar i {
@@ -2178,7 +2270,7 @@ button.sec-toggle:hover .sec-caret {
 }
 .slider {
   position: relative;
-  height: 16px;
+  height: 18px;
   display: flex;
   align-items: center;
   touch-action: none;
@@ -2188,16 +2280,17 @@ button.sec-toggle:hover .sec-caret {
   position: absolute;
   left: 0;
   right: 0;
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
-  background: var(--line);
+  background: var(--well);
+  box-shadow: inset 0 0 0 0.5px var(--line);
 }
 .slider .fill {
   position: absolute;
   left: 0;
-  height: 3px;
+  height: 4px;
   border-radius: 2px;
-  background: var(--ink);
+  background: var(--accent);
 }
 .slider .live {
   position: absolute;
@@ -2210,49 +2303,60 @@ button.sec-toggle:hover .sec-caret {
 }
 .slider .knob {
   position: absolute;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--knob);
   box-shadow: var(--shadow-knob);
-  transform: translateX(-6px);
+  transform: translateX(-7px);
+  transition: box-shadow var(--ease), transform var(--ease);
 }
 .slider:hover .knob {
   box-shadow: var(--shadow-knob-hover);
+  transform: translateX(-7px) scale(1.08);
 }
+/* text fields: recessed wells, an accent ring when focused */
 select.sel,
 input.txt {
   width: 100%;
-  height: 28px;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  height: var(--h);
+  border: 0;
+  border-radius: var(--r-ctl);
   background: var(--well);
-  padding: 0 8px;
+  padding: 0 10px;
   outline: none;
+  transition: box-shadow var(--ease), background var(--ease);
+}
+input.txt::placeholder,
+textarea.txt::placeholder {
+  color: var(--ink-3);
+}
+select.sel:hover {
+  background-color: var(--well-hover);
 }
 input.txt:focus,
 select.sel:focus,
 textarea.txt:focus {
-  border-color: var(--line-2);
-  box-shadow: 0 0 0 3px var(--panel-2);
+  box-shadow: var(--focus);
 }
 .toggle {
-  width: 28px;
-  height: 16px;
-  border-radius: var(--r);
+  width: 30px;
+  height: 18px;
+  border-radius: 9px;
   border: 0;
-  background: var(--line-2);
+  background: var(--well-hover);
+  box-shadow: inset 0 0 0 0.5px var(--line);
   position: relative;
   flex: none;
-  transition: background 0.15s;
+  transition: background var(--ease);
 }
 .toggle::after {
   content: '';
   position: absolute;
   left: 2px;
   top: 2px;
-  width: 12px;
-  height: 12px;
+  width: 14px;
+  height: 14px;
   border-radius: 50%;
   background: var(--knob);
   transition: transform 0.15s;
@@ -2328,12 +2432,12 @@ textarea.txt:focus {
 .fx-add button {
   text-align: left;
   border: 0;
-  background: var(--panel-2);
+  background: var(--well);
   border-radius: var(--r-ctl);
   padding: 7px 8px;
 }
 .fx-add button:hover {
-  background: var(--sel);
+  background: var(--well-hover);
 }
 .fx-add b {
   display: block;
@@ -2377,10 +2481,11 @@ textarea.txt:focus {
   text-align: left;
 }
 .pal:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .pal.on {
-  background: var(--sel);
+  background: var(--raised);
+  box-shadow: var(--shadow-raised);
 }
 .pal-sw {
   display: flex;
@@ -2426,7 +2531,7 @@ textarea.txt:focus {
 }
 .code.quiet {
   color: var(--ink-2);
-  background: var(--panel-2);
+  background: var(--well);
   max-height: 320px;
   margin: 0;
 }
@@ -2443,10 +2548,11 @@ textarea.txt:focus {
 }
 textarea.txt {
   width: 100%;
-  border: 1px solid var(--line);
-  border-radius: var(--r-sm);
+  border: 0;
+  border-radius: var(--r-ctl);
   background: var(--well);
-  padding: 7px 8px;
+  padding: var(--s-2) 10px;
+  transition: box-shadow var(--ease);
   outline: none;
   resize: vertical;
   min-height: 56px;
@@ -2457,11 +2563,11 @@ textarea.txt {
   left: 50%;
   top: 56px;
   transform: translateX(-50%);
-  background: var(--ink);
-  color: var(--on-ink);
-  padding: 7px 12px;
-  border-radius: var(--r);
-  box-shadow: var(--shadow-lg);
+  background: var(--raised);
+  color: var(--ink);
+  padding: var(--s-2) var(--s-3);
+  border-radius: var(--r-ctl);
+  box-shadow: var(--shadow-pop);
   z-index: 100;
   max-width: 80vw;
   animation: toastIn 0.2s ease-out;
@@ -2841,8 +2947,8 @@ html.perform-idle * {
   position: fixed;
   z-index: 60;
   width: 256px;
-  background: var(--panel);
-  border-radius: var(--r-lg);
+  background: var(--raised);
+  border-radius: var(--r);
   overflow: hidden;
   pointer-events: none;
   box-shadow: var(--shadow-peek);
@@ -2886,13 +2992,13 @@ html.perform-idle * {
   padding: 0 10px;
   border: 0;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink);
   font-weight: 500;
   white-space: nowrap;
 }
 .lyr-chip:hover {
-  background: var(--sel);
+  background: var(--well-hover);
 }
 .lyr-chip.none,
 .lyr-chip.instrumental,
@@ -2922,8 +3028,8 @@ html.perform-idle * {
   flex-direction: column;
   gap: 8px;
   align-items: flex-start;
-  background: var(--panel);
-  border-radius: var(--r-lg);
+  background: var(--raised);
+  border-radius: var(--r);
   box-shadow: var(--shadow-pop);
 }
 .lyr-h {
@@ -2966,7 +3072,7 @@ html.perform-idle * {
   width: 100%;
   height: 4px;
   border-radius: 2px;
-  background: var(--panel-2);
+  background: var(--well);
   overflow: hidden;
 }
 .lyr-bar i {
@@ -3023,7 +3129,7 @@ html.perform-idle * {
   padding: 0 6px;
   border: 0;
   border-radius: var(--r-ctl);
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink);
   font-size: 15px;
   font-weight: 600;
@@ -3034,11 +3140,11 @@ html.perform-idle * {
   cursor: pointer;
 }
 .lyr-font:hover {
-  background: var(--sel);
+  background: var(--well-hover);
 }
 .lyr-font.on {
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 .lyr-font.condensed {
   text-transform: uppercase;
@@ -3138,7 +3244,7 @@ html.perform-idle * {
   cursor: pointer;
 }
 .lyr-res:hover {
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .lyr-res b {
   font-weight: 600;
@@ -3161,7 +3267,7 @@ html.perform-idle * {
   font-style: normal;
   font-size: var(--fs-1);
   font-weight: 600;
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink-3);
 }
 .lyr-tag.timed {
@@ -3179,8 +3285,8 @@ html.perform-idle * {
   display: flex;
   flex-direction: column;
   gap: 10px;
-  background: var(--panel);
-  border-radius: var(--r-lg);
+  background: var(--raised);
+  border-radius: var(--r);
   box-shadow: var(--shadow-float);
 }
 .tap-head {
@@ -3240,8 +3346,8 @@ html.perform-idle * {
   padding: 0 18px;
   border: 0;
   border-radius: var(--r);
-  background: var(--ink);
-  color: var(--panel);
+  background: var(--accent);
+  color: var(--on-accent);
   font: inherit;
   font-weight: 600;
   cursor: pointer;
@@ -3254,7 +3360,7 @@ html.perform-idle * {
 }
 @keyframes tap-hit {
   from {
-    background: var(--accent);
+    background: var(--accent-hover);
     transform: scale(0.96);
   }
 }
@@ -3740,7 +3846,7 @@ html.perform-idle * {
 }
 .acc-info-btn:hover,
 .acc-info-btn[aria-expanded='true'] {
-  background: var(--panel-2);
+  background: var(--well);
   color: var(--ink);
 }
 .acc-info-btn:focus-visible {
@@ -3752,10 +3858,10 @@ html.perform-idle * {
   position: fixed;
   z-index: 130;
   padding: 10px 12px;
-  border: 1px solid var(--line);
+  border: 0;
   border-radius: var(--r);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
   font-size: var(--fs-3);
   line-height: 1.5;
   color: var(--ink-2);
@@ -3857,7 +3963,7 @@ html.perform-idle * {
 .acc-steps code {
   padding: 0 4px;
   border-radius: 4px;
-  background: var(--panel-2);
+  background: var(--well);
   border: 1px solid var(--line);
   font-family: ui-monospace, 'SF Mono', Menlo, monospace;
   font-size: 0.92em;

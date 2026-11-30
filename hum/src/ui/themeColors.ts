@@ -12,7 +12,8 @@ export const themeKey = () => document.documentElement.dataset.theme ?? 'light';
 
 /** a CSS custom property's value on <html>, e.g. cssVar('--ink') */
 export function cssVar(name: string): string {
-  const k = themeKey();
+  // the accent follows the song (songAccent.ts), so it is part of the key too
+  const k = `${themeKey()}|${document.documentElement.dataset.accent ?? ''}`;
   if (k !== cacheFor) {
     cache.clear();
     cacheFor = k;

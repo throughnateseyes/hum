@@ -30,7 +30,7 @@
   color: var(--ink-2);
 }
 .tln-tool:hover:not([disabled]) {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .tln-tool.on {
@@ -110,7 +110,7 @@
 }
 .tln-hd:hover {
   color: var(--ink);
-  background: var(--panel-2);
+  background: var(--hover);
 }
 .tln-hd i {
   flex: none;
@@ -162,7 +162,7 @@
   font-weight: 500;
 }
 .tln-zb:hover:not([disabled]) {
-  background: var(--panel-2);
+  background: var(--hover);
   color: var(--ink);
 }
 .tln-zb[disabled] {
@@ -268,7 +268,7 @@
   flex: 1;
   border-radius: var(--r-sm);
   overflow: hidden;
-  background: var(--panel-2) center / cover no-repeat;
+  background: var(--well) center / cover no-repeat;
   box-shadow: inset 0 0 0 1px var(--edge);
   transition: box-shadow 0.12s, transform 0.12s;
 }
@@ -452,8 +452,8 @@
   white-space: nowrap;
 }
 .bt-bd.on {
-  background: var(--ink);
-  color: var(--on-ink);
+  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 /* ───────── the right-click menu (ui/ContextMenu.tsx) ───────── */
@@ -464,11 +464,11 @@
 .cm-list {
   min-width: 232px;
   max-width: 300px;
-  padding: 4px;
-  border: 1px solid var(--line);
+  padding: var(--s-1);
+  border: 0;
   border-radius: var(--r);
-  background: var(--panel);
-  box-shadow: var(--shadow-lg);
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
   font-size: var(--fs-3);
 }
 .cm-row {
@@ -490,7 +490,7 @@
 .cm-item:hover:not([disabled]),
 .cm-item:focus-visible,
 .cm-item.open {
-  background: var(--sel);
+  background: var(--hover);
   outline: none;
 }
 .cm-item[disabled] {
