@@ -72,9 +72,6 @@
   /* the song's waveform on the timeline and in the breakdown */
   --wave: #17171a;
   --wave-ahead: #c9c5bb;
-  /* the soft glow behind the loading ball */
-  --glow-1: rgba(214, 224, 255, 0.85);
-  --glow-2: rgba(255, 226, 236, 0.75);
 
   /* elevation */
   --shadow-raised: 0 1px 2px rgba(30, 28, 20, 0.08), 0 1px 1px rgba(30, 28, 20, 0.04); /* the chosen pill */
@@ -185,12 +182,9 @@
 
   --wave: #e8e7e3;
   --wave-ahead: #4a4945;
-  --glow-1: rgba(124, 140, 255, 0.18);
-  --glow-2: rgba(255, 120, 170, 0.1);
 
   --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.45), inset 0 0.5px 0 rgba(255, 255, 255, 0.06);
   --shadow-pop: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.55);
-  --shadow-peek: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.6);
   --shadow-float: 0 0 0 1px var(--ring), 0 16px 44px rgba(0, 0, 0, 0.65);
   --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.55);
   --shadow-note: 0 6px 24px rgba(0, 0, 0, 0.5);
@@ -3260,24 +3254,27 @@ html.perform-idle * {
   }
 }
 
-/* ───────── loading: the Hum mark floating on the paper while a new song is analysed ───────── */
+/* ───────── loading: the start screen carried on (Loading.tsx) ─────────
+   The same veiled stage and the same drawn line as the start screen (welcome.css): the line's dot is
+   the progress, one display line above it says what Hum is doing, the lyrics lookup in small print. */
 .loading-stage {
   position: absolute;
   inset: 0;
   z-index: 3;
+  container-type: size;
   display: grid;
   place-items: center;
-  background:
-    radial-gradient(ellipse at 30% 25%, var(--glow-1) 0%, transparent 55%),
-    radial-gradient(ellipse at 75% 80%, var(--glow-2) 0%, transparent 55%),
-    var(--panel);
-  transition: opacity 0.4s ease;
   pointer-events: none;
 }
-.loading-stage.in {
+/* the fade is on the pieces, not the whole: an ancestor with opacity would stop the veil's blur
+   from seeing the stage behind it */
+.loading-stage > * {
+  transition: opacity 0.4s ease;
+}
+.loading-stage.in > * {
   animation: ld-fade-in 0.25s ease both;
 }
-.loading-stage.out {
+.loading-stage.out > * {
   opacity: 0;
 }
 @keyframes ld-fade-in {
@@ -3285,105 +3282,45 @@ html.perform-idle * {
     opacity: 0;
   }
 }
-.ld-mark {
-  position: relative;
-  width: 140px;
-  height: 140px;
-  display: grid;
-  place-items: center;
-  animation: ld-float 3.2s ease-in-out infinite;
-}
-@keyframes ld-float {
-  0%,
-  100% {
-    transform: translateY(0);
-  }
-  50% {
-    transform: translateY(-10px);
-  }
-}
-.ld-ball {
-  --lvl: 0;
-  width: 56px;
-  height: 56px;
-  border-radius: 50%;
-  background: radial-gradient(circle at 35% 32%, #dfe6ff 0%, #8ea4ff 30%, #2f4bff 64%, #1a2acc 100%);
-  box-shadow:
-    0 calc(14px + var(--lvl) * 6px) calc(22px + var(--lvl) * 20px) rgba(47, 75, 255, calc(0.18 + var(--lvl) * 0.22)),
-    inset -6px -8px 16px rgba(10, 20, 90, 0.3);
-  transform: scale(calc(1 + var(--lvl) * 0.22));
-  animation: ld-breathe 2.4s ease-in-out infinite;
-}
-@keyframes ld-breathe {
-  50% {
-    filter: brightness(1.08);
-    border-radius: 47% 53% 50% 50% / 52% 48% 52% 48%;
-  }
-}
-.ld-rings {
+.ld-veil {
   position: absolute;
   inset: 0;
+  background: color-mix(in srgb, var(--canvas) 86%, transparent);
+  -webkit-backdrop-filter: blur(32px) saturate(0.6);
+  backdrop-filter: blur(32px) saturate(0.6);
 }
-.ld-rings b,
-.ld-rings i {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  width: 56px;
-  height: 56px;
-  margin: -28px 0 0 -28px;
-  border-radius: 50%;
-  border: 1.5px solid color-mix(in srgb, var(--accent) 28%, transparent);
-  opacity: 0;
-}
-/* a slow idle ripple, so it moves even in a quiet intro */
-.ld-rings b {
-  animation: ld-ripple 3s ease-out infinite;
-}
-.ld-rings b:nth-child(2) {
-  animation-delay: 1s;
-}
-.ld-rings b:nth-child(3) {
-  animation-delay: 2s;
-}
-/* one-tap start: one calm line under the mark, a thin bar, and the lyrics lookup in small print */
-.loading-stage.with-steps {
-  grid-template-rows: 1fr auto 1fr;
-  align-items: center;
-}
-.loading-stage.with-steps .ld-mark {
-  grid-row: 2;
-}
-.ld-steps {
-  grid-row: 3;
-  align-self: start;
+.ld-main {
+  position: relative;
+  width: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 8px;
-  margin-top: 6px;
+  text-align: center;
 }
 .ld-now {
-  font-size: var(--fs-4);
-  font-weight: 550;
+  margin: 0;
+  font-family: var(--font-display);
+  font-weight: 400;
+  font-size: clamp(26px, 4.6cqi, 44px);
+  line-height: 1.05;
+  letter-spacing: -0.01em;
   color: var(--ink);
 }
-.ld-bar {
-  width: 140px;
-  height: 3px;
-  border-radius: 2px;
-  background: color-mix(in srgb, var(--accent) 12%, transparent);
-  overflow: hidden;
+/* the line: full stage width, edge to edge, the same band as on the start screen */
+.ld-line {
+  position: relative;
+  width: 100%;
+  height: clamp(56px, 15cqh, 140px);
+  margin: clamp(8px, 3cqh, 28px) 0;
 }
-.ld-bar i {
-  display: block;
+.ld-line canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
   height: 100%;
-  background: var(--accent);
-  transform-origin: left;
-  transform: scaleX(0.04);
-  transition: transform 0.25s linear;
 }
 .ld-sub {
+  margin: 0;
   font-size: var(--fs-2);
   color: var(--ink-3);
 }
@@ -3421,29 +3358,6 @@ html.perform-idle * {
   font-weight: 600;
   text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
 }
-/* a sharper ring on every kick */
-.ld-rings i {
-  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
-  animation: ld-ripple 1.2s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
-}
-@keyframes ld-ripple {
-  0% {
-    transform: scale(1);
-    opacity: 0.9;
-  }
-  100% {
-    transform: scale(2.4);
-    opacity: 0;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .ld-mark,
-  .ld-ball,
-  .ld-rings b {
-    animation: none;
-  }
-}
-
 /* ───────── taste memory: Keep / Skip on the stage, "Your taste" panel ───────── */
 .taste-hud {
   position: absolute;
