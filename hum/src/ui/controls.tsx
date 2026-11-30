@@ -127,7 +127,7 @@ export function ParamControl({
         <span className="param-name">
           {def.label}
           {mods.map((m) => (
-            <span key={m.id} className="mod-badge" title={`${m.source} → ${def.label} (${Math.round(m.amount * 100)}%)`}>
+            <span key={m.id} className="mod-badge" data-tip={`${m.source} → ${def.label} (${Math.round(m.amount * 100)}%)`}>
               {LAYERS.find((l) => l.id === m.source)?.short ?? m.source}
             </span>
           ))}
@@ -328,7 +328,7 @@ function Caret({ open }: { open: boolean }) {
 export function Field({ label, value, tip, children }: { label: React.ReactNode; value?: React.ReactNode; tip?: string; children: React.ReactNode }) {
   return (
     <div className="field">
-      <div className={`param-top ${tip ? 'has-tip' : ''}`} data-tip={tip}>
+      <div className="param-top" data-tip={tip}>
         <span className="param-name">{label}</span>
         {value !== undefined && <span className="param-val">{value}</span>}
       </div>
@@ -403,7 +403,8 @@ export function Seg<T extends string | number>({
           aria-checked={value === o.v}
           className={value === o.v ? 'on' : ''}
           disabled={disabled}
-          title={onHover ? undefined : o.tip}
+          data-tip-title={o.tip && typeof o.label === 'string' ? o.label : undefined}
+          data-tip={o.tip}
           onMouseEnter={() => {
             onHover?.(o.v);
             rest(o.v);
@@ -433,7 +434,7 @@ export function Seg<T extends string | number>({
 /** a labelled switch on its own row, with an optional line under the name */
 export function SwitchRow({ label, note, on, onChange, tip }: { label: string; note?: string; on: boolean; onChange: (v: boolean) => void; tip?: string }) {
   return (
-    <div className={`row-switch ${tip ? 'has-tip' : ''}`} data-tip={tip}>
+    <div className="row-switch" data-tip-title={tip ? label : undefined} data-tip={tip}>
       <span>
         <b>{label}</b>
         {note && <small>{note}</small>}

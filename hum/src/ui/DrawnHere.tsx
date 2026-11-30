@@ -99,7 +99,7 @@ function Shot({ p, ready }: { p: Placed; ready: boolean }) {
   const seated = useSeated((s) => seatedAt(s.seats, p.at, p.drawn.put, p.drawn.size));
   return (
     <div className="dr-shot">
-      <button type="button" className="dr-go" onClick={() => audioEngine.seek(p.at + 0.02)} title={`Go to ${p.name}`}>
+      <button type="button" className="dr-go" onClick={() => audioEngine.seek(p.at + 0.02)} data-tip={`Go to ${p.name}`}>
         <span className="dr-time">{clock(p.at)}</span>
         <span>{p.drawn.why || p.name}</span>
       </button>
@@ -111,7 +111,7 @@ function Shot({ p, ready }: { p: Placed; ready: boolean }) {
           </option>
         ))}
       </select>
-      <button type="button" className="dr-out" onClick={() => setPartsShot([p.i], { drawn: null })} aria-label={`Take it out of the shot at ${clock(p.at)}`} title="Take it out of this shot">
+      <button type="button" className="dr-out" onClick={() => setPartsShot([p.i], { drawn: null })} aria-label={`Take it out of the shot at ${clock(p.at)}`} data-tip="Take it out of this shot">
         <X width={11} height={11} aria-hidden />
       </button>
       </div>

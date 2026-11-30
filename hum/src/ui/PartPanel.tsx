@@ -51,7 +51,9 @@ import { seeIn, seeWords } from './seeTry';
 import { Chevron, Play } from './Icons';
 import { FootagePicture, ShuffleIcon } from './FootagePicture';
 import { lookParam, pictureKind, scrollToPicture, shownMedia, useMedia, usePartsTarget, useSoloTarget } from './footageMedia';
-import { Thumb } from './Library';
+import { STATIC_THUMBS, Thumb } from './Library';
+import { peekHandlers } from './Peek';
+import { presetToLook } from '../presets/apply';
 import { SwapList, useRankedLooks } from './PartSheet';
 import { fmtTime, lookBg } from './song';
 import './partSheet.css';
@@ -278,7 +280,10 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
         {sameLook !== 'mixed' && fam && fam.takes.length > 1 && !(look && isFootage(look)) && (
           <div className="ps-takes" role="group" aria-label={`Versions of ${fam.name}`}>
             {fam.takes.map((p) => (
-              <button key={p.id} className={`ps-take ${p.id === look?.id ? 'on' : ''}`} aria-pressed={p.id === look?.id} disabled={busy} title={`${takeName(p)}: ${p.description}`} onClick={() => setPartsLook(parts, p.id)}>
+              <button key={p.id} className={`ps-take ${p.id === look?.id ? 'on' : ''}`} aria-pressed={p.id === look?.id} disabled={busy}
+                {...peekHandlers({ key: `pp-take:${p.id}`, title: takeName(p), hint: p.description, poster: STATIC_THUMBS[p.id], getLook: () => (useStudio.getState().presetId === p.id ? null : presetToLook(p)) })}
+                onClick={() => setPartsLook(parts, p.id)}
+              >
                 <span className="ps-thumb">
                   <Thumb p={p} />
                 </span>
@@ -311,10 +316,10 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
         </div>
         {one && (
           <span className="pp-step">
-            <button className="btn icon sm ghost" disabled={i <= 0} onClick={() => pickPart(i - 1)} aria-label="The shot before" title="The shot before">
+            <button className="btn icon sm ghost" disabled={i <= 0} onClick={() => pickPart(i - 1)} aria-label="The shot before" data-tip="The shot before">
               <Chevron width={13} height={13} style={{ transform: 'rotate(90deg)' }} />
             </button>
-            <button className="btn icon sm ghost" disabled={i >= n - 1} onClick={() => pickPart(i + 1)} aria-label="The shot after" title="The shot after">
+            <button className="btn icon sm ghost" disabled={i >= n - 1} onClick={() => pickPart(i + 1)} aria-label="The shot after" data-tip="The shot after">
               <Chevron width={13} height={13} style={{ transform: 'rotate(-90deg)' }} />
             </button>
           </span>
@@ -322,7 +327,7 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
       </div>
 
       <div className="pp-actions">
-        <button className="btn sm" onClick={() => playPart(i)} disabled={busy} title={`Jump to ${names[i]} and play it`}>
+        <button className="btn sm" onClick={() => playPart(i)} disabled={busy} data-tip={`Jump to ${names[i]} and play it`}>
           <Play width={11} height={11} />
           {one ? 'Play' : `Play from ${names[i]}`}
         </button>
@@ -332,7 +337,8 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
             aria-pressed={liked}
             onClick={() => likePart(i, !liked)}
             disabled={busy}
-            title={liked ? 'Liked: a skip next to it or a remake leaves it alone. Click to take the like back.' : 'Like this look here: a skip next to it or a remake leaves it alone (K while it plays)'}
+            data-tip-title={liked ? 'Liked' : 'Like this look here'}
+            data-tip={liked ? 'A skip next to it or a remake leaves it alone. Click to take the like back.' : 'A skip next to it or a remake leaves it alone (K while it plays)'}
           >
             <HeartIcon filled={liked} />
             {liked ? 'Liked' : 'Like'}
@@ -340,7 +346,7 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
         )}
         <PartKeep parts={parts} disabled={busy} />
         {anyEdit && (
-          <button className="btn sm ghost" onClick={() => resetParts(parts)} disabled={busy} title={one ? 'Put back what the plan picked for this part' : 'Put back what the plan picked for these parts'}>
+          <button className="btn sm ghost" onClick={() => resetParts(parts)} disabled={busy} data-tip={one ? 'Put back what the plan picked for this part' : 'Put back what the plan picked for these parts'}>
             Reset
           </button>
         )}
@@ -393,7 +399,7 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
             className="btn sm ghost pp-shuffle"
             disabled={busy || popups === 'off'}
             onClick={() => reshufflePops(parts)}
-            title={`Deal ${one ? 'this part' : 'these parts'} a different set of pop-ups. They stay the same every time it plays until you shuffle again.`}
+            data-tip={`Deal ${one ? 'this part' : 'these parts'} a different set of pop-ups. They stay the same every time it plays until you shuffle again.`}
           >
             <ShuffleIcon />
             Shuffle
@@ -403,7 +409,7 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
           {POP_LEVELS.map((o) => {
             const on = !byHand && pops === o.v;
             return (
-              <button key={o.label} className={on ? 'on' : ''} aria-pressed={on} disabled={busy} title={o.tip} onClick={() => setPartsPops(parts, o.v)}>
+              <button key={o.label} className={on ? 'on' : ''} aria-pressed={on} disabled={busy} data-tip-title={o.label} data-tip={o.tip} onClick={() => setPartsPops(parts, o.v)}>
                 {o.label}
               </button>
             );
@@ -528,7 +534,7 @@ function LookFootageControls({ look, busy }: { look: Preset; busy: boolean }) {
               className={style === o.value ? 'on' : ''}
               aria-pressed={style === o.value}
               disabled={busy}
-              title={o.value === 'auto' ? 'A style picked for each part of the song' : `${o.label} in every part`}
+              data-tip={o.value === 'auto' ? 'A style picked for each part of the song' : `${o.label} in every part`}
               onClick={() => setLookParam(look, 'style', o.value)}
             >
               {o.label}
@@ -537,14 +543,14 @@ function LookFootageControls({ look, busy }: { look: Preset; busy: boolean }) {
         </div>
       )}
       <div className="pp-foot-row">
-        <button className="btn sm" disabled={busy} onClick={shuffle} title="Lay the same style out another way">
+        <button className="btn sm" disabled={busy} onClick={shuffle} data-tip="Lay the same style out another way">
           <ShuffleIcon />
           Shuffle
         </button>
-        <button className="btn sm ghost" disabled={busy || !before.length} onClick={previous} title="Go back to the arrangement before the last shuffle">
+        <button className="btn sm ghost" disabled={busy || !before.length} onClick={previous} data-tip="Go back to the arrangement before the last shuffle">
           Previous
         </button>
-        <span className="pp-foot-n" title="Which arrangement is playing (1 to 999)">
+        <span className="pp-foot-n" data-tip="Which arrangement is playing (1 to 999)">
           No. {seed}
         </span>
       </div>
@@ -584,7 +590,7 @@ function WordsField({ parts, value, disabled }: { parts: number[]; value: string
           }}
         />
         {(value === 'mixed' || value) && (
-          <button className="btn sm ghost" disabled={disabled} onClick={() => setPartsWords(parts, null)} title="Go back to the words the look picks itself">
+          <button className="btn sm ghost" disabled={disabled} onClick={() => setPartsWords(parts, null)} data-tip="Go back to the words the look picks itself">
             Clear
           </button>
         )}
@@ -604,7 +610,9 @@ function QuickPicks({ looks, busy, onPick }: { looks: Preset[]; busy: boolean; o
       </div>
       <div className="pp-qrow">
         {looks.map((p, k) => (
-          <button key={p.id} className="pp-q" disabled={busy} onClick={() => onPick(p)} title={`${p.name}: ${p.description} (${k + 1})`} aria-label={`Use ${p.name} (${k + 1})`}>
+          <button key={p.id} className="pp-q" disabled={busy} onClick={() => onPick(p)}
+            {...peekHandlers({ key: `pp-q:${p.id}`, title: p.name, hint: p.description, keycap: String(k + 1), poster: STATIC_THUMBS[p.id], getLook: () => (useStudio.getState().presetId === p.id ? null : presetToLook(p)) })}
+            aria-label={`Use ${p.name} (${k + 1})`}>
             <span className="pp-qpic">
               <Thumb p={p} />
               <kbd>{k + 1}</kbd>

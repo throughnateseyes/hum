@@ -14,7 +14,7 @@ import { DirectorPanel, focusDirector } from './ui/Director';
 import { AccessGate } from './ui/AccessGate';
 import { Inspector } from './ui/Inspector';
 import { Library } from './ui/Library';
-import { PeekWindow } from './ui/Peek';
+import { TipLayer } from './ui/Tip';
 import { LyricsChip } from './ui/Lyrics';
 import { SongNameFields } from './ui/SongName';
 import { songLabel } from './state/songName';
@@ -157,7 +157,6 @@ export default function App() {
     >
       {phone ? <PhoneTopbar /> : <Topbar />}
       {!phone && <Library />}
-      {!phone && <PeekWindow />}
       <TapSync />
       <main className="center">
         <StageView />
@@ -174,6 +173,7 @@ export default function App() {
       )}
       <PerformControls />
       <AccessGate />
+      <TipLayer />
       {toast && <div className="toast">{toast}</div>}
     </div>
   );
@@ -215,7 +215,7 @@ function Topbar() {
         <HumMenu />
         <SourceMenu onOpenFiles={openFiles} />
         <LyricsChip />
-        <button className="btn icon ghost has-tip tip-below" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
+        <button className="btn icon ghost" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
           <Upload width={15} height={15} />
         </button>
         <input
@@ -233,11 +233,11 @@ function Topbar() {
       <div className="tb-right">
         <FramePicker />
         <span className="tb-div" />
-        <button className="btn icon ghost has-tip tip-below" data-tip="Save a still image of the picture" aria-label="Save a still image" onClick={() => void saveStill()}>
+        <button className="btn icon ghost" data-tip="Save a still image of the picture" aria-label="Save a still image" onClick={() => void saveStill()}>
           <Camera width={15} height={15} />
         </button>
         <RenderButton />
-        <button className="btn ghost tb-perform has-tip tip-below tip-end" onClick={enterPerform} data-tip="Full screen, the controls hide (F)">
+        <button className="btn ghost tb-perform" onClick={enterPerform} data-tip-title="Perform" data-tip="Full screen, the controls hide" data-tip-key="F">
           <Expand width={13} height={13} /> Perform
         </button>
       </div>
@@ -285,13 +285,14 @@ function RenderButton() {
   const flash = useStudio((s) => s.flash);
   return (
     <button
-      className={`btn primary tb-render has-tip tip-below ${on ? 'on' : ''} ${blocked && !on ? 'off' : ''}`}
+      className={`btn primary tb-render ${on ? 'on' : ''} ${blocked && !on ? 'off' : ''}`}
       onClick={() => {
         if (blocked && !on) return flash(blocked);
         const s = useStudio.getState();
         if (!on) lastTab = s.inspectorTab === 'render' ? lastTab : s.inspectorTab;
         s.set({ inspectorTab: on ? (lastTab === 'render' ? (validPlan(s.plan, s.analysis) ? 'video' : 'part') : lastTab) : 'render' });
       }}
+      data-tip-title={blocked && !on ? undefined : on ? undefined : 'Render'}
       data-tip={blocked && !on ? blocked : on ? 'Close the Render tab' : 'Make the song into a video file, or a quick clip for socials'}
       aria-label="Render a video"
       aria-pressed={on}
@@ -380,7 +381,8 @@ function SourceMenu({ onOpenFiles }: { onOpenFiles: () => void }) {
               role="menuitem"
               className={`menu-item row ${track?.name === 'Tab audio' ? 'on' : ''}`}
               onClick={pick(() => void useTab())}
-              title="Play the song on YouTube in another tab, pick that tab, keep Share tab audio on"
+              data-tip="Play the song on YouTube in another tab, pick that tab, keep Share tab audio on"
+              data-tip-place="right"
             >
               <BrowserTab width={14} height={14} />
               <span className="mi-text">

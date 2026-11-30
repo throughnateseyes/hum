@@ -106,11 +106,12 @@ export function Checklist({ children }: { children?: React.ReactNode }) {
 
   const make = (remake: boolean) => (
     <button
-      className={`btn ${remake ? '' : 'primary'} vp-go has-tip tip-below ${remake ? 'tip-end vp-remake' : ''} ${locked ? 'locked' : ''}`}
+      className={`btn ${remake ? '' : 'primary'} vp-go ${remake ? 'vp-remake' : ''} ${locked ? 'locked' : ''}`}
       disabled={s.planning || !parts}
       // locked: the press goes through the access gate first (postDirector opens it straight away,
       // since the server's answer is already known), then plans once the code is in
       onClick={() => void makeVideo('', { fresh: hasPlan })}
+      data-tip-title={locked ? 'Needs an access code' : remake ? 'Remake' : 'Make video'}
       data-tip={
         locked
           ? `Claude’s version needs an access code. Press to enter one. ${hasPlan ? 'The video playing now was made by Hum’s built-in director.' : 'Without a code, Hum’s built-in director makes it.'}`
@@ -131,7 +132,7 @@ export function Checklist({ children }: { children?: React.ReactNode }) {
           const isNext = next?.id === x.id;
           return (
             <li key={x.id} className={`${x.done ? 'done' : ''} ${isNext ? 'next' : ''} ${x.busy ? 'busy' : ''}`}>
-              <button type="button" className="vp-railbtn" disabled={!canGo(x)} onClick={() => go(x.id)} title={x.tip} aria-label={`${x.label}: ${x.tip}`} aria-current={isNext ? 'step' : undefined}>
+              <button type="button" className="vp-railbtn" disabled={!canGo(x)} onClick={() => go(x.id)} data-tip-title={x.label} data-tip={x.tip} aria-label={`${x.label}: ${x.tip}`} aria-current={isNext ? 'step' : undefined}>
                 <i aria-hidden />
                 <span>{x.label}</span>
               </button>
@@ -149,7 +150,7 @@ export function Checklist({ children }: { children?: React.ReactNode }) {
         ) : hasPlan && !s.planning ? (
           <>
             <button
-              className="btn primary vp-go has-tip tip-below"
+              className="btn primary vp-go"
               disabled={!!s.clip}
               onClick={() => useStudio.getState().set({ inspectorTab: 'render' })}
               data-tip={list[3].tip}

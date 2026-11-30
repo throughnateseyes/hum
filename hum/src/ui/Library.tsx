@@ -297,34 +297,34 @@ function Looks({ onAddFootage }: { onAddFootage: () => void }) {
         <input className="txt lib-search" type="search" placeholder={`Search ${usable.length} looks`} value={query} onChange={(e) => setQuery(e.target.value)} aria-label="Search looks" />
       </TabHead>
       <div className="filter-row slide" role="group" aria-label="Part of the song">
-        <span className="filter-name" title="The job a look does in a song">Part</span>
+        <span className="filter-name" data-tip="The job a look does in a song">Part</span>
         <button className={`chip ${part === 'all' ? 'on' : ''}`} onClick={() => setPart('all')}>
           Any
         </button>
         {analysis && (
-          <button className={`chip now ${part === 'now' ? 'on' : ''}`} title="Looks that fit the part of the song playing now" onClick={() => setPart(part === 'now' ? 'all' : 'now')}>
+          <button className={`chip now ${part === 'now' ? 'on' : ''}`} data-tip="Looks that fit the part of the song playing now" onClick={() => setPart(part === 'now' ? 'all' : 'now')}>
             Playing now
           </button>
         )}
         {ROLES.map((r) => (
-          <button key={r.id} className={`chip ${part === r.id ? 'on' : ''}`} title={`${r.label}: ${r.hint}`} onClick={() => setPart(part === r.id ? 'all' : r.id)}>
+          <button key={r.id} className={`chip ${part === r.id ? 'on' : ''}`} data-tip-title={r.label} data-tip={r.hint} onClick={() => setPart(part === r.id ? 'all' : r.id)}>
             {PART_CHIP[r.id]}
           </button>
         ))}
       </div>
       <div className="filter-row slide" role="group" aria-label="Theme">
-        <span className="filter-name" title="What a look is of">Theme</span>
+        <span className="filter-name" data-tip="What a look is of">Theme</span>
         <button className={`chip ${theme === 'all' ? 'on' : ''}`} onClick={() => setTheme('all')}>
           Any
         </button>
         {THEMES.map((t) => (
-          <button key={t.id} className={`chip ${theme === t.id ? 'on' : ''}`} title={t.hint} onClick={() => setTheme(theme === t.id ? 'all' : t.id)}>
+          <button key={t.id} className={`chip ${theme === t.id ? 'on' : ''}`} data-tip-title={t.label} data-tip={t.hint} onClick={() => setTheme(theme === t.id ? 'all' : t.id)}>
             {t.label}
           </button>
         ))}
       </div>
       {showFootageRow && (
-        <button className="lib-footage-row" onClick={onAddFootage} title="Opens the Footage tab">
+        <button className="lib-footage-row" onClick={onAddFootage} data-tip="Opens the Footage tab">
           <Film width={14} height={14} aria-hidden />
           <span>
             <b>Footage</b>: add clips to use your own video
@@ -341,7 +341,7 @@ function Looks({ onAddFootage }: { onAddFootage: () => void }) {
             {custom.map((p) => (
               <div key={p.id} style={{ position: 'relative' }}>
                 <PresetCard p={p} on={presetId === p.id} sub={!loose.includes(p) ? `A take of ${familyOf(p).name}` : undefined} onClick={() => handPick(p)} />
-                <button className="btn icon sm ghost card-del" onClick={() => deleteCustomPreset(p.id)} title="Delete look">
+                <button className="btn icon sm ghost card-del" onClick={() => deleteCustomPreset(p.id)} aria-label={`Delete ${p.name}`} data-tip="Delete look">
                   <X width={12} height={12} />
                 </button>
               </div>
@@ -351,7 +351,7 @@ function Looks({ onAddFootage }: { onAddFootage: () => void }) {
       )}
       {(groups ?? [{ id: 'all', label: title, hint: '', looks: list }]).map((g) => (
         <div key={g.id}>
-          <div className="section-h" title={g.hint || undefined}>
+          <div className="section-h" data-tip={g.hint || undefined}>
             <span className="label">{g.label}</span>
             <span className="label">{g.looks.length}</span>
           </div>
@@ -433,7 +433,9 @@ const FamilyCard = memo(function FamilyCard({ f, take, on, presetId, fits }: { f
               <button
                 key={p.id}
                 className={`take-dot ${p.id === showing.id ? 'on' : ''}`}
-                title={takeName(p)}
+                data-tip-title={takeName(p)}
+                data-tip={p.description}
+                data-tip-img={STATIC_THUMBS[p.id]}
                 aria-label={takeName(p)}
                 style={{ background: `linear-gradient(135deg, ${p.palette.bg} 50%, ${p.palette.accent} 50%)` }}
                 onClick={() => {
@@ -535,7 +537,7 @@ function Scenes() {
         if (!list.length) return null;
         return (
           <div key={key}>
-            <div className="section-h" title={hint}>
+            <div className="section-h" data-tip={hint || undefined}>
               <span className="label">{label}</span>
               <span className="label">{list.length}</span>
             </div>
@@ -597,7 +599,7 @@ function Photos() {
               <div className="lib-tile-img">
                 <PhotoImg src={p.image} />
                 <UseHere id={p.id} kind="photo" name={p.name} />
-                <button className="lib-tile-del" onClick={() => removePhoto(p.id)} aria-label={`Remove photo ${p.name}`} title="Remove">
+                <button className="lib-tile-del" onClick={() => removePhoto(p.id)} aria-label={`Remove photo ${p.name}`} data-tip="Remove">
                   <X width={11} height={11} aria-hidden />
                 </button>
               </div>
@@ -651,11 +653,11 @@ function Footage() {
                 <span className="lib-tile-len" aria-label={`${Math.round(c.duration)} seconds`}>
                   {fmtClipLen(c.duration)}
                 </span>
-                <button className="lib-tile-del" onClick={() => removeClip(c.id)} aria-label={`Remove clip ${c.name}`} title="Remove">
+                <button className="lib-tile-del" onClick={() => removeClip(c.id)} aria-label={`Remove clip ${c.name}`} data-tip="Remove">
                   <X width={11} height={11} aria-hidden />
                 </button>
               </div>
-              <div className="lib-tile-name" title={c.name}>
+              <div className="lib-tile-name" data-tip={c.name} data-tip-img={c.thumb || undefined}>
                 {c.name}
               </div>
             </div>
@@ -708,7 +710,8 @@ function UseHere({ id, kind, name }: { id: string; kind: 'clip' | 'photo'; name:
       type="button"
       className="lib-tile-use"
       disabled={busy}
-      title={`Make ${name} the picture of ${words}. ⌘-click adds it to the ones there.`}
+      data-tip-title={`Use for ${words}`}
+      data-tip={`Make ${name} the picture of ${words}. ⌘-click adds it to the ones there.`}
       onClick={(e) => giveMedia(id, hereTarget(), e.metaKey || e.ctrlKey)}
     >
       Use for {words}

@@ -69,8 +69,9 @@ export function Volume({ dark = false }: { dark?: boolean }) {
       }}
     >
       <button
-        className="vol-btn has-tip"
-        data-tip={muted || volume === 0 ? 'Unmute  M' : 'Mute  M'}
+        className="vol-btn"
+        data-tip={muted || volume === 0 ? 'Unmute' : 'Mute'}
+        data-tip-key="M"
         aria-label={muted || volume === 0 ? 'Unmute' : 'Mute'}
         aria-pressed={muted || volume === 0}
         onClick={() => toggleMute()}
@@ -86,7 +87,8 @@ export function Volume({ dark = false }: { dark?: boolean }) {
         aria-valuemax={100}
         aria-valuenow={pct}
         aria-valuetext={muted ? 'Muted' : `${pct}%`}
-        title={`Volume ${muted ? 'muted' : `${pct}%`}`}
+        data-tip-title="Volume"
+        data-tip={muted ? 'Muted' : `${pct}%`}
         onKeyDown={(e) => {
           const step = e.shiftKey ? 0.1 : 0.05;
           if (e.key === 'ArrowRight' || e.key === 'ArrowUp') nudgeVolume(step);

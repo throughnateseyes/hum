@@ -13,7 +13,8 @@ export function PartKeep({ parts, disabled }: { parts: number[]; disabled?: bool
       aria-pressed={on ? true : some ? 'mixed' : false}
       disabled={disabled}
       onClick={() => setKept(parts, !on)}
-      title={on ? 'Kept: Remake, the chat and the director’s own checks leave it exactly as it is. Click to let it change again.' : `${what} will come through Remake, the chat and the director’s own checks exactly as now. You can still change it by hand.`}
+      data-tip-title={on ? 'Kept' : 'Keep'}
+      data-tip={on ? 'Remake, the chat and the director’s own checks leave it exactly as it is. Click to let it change again.' : `${what} will come through Remake, the chat and the director’s own checks exactly as now. You can still change it by hand.`}
     >
       <Lock width={12} height={12} />
       {on ? 'Kept' : some ? 'Keep all' : 'Keep'}

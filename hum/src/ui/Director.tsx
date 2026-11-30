@@ -172,7 +172,7 @@ export function DirectorPanel() {
             <button
               className="btn icon sm ghost"
               type="button"
-              title="Clear the history"
+              data-tip="Clear the history"
               aria-label="Clear the history"
               onClick={() => {
                 useStudio.getState().clearChat();
@@ -228,20 +228,20 @@ export function DirectorPanel() {
           }}
         />
         {compact && chat.length > 0 && (
-          <button type="button" className="btn sm ghost dir-past" onClick={() => setOpen(true)} title="What you asked before, and the answers">
+          <button type="button" className="btn sm ghost dir-past" onClick={() => setOpen(true)} data-tip="What you asked before, and the answers">
             History
           </button>
         )}
         <div className="dir-row">
           <div className="seg dir-modes" role="radiogroup" aria-label="What to change">
             {modes.map((m) => (
-              <button key={m} type="button" className={`has-tip ${mode === m ? 'on' : ''}`} onClick={() => setMode(m)} data-tip={MODE_HELP[m].tip}>
+              <button key={m} type="button" className={mode === m ? 'on' : ''} onClick={() => setMode(m)} data-tip-title={MODE_HELP[m].label} data-tip={MODE_HELP[m].tip}>
                 {MODE_HELP[m].label}
               </button>
             ))}
           </div>
           <span className="spacer" />
-          <button className="send" type="submit" disabled={!!busy || !prompt.trim()} title="Send (Enter)">
+          <button className="send" type="submit" disabled={!!busy || !prompt.trim()} aria-label="Send" data-tip="Send" data-tip-key="Enter">
             {busy ? <span className="spin" /> : <Arrow width={14} height={14} />}
           </button>
         </div>

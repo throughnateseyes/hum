@@ -237,7 +237,7 @@ export function RangeOverlay({ a }: { a: TrackAnalysis }) {
         drag.current = null;
       }}
       onDoubleClick={onDouble}
-      title={busy ? undefined : 'Drag to pick a stretch · click to move the playhead · double-click a part to take all of it'}
+      data-tip={busy ? undefined : 'Drag to pick a stretch · click to move the playhead · double-click a part to take all of it'}
     >
       {range ? (
         <>
@@ -304,7 +304,7 @@ export function RenderBar() {
           <span>{range ? fmtLen(range.end - range.start) : 'Drag across the timeline'}</span>
         </span>
         <div className="seg full" role="group" aria-label="Stretch">
-          <button className={best ? 'on' : ''} disabled={!a} onClick={() => a && useRenderMode.setState({ range: bestPart(a), forSong: a.duration })} title="The strongest 15 to 30 s: the biggest drop or hook">
+          <button className={best ? 'on' : ''} disabled={!a} onClick={() => a && useRenderMode.setState({ range: bestPart(a), forSong: a.duration })} data-tip="The strongest 15 to 30 s: the biggest drop or hook">
             Best part
           </button>
           <button className={whole ? 'on' : ''} disabled={!a} onClick={() => a && useRenderMode.setState({ range: { start: 0, end: a.duration, label: 'the whole song' }, forSong: a.duration })}>
@@ -327,7 +327,7 @@ export function RenderBar() {
         </span>
         <div className="rb-sizes" role="group" aria-label="Sizes">
           {RENDER_SIZES.map((z) => (
-            <label key={z.id} className={`rb-size ${sizes.includes(z.id) ? 'on' : ''}`} title={`${z.w}×${z.h} · ${z.hint}`}>
+            <label key={z.id} className={`rb-size ${sizes.includes(z.id) ? 'on' : ''}`} data-tip-title={`${z.w}×${z.h}`} data-tip={z.hint}>
               <input type="checkbox" checked={sizes.includes(z.id)} onChange={() => toggleSize(z.id)} />
               <span className="rb-frame">
                 <i className="rb-shape" style={{ aspectRatio: `${z.w} / ${z.h}`, ...(z.w > z.h ? { width: 28 } : { height: 28 }) }} />
@@ -377,7 +377,7 @@ function RenderProgress({ clip }: { clip: ClipProgress }) {
         <b>{Math.round(all * 100)}%</b>
         <span className="rb-left">{clip.phase === 'rec' ? timeLeftText(clip.left) : ''}</span>
         <span className="spacer" />
-        <button className="btn sm" onClick={cancelRender} title="Esc">
+        <button className="btn sm" onClick={cancelRender} data-tip="Stop making the video" data-tip-key="Esc">
           Cancel
         </button>
       </div>
@@ -423,13 +423,14 @@ function InOut({ edge, t }: { edge: 'start' | 'end'; t: number }) {
   const start = edge === 'start';
   return (
     <span className="rb-mark">
-      <button className="rb-time has-tip" data-tip={`Show the ${edge} on the stage`} onClick={() => showMoment(t)}>
+      <button className="rb-time" data-tip={`Show the ${edge} on the stage`} onClick={() => showMoment(t)}>
         <span className="rb-k">{start ? 'Start' : 'End'}</span>
         {fmtPrecise(t)}
       </button>
       <button
-        className="rb-set has-tip"
-        data-tip={`${start ? 'Start' : 'End'} the video at the playhead  ${start ? 'I' : 'O'}`}
+        className="rb-set"
+        data-tip={`${start ? 'Start' : 'End'} the video at the playhead`}
+        data-tip-key={start ? 'I' : 'O'}
         aria-label={`Set the ${edge} to the playhead`}
         onClick={start ? setInAtPlayhead : setOutAtPlayhead}
       >

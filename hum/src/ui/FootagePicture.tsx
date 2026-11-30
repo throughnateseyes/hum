@@ -140,14 +140,14 @@ export function ShotStyle({ t, busy }: { t: ShotTarget; busy: boolean }) {
         />
       )}
       <div className="pp-foot-row">
-        <button className="btn sm" disabled={busy} onClick={shuffle} title={`Lay the same style out another way in ${t.scope}.${t.solo ? '' : ' The other shots stay as they are.'}`}>
+        <button className="btn sm" disabled={busy} onClick={shuffle} data-tip={`Lay the same style out another way in ${t.scope}.${t.solo ? '' : ' The other shots stay as they are.'}`}>
           <ShuffleIcon />
           Shuffle
         </button>
-        <button className="btn sm ghost" disabled={busy || !canStepBack} onClick={previous} title="Go back to the arrangement before the last shuffle">
+        <button className="btn sm ghost" disabled={busy || !canStepBack} onClick={previous} data-tip="Go back to the arrangement before the last shuffle">
           Previous
         </button>
-        <span className="pp-foot-n" title="Which arrangement is playing (1 to 999)">
+        <span className="pp-foot-n" data-tip="Which arrangement is playing (1 to 999)">
           {seed === MIXED ? 'Mixed' : `No. ${seed}`}
         </span>
       </div>
@@ -183,7 +183,7 @@ function LandingLine({ t, busy }: { t: ShotTarget; busy: boolean }) {
   }
   const l = mine[0];
   return (
-    <p className="pp-note" title={`${l.second.toFixed(1)} s into the clip, at ${fmtTime(l.at)} of the song`}>
+    <p className="pp-note" data-tip={`${l.second.toFixed(1)} s into the clip, at ${fmtTime(l.at)} of the song`}>
       {`${l.what ? `${l.what[0].toUpperCase()}${l.what.slice(1)}, ` : 'Lands '}${LANDS_ON[l.on]} at ${fmtTime(l.at)}. ${LANDS_HOW[l.ramp]} `}
       <button type="button" className="pp-link" disabled={busy} onClick={() => t.set({ from: Math.round(l.from * 100) / 100 })}>
         Let it just play

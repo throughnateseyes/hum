@@ -133,8 +133,11 @@ export function FramePicker({ labels = false, tipBelow = true }: { labels?: bool
           role="radio"
           aria-checked={aspect === f.id}
           aria-label={`${f.name}: ${f.hint}`}
-          className={`has-tip ${tipBelow ? 'tip-below' : ''} ${aspect === f.id ? 'on' : ''}`}
-          data-tip={`${f.name} · ${f.hint}  A`}
+          className={aspect === f.id ? 'on' : ''}
+          data-tip-title={f.name}
+          data-tip={f.hint}
+          data-tip-key="A"
+          data-tip-place={tipBelow ? 'below' : 'above'}
           onClick={() => setFrame(f.id)}
         >
           <FrameGlyph id={f.id} />
@@ -247,8 +250,10 @@ export function PerformControls() {
       )}
       <div className="pb-row">
         <button
-          className="btn icon ghost pb-play has-tip"
-          data-tip={playing ? 'Pause  Space' : 'Play  Space'}
+          className="btn icon ghost pb-play"
+          data-tip={playing ? 'Pause' : 'Play'}
+          data-tip-key="Space"
+          data-tip-place="above"
           aria-label={playing ? 'Pause' : 'Play'}
           disabled={clip || !seekable}
           onClick={() => audioEngine.toggle()}
@@ -260,7 +265,7 @@ export function PerformControls() {
         <ShotButtons />
         <Volume dark />
         <FramePicker tipBelow={false} />
-        <button className="btn icon ghost pb-exit has-tip tip-left" data-tip="Exit full screen  Esc" aria-label="Exit full screen" onClick={exitPerform}>
+        <button className="btn icon ghost pb-exit" data-tip="Exit full screen" data-tip-key="Esc" data-tip-place="above" aria-label="Exit full screen" onClick={exitPerform}>
           <Shrink width={16} height={16} />
         </button>
       </div>
@@ -287,7 +292,7 @@ function ShotButtons() {
   const liked = !!plan.liked?.[part];
   return (
     <div className="pb-shot" role="group" aria-label="This shot">
-      <button className={`btn ghost pb-like has-tip ${liked ? 'on' : ''}`} data-tip={liked ? 'Liked. Press again to take it back  K' : 'Like this shot: it stays as it is  K'} aria-pressed={liked} onClick={likeShot}>
+      <button className={`btn ghost pb-like ${liked ? 'on' : ''}`} data-tip-title={liked ? 'Liked' : 'Like this shot'} data-tip={liked ? 'Press again to take it back' : 'It stays as it is'} data-tip-key="K" data-tip-place="above" aria-pressed={liked} onClick={likeShot}>
         <svg width="14" height="14" viewBox="0 0 24 24" aria-hidden>
           <path
             d="M12 20s-7-4.4-9.2-8.7C1.3 8.2 3 4.8 6.4 4.4c2-.2 3.6.9 4.6 2.5 1-1.6 2.6-2.7 4.6-2.5 3.4.4 5.1 3.8 3.6 6.9C19 15.6 12 20 12 20z"
@@ -300,7 +305,7 @@ function ShotButtons() {
         <span>Like</span>
         <kbd>K</kbd>
       </button>
-      <button className="btn ghost pb-skip has-tip" data-tip="Skip this shot: another look here, the rest stays  X" onClick={skipShot}>
+      <button className="btn ghost pb-skip" data-tip-title="Skip this shot" data-tip="Another look here, the rest stays" data-tip-key="X" data-tip-place="above" onClick={skipShot}>
         <X width={13} height={13} />
         <span>Skip</span>
         <kbd>X</kbd>

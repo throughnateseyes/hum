@@ -61,20 +61,20 @@ export function MediaPicker({
       <div className="mp-now">
         {items.length ? (
           items.map((m, k) => (
-            <div key={m.id} className="mp-big on" title={`${m.name}${m.kind === 'clip' ? `, clip, ${clock(m.duration ?? 0)}` : ', photo'}`}>
+            <div key={m.id} className="mp-big on" data-tip-title={m.name} data-tip={m.kind === 'clip' ? `Clip, ${clock(m.duration ?? 0)}` : 'Photo'}>
               {m.thumb ? <img src={m.thumb} alt="" draggable={false} /> : <span className="mp-blank" />}
               {m.kind === 'clip' && <i className="mp-kind" aria-hidden />}
               {items.length > 1 && <b className="mp-tick">{k + 1}</b>}
               <span className="mp-name">{m.name}</span>
               {items.length > 1 && (
-                <button type="button" className="mp-x" disabled={disabled} aria-label={`Take ${m.name} out`} title="Take this one out" onClick={() => drop(m.id)}>
+                <button type="button" className="mp-x" disabled={disabled} aria-label={`Take ${m.name} out`} data-tip="Take this one out" onClick={() => drop(m.id)}>
                   ×
                 </button>
               )}
             </div>
           ))
         ) : (
-          <div className={`mp-big auto ${value === null ? 'on' : ''}`} title={`The look deals your ${photosOnly ? 'photos' : 'clips and photos'} itself`}>
+          <div className={`mp-big auto ${value === null ? 'on' : ''}`} data-tip={`The look deals your ${photosOnly ? 'photos' : 'clips and photos'} itself`}>
             {media[0]?.thumb ? <img src={media[0].thumb} alt="" draggable={false} /> : <span className="mp-blank" />}
             <span className="mp-name">{value === 'mixed' ? 'Different in each part' : 'Automatic'}</span>
           </div>
@@ -85,7 +85,7 @@ export function MediaPicker({
             className={`mp-big mp-add ${adding ? 'on' : ''}`}
             disabled={disabled}
             aria-pressed={adding}
-            title={adding ? 'Now click a picture below to add it' : `Put another ${thing} in ${scope} (or ⌘-click one below)`}
+            data-tip={adding ? 'Now click a picture below to add it' : `Put another ${thing} in ${scope} (or ⌘-click one below)`}
             onClick={() => setAdding(!adding)}
           >
             <span aria-hidden>+</span>
@@ -116,7 +116,9 @@ export function MediaPicker({
               aria-pressed={on}
               aria-label={`${m.name}, ${m.kind}${on ? ', in use' : ''}`}
               disabled={disabled}
-              title={`${m.name} (${m.kind === 'clip' ? `clip, ${clock(m.duration ?? 0)}` : 'photo'}). Click to use only this. ⌘-click to add it.`}
+              data-tip-title={m.name}
+              data-tip={`${m.kind === 'clip' ? `Clip, ${clock(m.duration ?? 0)}` : 'Photo'}. Click to use only this. ⌘-click to add it.`}
+              data-tip-img={m.thumb || undefined}
               onClick={(e) => pick(m.id, adding || e.metaKey || e.ctrlKey)}
             >
               {m.thumb ? <img src={m.thumb} alt="" draggable={false} /> : <span className="mp-blank" />}
@@ -133,7 +135,7 @@ export function MediaPicker({
           </button>
         )}
         {value !== null && (
-          <button type="button" className="pp-link" disabled={disabled} onClick={() => onChange(null)} title={`Let the look deal your ${photosOnly ? 'photos' : 'clips and photos'} to ${scope}`}>
+          <button type="button" className="pp-link" disabled={disabled} onClick={() => onChange(null)} data-tip={`Let the look deal your ${photosOnly ? 'photos' : 'clips and photos'} to ${scope}`}>
             Back to automatic
           </button>
         )}

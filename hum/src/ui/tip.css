@@ -1,0 +1,113 @@
+/* the one tooltip layer (Tip.tsx): a raised card, the same in both themes. Placed by script
+   (a transform), so it never needs an arrow and never leaves the window */
+.tip {
+  position: fixed;
+  left: 0;
+  top: 0;
+  z-index: 200;
+  max-width: 260px;
+  width: max-content;
+  padding: 7px 10px 8px;
+  border-radius: 10px;
+  background: var(--raised);
+  box-shadow: var(--shadow-pop);
+  color: var(--ink);
+  font-size: var(--fs-2);
+  line-height: 1.4;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: break-word;
+  pointer-events: none;
+  opacity: 0;
+  visibility: hidden;
+  transition:
+    opacity var(--ease),
+    visibility 0s linear 140ms;
+}
+.tip.on {
+  opacity: 1;
+  visibility: visible;
+  transition: opacity var(--ease);
+}
+.tip-in {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.tip-text {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+.tip-head,
+.tip-line {
+  display: flex;
+  align-items: baseline;
+  gap: 10px;
+}
+.tip-head b {
+  flex: 1;
+  min-width: 0;
+  font-weight: 500;
+  color: var(--ink);
+}
+.tip-line span {
+  flex: 1;
+  min-width: 0;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+/* a tip that is only a name reads in ink */
+.tip-head + .tip-line span {
+  color: var(--ink-2);
+}
+.tip-text > .tip-line:only-child span {
+  color: var(--ink);
+}
+.tip kbd {
+  flex: none;
+  align-self: center;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 5px;
+  background: var(--well);
+  color: var(--ink-2);
+  font: inherit;
+  font-size: var(--fs-1);
+  font-weight: 500;
+  line-height: 18px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+/* a preview card: the picture on top, then the name and one line */
+.tip.tip-card {
+  width: 260px;
+  padding: 6px 6px 8px;
+}
+.tip.tip-card .tip-text {
+  padding: 0 4px;
+}
+.tip-pic {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  overflow: hidden;
+  background: var(--well) center / cover no-repeat;
+}
+.tip-pic canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tip,
+  .tip.on {
+    transition: none;
+  }
+}

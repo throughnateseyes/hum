@@ -28,7 +28,7 @@ export function SongNameFields({ onDone }: { onDone: () => void }) {
       <div className="song-name-h">
         This song
         {own && (own.title || own.artist) && (
-          <button className="song-name-reset" onClick={() => put({ title: '', artist: '' })} title={`Back to “${[file.artist, file.title].filter(Boolean).join(' - ')}”`}>
+          <button className="song-name-reset" onClick={() => put({ title: '', artist: '' })} data-tip={`Back to “${[file.artist, file.title].filter(Boolean).join(' - ')}”`}>
             Use the file’s name
           </button>
         )}

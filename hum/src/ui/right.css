@@ -734,19 +734,6 @@
   flex: none;
   padding: 0 var(--s-3);
 }
-/* the main button's tip wraps inside the panel, starting at the button's edge */
-.vp-actions .has-tip.tip-below:hover::after {
-  left: 0;
-  right: auto;
-  transform: none;
-  width: max-content;
-  max-width: 288px;
-  white-space: normal;
-}
-.vp-actions .has-tip.tip-below.tip-end:hover::after {
-  left: auto;
-  right: 0;
-}
 /* while it makes, the button stays itself (the spinner says it's busy) */
 .vp-actions .btn.vp-go[disabled]:has(.spin) {
   opacity: 0.85;

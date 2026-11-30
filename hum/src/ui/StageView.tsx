@@ -207,8 +207,10 @@ function FullscreenButton({ frame, perform }: { frame: RefObject<HTMLDivElement 
   const label = perform ? 'Exit full screen' : 'Full screen';
   return (
     <button
-      className={`stage-fs has-tip tip-below tip-end ${shown ? 'shown' : ''}`}
-      data-tip={perform ? 'Exit full screen  Esc' : 'Full screen  F · or double-click the picture'}
+      className={`stage-fs ${shown ? 'shown' : ''}`}
+      data-tip-title={label}
+      data-tip={perform ? undefined : 'Or double-click the picture'}
+      data-tip-key={perform ? 'Esc' : 'F'}
       aria-label={label}
       onPointerEnter={() => (over.current = true)}
       onPointerLeave={() => (over.current = false)}

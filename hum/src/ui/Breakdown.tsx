@@ -111,7 +111,7 @@ function BdHeader({ title, children }: { title: string; children?: React.ReactNo
       </div>
       {children}
       <div className="spacer" />
-      <button className="btn icon sm ghost" onClick={() => useBreakdown.setState({ open: false })} title="Close (esc)">
+      <button className="btn icon sm ghost" onClick={() => useBreakdown.setState({ open: false })} aria-label="Close" data-tip="Close" data-tip-key="Esc">
         <X width={13} height={13} />
       </button>
     </header>
@@ -217,7 +217,7 @@ function BreakdownBody({ a, name }: { a: TrackAnalysis; name: string }) {
           <button className={view === 'song' ? 'on' : ''} onClick={() => setView('song')}>
             Whole song
           </button>
-          <button className={view === 'close' ? 'on' : ''} onClick={() => setView('close')} title="Eight bars around the playhead, following it">
+          <button className={view === 'close' ? 'on' : ''} onClick={() => setView('close')} data-tip="Eight bars around the playhead, following it">
             Close-up
           </button>
         </div>
@@ -287,7 +287,7 @@ function BreakdownBody({ a, name }: { a: TrackAnalysis; name: string }) {
           <div className="bd-drops">
             <h4>Drops</h4>
             {drops.map((d, i) => (
-              <button key={i} className="bd-drop" onClick={() => audioEngine.seek(Math.max(0, d.t - 2))} title="Jump to just before it">
+              <button key={i} className="bd-drop" onClick={() => audioEngine.seek(Math.max(0, d.t - 2))} data-tip="Jump to just before it">
                 <span className="t">{fmtTime(d.t)}</span>
                 <span className="bar">
                   <i style={{ width: `${Math.round(d.strength * 100)}%` }} />
@@ -315,7 +315,7 @@ function Fact({ k, v, note, cap }: { k: string; v: string; note?: string; cap?: 
 
 function MoodBar({ k, v }: { k: string; v: number }) {
   return (
-    <div className="bd-mb" title={`${k}: ${Math.round(v * 100)}%`}>
+    <div className="bd-mb" data-tip-title={k} data-tip={`${Math.round(v * 100)}%`}>
       <span>{k}</span>
       <i>
         <u style={{ width: `${Math.round(Math.max(0, Math.min(1, v)) * 100)}%` }} />

@@ -12,7 +12,9 @@ import { useLookFamily } from './lookFamily';
 import { useStudio } from '../state/store';
 import { noteHandPick } from '../state/taste';
 import { Plus, X } from './Icons';
-import { Thumb } from './Library';
+import { STATIC_THUMBS, Thumb } from './Library';
+import { peekHandlers } from './Peek';
+import { presetToLook } from '../presets/apply';
 
 const level = (e: number) => (e < 0.2 ? 'quiet' : e < 0.45 ? 'soft' : e < 0.7 ? 'lively' : 'loud');
 
@@ -53,7 +55,7 @@ export function TakesStrip({ compact = false }: { compact?: boolean }) {
   return (
     <div className={`takes-strip ${compact ? 'compact' : ''}`}>
       <div className="takes-head">
-        <h3 title={fam.blurb}>{fam.name}</h3>
+        <h3 data-tip={fam.blurb}>{fam.name}</h3>
         <span className="label">{fam.takes.length === 1 ? '1 take' : `${fam.takes.length} takes`}</span>
       </div>
       {!compact && <p className="takes-fit">{fitLine(fam)}</p>}
@@ -62,7 +64,7 @@ export function TakesStrip({ compact = false }: { compact?: boolean }) {
           <div key={p.id} className={`take-tile ${p.id === presetId ? 'on' : ''}`}>
             <button
               className="take-pick"
-              title={`${takeName(p)}: ${p.description}`}
+              {...peekHandlers({ key: `take:${p.id}`, title: takeName(p), hint: p.description, poster: STATIC_THUMBS[p.id], getLook: () => (useStudio.getState().presetId === p.id ? null : presetToLook(p)) })}
               aria-pressed={p.id === presetId}
               onClick={() => {
                 noteHandPick(p, 'pick');
@@ -81,7 +83,7 @@ export function TakesStrip({ compact = false }: { compact?: boolean }) {
               <div className="tt-name">{takeName(p)}</div>
             </button>
             {p.custom && (
-              <button className="tt-del" title="Delete this take" aria-label={`Delete ${takeName(p)}`} onClick={() => useStudio.getState().deleteCustomPreset(p.id)}>
+              <button className="tt-del" data-tip="Delete this take" aria-label={`Delete ${takeName(p)}`} onClick={() => useStudio.getState().deleteCustomPreset(p.id)}>
                 <X width={10} height={10} />
               </button>
             )}
@@ -89,7 +91,7 @@ export function TakesStrip({ compact = false }: { compact?: boolean }) {
         ))}
         {!compact && (
         <div className="take-tile add">
-          <button className="take-pick" title={`Save what's on screen as a new take of ${fam.name}`} onClick={() => setSaving(!saving)}>
+          <button className="take-pick" aria-label="Save as a new take" data-tip-title="New take" data-tip={`Save what's on screen as a new take of ${fam.name}`} onClick={() => setSaving(!saving)}>
             <div className="tt-img">
               <Plus width={14} height={14} />
             </div>

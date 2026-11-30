@@ -72,7 +72,7 @@ function Bar() {
           <button type="button" className="btn icon sm ghost" disabled={part.index === 0} onClick={() => go(-1)} aria-label="The part before">
             <Chevron width={14} height={14} style={{ transform: 'rotate(90deg)' }} />
           </button>
-          <b title={names[part.index]}>{names[part.index]}</b>
+          <b>{names[part.index]}</b>
           <button type="button" className="btn icon sm ghost" disabled={part.index >= a.sections.length - 1} onClick={() => go(1)} aria-label="The next part">
             <Chevron width={14} height={14} style={{ transform: 'rotate(-90deg)' }} />
           </button>
@@ -84,7 +84,7 @@ function Bar() {
             <AddPop part={part} shape={shape} />
             <AddDrawing part={part} shape={shape} />
             {placedHere(part) && (
-              <button type="button" className="btn sm ghost" onClick={() => resetHere(part)} title="Pop-ups and drawings here go back to how Hum placed them">
+              <button type="button" className="btn sm ghost" onClick={() => resetHere(part)} data-tip="Pop-ups and drawings here go back to how Hum placed them">
                 Back to automatic
               </button>
             )}
@@ -256,7 +256,7 @@ function AddDrawing({ part, shape }: { part: Stretch; shape: FrameShape }) {
             )}
             <div className="arr-draws">
               {list.map((d) => (
-                <button type="button" key={d.id} onClick={() => add(d, close)} title={d.name}>
+                <button type="button" key={d.id} onClick={() => add(d, close)} data-tip={d.name}>
                   <DrawThumb d={d} replay={0} />
                   <span>{d.name}</span>
                 </button>
@@ -305,7 +305,7 @@ function Selected({ it, part, shape }: { it: Item; part: Stretch; shape: FrameSh
             </optgroup>
             <LookOptions />
           </select>
-          <button type="button" className="btn sm" onClick={() => restylePop(part, shape, it.ref)} title={it.kind === 'window' ? 'The next way to frame it' : 'The next kind of title bar'}>
+          <button type="button" className="btn sm" onClick={() => restylePop(part, shape, it.ref)} data-tip={it.kind === 'window' ? 'The next way to frame it' : 'The next kind of title bar'}>
             {it.kind === 'window' ? 'Frame' : 'Bar'}
           </button>
         </>
@@ -344,17 +344,17 @@ function Selected({ it, part, shape }: { it: Item; part: Stretch; shape: FrameSh
       )}
       <Size it={it} part={part} />
       {pop && it.hand && (
-        <button type="button" className="btn sm ghost" onClick={() => loosenPop(part, shape, it.ref, true)} title="It stays here now. Let it step aside when words need the room.">
+        <button type="button" className="btn sm ghost" onClick={() => loosenPop(part, shape, it.ref, true)} data-tip="It stays here now. Let it step aside when words need the room.">
           Give way to words
         </button>
       )}
       {d?.spots && (
-        <button type="button" className="btn sm ghost" onClick={() => looseStanding(part.index)} title="Let the shot find it a place again">
+        <button type="button" className="btn sm ghost" onClick={() => looseStanding(part.index)} data-tip="Let the shot find it a place again">
           Auto place
         </button>
       )}
       {it.kind === 'beside' && <span className="arrbar-note">Move it, and it stays where you put it.</span>}
-      <button type="button" className="btn icon sm ghost" onClick={() => removeItem(it, part)} aria-label={`Take out ${it.name}`} title="Take it out (Delete)">
+      <button type="button" className="btn icon sm ghost" onClick={() => removeItem(it, part)} aria-label={`Take out ${it.name}`} data-tip="Take it out" data-tip-key="Delete">
         <Trash width={14} height={14} />
       </button>
     </div>
@@ -513,7 +513,8 @@ function Lane({ part, shape, items }: { part: Stretch; shape: FrameShape; items:
                 className={`arr-item ${it.kind} ${sel === it.key ? 'sel' : ''} ${it.hand ? 'hand' : ''}`}
                 aria-pressed={sel === it.key}
                 style={{ left: `${((from - part.start) / len) * 100}%`, width: `${((to - from) / len) * 100}%`, top: 5 + r * 24 }}
-                title={it.kind === 'standing' ? `${it.name}: in the place for the whole part` : `${it.name}: drag to move it in time, drag an end to make it longer or shorter`}
+                data-tip-title={it.name}
+                data-tip={it.kind === 'standing' ? 'In the place for the whole part' : 'Drag to move it in time, drag an end to make it longer or shorter'}
                 onPointerDown={(e) => begin(e, it, 'move')}
                 onKeyDown={(e) => {
                   if (e.key === 'Enter') select(it.key);
@@ -540,7 +541,7 @@ export function ArrangeButton({ label = false }: { label?: boolean }) {
   const phone = useLayout((s) => s.phone);
   if (!hasPlan) return null;
   return (
-    <button type="button" className={`btn sm ${label || phone || on ? '' : 'has-tip'} ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => (on ? closeArrange() : openArrange())} data-tip="Move, resize, swap, time and remove the pop-ups and drawings on the picture">
+    <button type="button" className={`btn sm ${on ? 'on' : ''}`} aria-pressed={on} onClick={() => (on ? closeArrange() : openArrange())} data-tip={label || phone || on ? undefined : 'Move, resize, swap, time and remove the pop-ups and drawings on the picture'}>
       Arrange
     </button>
   );

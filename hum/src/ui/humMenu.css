@@ -40,11 +40,6 @@
   transform: rotate(180deg);
 }
 
-/* its tooltip starts at the orb (centred, it would run off the left edge) */
-.hum-btn.has-tip.tip-below:hover::after {
-  left: 0;
-  transform: none;
-}
 
 /* the project needs a look (locked, newer, error) or is busy: a dot on the orb */
 .hum-dot {

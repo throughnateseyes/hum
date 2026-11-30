@@ -354,11 +354,14 @@ export function Timeline({ side }: { side?: React.ReactNode }) {
     <div className={`tl tln ${blade ? 'blade' : ''} ${zoom > 1.01 ? 'zoomed' : ''}`}>
       <div className="tln-tools">
         <button
-          className={`tln-tool has-tip ${blade ? 'on' : ''}`}
+          className={`tln-tool ${blade ? 'on' : ''}`}
           aria-pressed={blade}
           aria-label="Split tool"
           disabled={!canEdit}
-          data-tip={blade ? 'Split tool is on: click a part to cut it in two on the beat. Esc or click here to stop. (C)' : hasPlan ? 'Split tool: click a part to cut it in two on the beat (C)' : 'Make a video first, then you can split its parts'}
+          data-tip-title={blade ? 'Split tool is on' : 'Split tool'}
+          data-tip={blade ? 'Click a part to cut it in two on the beat. Esc or click here to stop.' : hasPlan ? 'Click a part to cut it in two on the beat' : 'Make a video first, then you can split its parts'}
+          data-tip-key={hasPlan || blade ? 'C' : undefined}
+          data-tip-place="right"
           onClick={() => toggleBlade()}
         >
           <Scissors />
@@ -404,7 +407,7 @@ export function Timeline({ side }: { side?: React.ReactNode }) {
                       : 'No parts found in this song'}
               </div>
             )}
-            <div className="tl-wave" onPointerDown={seek} onPointerMove={(e) => e.buttons & 1 && seek(e)} title="Click or drag to move through the song">
+            <div className="tl-wave" onPointerDown={seek} onPointerMove={(e) => e.buttons & 1 && seek(e)} data-tip="Click or drag to move through the song">
               <canvas ref={canvas} style={{ width: viewW }} />
               {analysis &&
                 drops.map((dr, i) => (
@@ -412,7 +415,8 @@ export function Timeline({ side }: { side?: React.ReactNode }) {
                     key={i}
                     className={`tl-drop ${dr.strength >= 0.7 ? 'big' : ''}`}
                     style={{ left: `${(dr.t / analysis.duration) * 100}%`, ['--s' as string]: String(0.35 + 0.65 * dr.strength) }}
-                    title={`Drop at ${fmtTime(dr.t)} · strength ${Math.round(dr.strength * 100)}%${dr.why ? ` · ${dr.why}` : ''}`}
+                    data-tip-title={`Drop at ${fmtTime(dr.t)}`}
+                    data-tip={`Strength ${Math.round(dr.strength * 100)}%${dr.why ? ` · ${dr.why}` : ''}`}
                     onPointerDown={(e) => {
                       e.stopPropagation();
                       audioEngine.seek(Math.max(0, dr.t - 0.01));
@@ -445,20 +449,20 @@ function ZoomControl({ zoom, max }: { zoom: number; max: number }) {
   const label = zoom < 1.05 ? '1×' : `${zoom < 10 ? zoom.toFixed(1).replace(/\.0$/, '') : Math.round(zoom)}×`;
   return (
     <div className="tln-zoom" role="group" aria-label="Zoom the timeline">
-      <button className="tln-zb has-tip" data-tip="Zoom out  −" aria-label="Zoom out" disabled={zoom <= 1.001} onClick={() => zoomStep(-1)}>
+      <button className="tln-zb" data-tip="Zoom out" data-tip-key="−" aria-label="Zoom out" disabled={zoom <= 1.001} onClick={() => zoomStep(-1)}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
           <path d="M2 5h6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
       </button>
-      <span className="tln-zr" aria-live="polite" title={`${MOD}+scroll or pinch to zoom around the pointer`}>
+      <span className="tln-zr" aria-live="polite" data-tip={`${MOD}+scroll or pinch to zoom around the pointer`}>
         {label}
       </span>
-      <button className="tln-zb has-tip" data-tip="Zoom in  +" aria-label="Zoom in" disabled={zoom >= max - 0.001} onClick={() => zoomStep(1)}>
+      <button className="tln-zb" data-tip="Zoom in" data-tip-key="+" aria-label="Zoom in" disabled={zoom >= max - 0.001} onClick={() => zoomStep(1)}>
         <svg width="10" height="10" viewBox="0 0 10 10" aria-hidden>
           <path d="M2 5h6M5 2v6" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" />
         </svg>
       </button>
-      <button className="tln-zb fit has-tip tip-end" data-tip="Show the whole song  0" aria-label="Fit the whole song" disabled={zoom <= 1.001} onClick={zoomFit}>
+      <button className="tln-zb fit" data-tip="Show the whole song" data-tip-key="0" aria-label="Fit the whole song" disabled={zoom <= 1.001} onClick={zoomFit}>
         Fit
       </button>
     </div>
@@ -497,7 +501,8 @@ function SectionHeads({ a, laneW }: { a: TrackAnalysis; laneW: number }) {
             }}
             className={`tln-hd ${px < 30 ? 'tiny' : ''}`}
             style={{ left: `${(sec.start / a.duration) * 100}%`, width: `${((sec.end - sec.start) / a.duration) * 100}%` }}
-            title={`${names[j]} · ${fmtTime(sec.start)}–${fmtTime(sec.end)}${mine.length > 1 ? ` · ${mine.length} shots. Click to pick them all.` : ''}`}
+            data-tip-title={`${names[j]} · ${fmtTime(sec.start)}–${fmtTime(sec.end)}`}
+            data-tip={mine.length > 1 ? `${mine.length} shots. Click to pick them all.` : undefined}
             onClick={() => mine.length && pickParts(mine)}
             onDoubleClick={() => playFrom(sec.start)}
           >
@@ -829,7 +834,8 @@ function PartsRow({
         const liked = hasPlan && !!plan.liked?.[i];
         const kept = hasPlan && !!plan.kept?.[i];
         const shown = preview ?? look;
-        const tip = `${names[i]} · ${fmtTime(sec.start)}–${fmtTime(sec.end)} · ${look ? look.name : 'no look yet'}${kept ? ' · kept' : ''}${liked ? ' · liked' : ''}${edits[i] ? ' · changed by you' : ''}${why ? ` · ${why}` : ''}`;
+        const head = `${names[i]} · ${fmtTime(sec.start)}–${fmtTime(sec.end)}`;
+        const tip = `${look ? look.name : 'No look yet'}${kept ? ' · kept' : ''}${liked ? ' · liked' : ''}${edits[i] ? ' · changed by you' : ''}${why ? ` · ${why}` : ''}`;
         // a plain colour when it's too thin for a picture
         // a footage or photo part shows the clip or photo it plays
         const pic = !preview && hasPlan ? shownMedia(useStudio.getState(), i, media) : null;
@@ -847,7 +853,10 @@ function PartsRow({
             style={{ left: `${(sec.start / a.duration) * 100}%`, width: `${(len / a.duration) * 100}%` }}
             data-part={i}
             aria-label={`${names[i]}, ${fmtTime(sec.start)} to ${fmtTime(sec.end)}, ${look ? look.name : 'no look yet'}${kept ? ', kept' : ''}${liked ? ', liked' : ''}${mine.length > 1 ? `, ${mine.length} shots` : ''}`}
-            title={dragging || mine.length > 1 ? undefined : tip}
+            data-tip-title={dragging || mine.length > 1 ? undefined : head}
+            data-tip={dragging || mine.length > 1 ? undefined : tip}
+            data-tip-img={dragging || mine.length > 1 || !look ? undefined : (pic?.thumb ?? STATIC_THUMBS[look.id])}
+            data-tip-place="above"
             onClick={(e) => click(e, i)}
             onDoubleClick={() => !blade && !phone && playPart(i)}
             onKeyDown={(e) => {
@@ -921,7 +930,8 @@ function PartsRow({
                   const p = tuned(findLook(sh.lookId));
                   const w = ((end - sh.t) / a.duration) * laneW;
                   const mode = w >= FULL_PX ? 'full' : w >= PIC_PX ? 'pic' : 'tick';
-                  const stip = `${p?.name ?? 'A look'} · ${fmtTime(sh.t)}–${fmtTime(end)} · ${CUT_ON[sh.on]}`;
+                  const shead = `${names[i]} · ${fmtTime(sh.t)}–${fmtTime(end)}`;
+                  const stip = `${p?.name ?? 'A look'} · ${CUT_ON[sh.on]}`;
                   return (
                     <span
                       key={k}
@@ -930,8 +940,9 @@ function PartsRow({
                       }}
                       className={`tln-shot ${mode} ${sh.on === 'interlude' ? 'inter' : ''}`}
                       style={{ left: `${((sh.t - sec.start) / len) * 100}%`, width: `${((end - sh.t) / len) * 100}%` }}
-                      title={stip}
-                      {...(p && !dragging && !blade && !quiet && !band && !phone ? shotPeek(p, names[i], stip) : {})}
+                      data-tip-title={shead}
+                      data-tip={stip}
+                      {...(p && !dragging && !blade && !quiet && !band && !phone ? shotPeek(p, shead, stip) : {})}
                     >
                       {mode !== 'tick' && p && <span className="tln-pic" style={lookBg(p)} />}
                       {mode === 'full' && p && <span className="tln-sname">{p.name}</span>}
@@ -944,7 +955,7 @@ function PartsRow({
                   ref={(el) => {
                     if (mine[0]) shotEls.current[mine[0].k] = el;
                   }}
-                  {...(!dragging && !blade && !quiet && !band && !phone && size !== 'tiny' ? shotPeek(look, names[i], tip) : {})}
+                  {...(!dragging && !blade && !quiet && !band && !phone && size !== 'tiny' ? shotPeek(look, head, tip) : {})}
                 >
                   {size === '' && <span className="tln-sname">{look.name}</span>}
                 </span>
@@ -999,11 +1010,11 @@ function MediaDropTip({ x, y, item, parts, names, looks }: { x: number; y: numbe
 }
 
 /** hover a block: a live preview of its look over the timeline, with this video's fine-tuning on it */
-function shotPeek(p: Preset, part: string, tip: string) {
+function shotPeek(p: Preset, head: string, tip: string) {
   return peekHandlers({
-    key: `shot:${part}:${p.id}`,
-    title: `${part} · ${p.name}`,
-    hint: `${tip.split(' · ').slice(1).join(' · ')}. Click to pick the part, drag across parts to pick several, double-click to play it, right-click for more.`,
+    key: `shot:${head}:${p.id}`,
+    title: head,
+    hint: `${tip}. Click to pick the part, drag across parts to pick several, double-click to play it, right-click for more.`,
     poster: STATIC_THUMBS[p.id],
     place: 'above',
     getLook: () => (useStudio.getState().presetId === p.id ? null : presetToLook(withTweak(p, useStudio.getState().tweaks[p.id]))),
@@ -1013,8 +1024,7 @@ function shotPeek(p: Preset, part: string, tip: string) {
 /** a part drawn by hand (or kept clean of it) on its own: a small pencil, struck out for off */
 function HandMark({ on }: { on: boolean }) {
   return (
-    <svg className="tln-hand" width="11" height="11" viewBox="0 0 12 12" aria-label={on ? 'Hand-drawn on' : 'Hand-drawn off'}>
-      <title>{on ? 'Hand-drawn in this part' : 'No hand-drawn in this part'}</title>
+    <svg className="tln-hand" width="11" height="11" viewBox="0 0 12 12" aria-label={on ? 'Hand-drawn on' : 'Hand-drawn off'} data-tip={on ? 'Hand-drawn in this part' : 'No hand-drawn in this part'}>
       <path d="M2 10l.6-2.4L8.2 2l1.8 1.8-5.6 5.6L2 10z" fill="none" stroke="currentColor" strokeWidth="1.2" strokeLinejoin="round" />
       {!on && <path d="M1.5 1.5l9 9" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}
     </svg>
@@ -1024,8 +1034,7 @@ function HandMark({ on }: { on: boolean }) {
 /** a part the person liked (K) */
 function HeartMark() {
   return (
-    <svg className="tln-heart" width="10" height="10" viewBox="0 0 24 24" aria-label="Liked">
-      <title>Liked: a skip or a remake leaves it alone</title>
+    <svg className="tln-heart" width="10" height="10" viewBox="0 0 24 24" aria-label="Liked" data-tip-title="Liked" data-tip="A skip or a remake leaves it alone">
       <path d="M12 20s-7-4.4-9.2-8.7C1.3 8.2 3 4.8 6.4 4.4c2-.2 3.6.9 4.6 2.5 1-1.6 2.6-2.7 4.6-2.5 3.4.4 5.1 3.8 3.6 6.9C19 15.6 12 20 12 20z" fill="currentColor" />
     </svg>
   );

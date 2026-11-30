@@ -41,11 +41,6 @@
   opacity: 0.4;
   cursor: default;
 }
-.tln-tool.has-tip:hover::after {
-  left: 0;
-  right: auto;
-  transform: none;
-}
 
 /* the view: the song laid out at the zoom's width, scrolled sideways (no scrollbar: wheel, pinch, keys) */
 .tln-stage {

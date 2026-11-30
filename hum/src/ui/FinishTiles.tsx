@@ -94,6 +94,10 @@ export function FinishTiles({ onTry }: { onTry: (v: Pick | null) => void }) {
             aria-checked={on}
             className={`fin-tile ${on ? 'on' : ''} ${tried === t.v ? 'trying' : ''}`}
             disabled={busy}
+            data-tip-title={t.label}
+            data-tip={t.tip}
+            data-tip-key={t.v === 'hand' ? 'H' : undefined}
+            data-tip-place="above"
             onMouseEnter={() => rest(t.v)}
             onFocus={(e) => e.currentTarget.matches(':focus-visible') && rest(t.v)}
             onBlur={clear}

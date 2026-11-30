@@ -90,7 +90,7 @@ export function Welcome() {
                   {' · '}
                 </span>
               )}
-              <button type="button" className="wl-demo" title={DEMO_LINE[d.id] ?? d.description} onClick={() => void loadDemo(d.id)}>
+              <button type="button" className="wl-demo" data-tip-title={d.name} data-tip={DEMO_LINE[d.id] ?? d.description} onClick={() => void loadDemo(d.id)}>
                 {d.name}
               </button>
             </span>

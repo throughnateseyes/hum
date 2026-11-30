@@ -91,16 +91,16 @@ function TopRow() {
   return (
     <div className="bt-row">
       <div className="bt-group">
-        <button className="play" onClick={() => audioEngine.toggle()} disabled={!track || track.source === 'mic'} title="Play / pause (space)">
+        <button className="play" onClick={() => audioEngine.toggle()} disabled={!track || track.source === 'mic'} aria-label={playing ? 'Pause' : 'Play'} data-tip={playing ? 'Pause' : 'Play'} data-tip-key="Space">
           {playing ? <Pause /> : <Play style={{ marginLeft: 2 }} />}
         </button>
         {phone && <Volume />}
         <span className="time" ref={timeRef}>
           0:00 / 0:00
         </span>
-        <span className={`time bt-part ${phone ? 'part-now' : ''}`} ref={partRef} title="The part playing now" />
+        <span className={`time bt-part ${phone ? 'part-now' : ''}`} ref={partRef} data-tip="The part playing now" />
         {phone && hasPlan && (
-          <label className="sw boxed has-tip" data-tip="On: the looks change with each part of the song, as Make a video planned. Off: one look stays until you pick another.">
+          <label className="sw boxed" data-tip-title="Use video plan" data-tip="On: the looks change with each part of the song, as Make a video planned. Off: one look stays until you pick another.">
             <Toggle on={planOn} onChange={(v) => useStudio.getState().set({ planOn: v, autoPilot: v ? false : useStudio.getState().autoPilot })} />
             Use video plan
           </label>
@@ -110,22 +110,24 @@ function TopRow() {
         <div className="bt-group">
           <ArrangeButton />
           <UndoRedo />
-          <span className="time bpm" title="The song’s tempo">
+          <span className="time bpm" data-tip="The song’s tempo">
             {analysis ? `${Math.round(analysis.bpm)} bpm` : audioEngine.frame.bpm ? `${Math.round(audioEngine.frame.bpm)} bpm` : '– bpm'}
           </span>
-          <button className="btn sm has-tip" data-tip="Tap along 4+ times to set the tempo" onClick={onTap}>
+          <button className="btn sm" data-tip="Tap along 4+ times to set the tempo" onClick={onTap}>
             Tap tempo
           </button>
           <span className="bt-vol">
             <Volume />
           </span>
           <button
-            className={`btn icon sm ghost bt-bd has-tip tip-left ${bdOpen ? 'on' : ''}`}
+            className={`btn icon sm ghost bt-bd ${bdOpen ? 'on' : ''}`}
             disabled={!track}
             onClick={toggleBreakdown}
             aria-pressed={bdOpen}
             aria-label="Breakdown"
-            data-tip="Breakdown: how Hum took the song apart, its bands, drums, bass, lead notes and drops (B)"
+            data-tip-title="Breakdown"
+            data-tip="How Hum took the song apart: its bands, drums, bass, lead notes and drops"
+            data-tip-key="B"
           >
             <Wave width={14} height={14} />
           </button>
@@ -147,21 +149,25 @@ function UndoRedo() {
   return (
     <span className="bt-hist" style={{ display: 'inline-flex', gap: 2 }}>
       <button
-        className="btn icon sm ghost has-tip"
+        className="btn icon sm ghost"
         aria-label={u ? `Undo: ${u}` : 'Nothing to undo'}
         aria-disabled={!u}
         style={u ? undefined : { opacity: 0.35, cursor: 'default' }}
-        data-tip={u ? `Undo: ${u} (${key}Z)` : 'Nothing to undo yet'}
+        data-tip-title={u ? 'Undo' : undefined}
+        data-tip={u ? u : 'Nothing to undo yet'}
+        data-tip-key={u ? `${key}Z` : undefined}
         onClick={undo}
       >
         <Redo width={14} height={14} style={{ transform: 'scaleX(-1)' }} />
       </button>
       <button
-        className="btn icon sm ghost has-tip"
+        className="btn icon sm ghost"
         aria-label={r ? `Redo: ${r}` : 'Nothing to redo'}
         aria-disabled={!r}
         style={r ? undefined : { opacity: 0.35, cursor: 'default' }}
-        data-tip={r ? `Redo: ${r} (${mac ? '⇧⌘Z' : 'Ctrl+Y'})` : 'Nothing to redo'}
+        data-tip-title={r ? 'Redo' : undefined}
+        data-tip={r ? r : 'Nothing to redo'}
+        data-tip-key={r ? (mac ? '⇧⌘Z' : 'Ctrl+Y') : undefined}
         onClick={redo}
       >
         <Redo width={14} height={14} />
@@ -214,7 +220,7 @@ export function MakeVideoButton({ className = '' }: { className?: string }) {
   const hasPlan = validPlan(plan, analysis);
   return (
     <button
-      className={`btn primary tl-make has-tip tip-left ${className}`}
+      className={`btn primary tl-make ${className}`}
       disabled={planning || !analysis || !analysis.sections.length}
       onClick={() => void makeVideo('', { fresh: hasPlan })}
       data-tip={
@@ -267,7 +273,8 @@ function LayerStrip() {
             e.dataTransfer.setData(LAYER_MIME, l.id);
             e.dataTransfer.effectAllowed = 'link';
           }}
-          title={`${l.label}: ${l.hint}. Drag onto a slider to route it.`}
+          data-tip-title={l.label}
+          data-tip={`${l.hint}. Drag onto a slider to route it.`}
         >
           <div className="fill" style={{ height: '100%', transform: 'scaleY(0)' }} />
           <div className="bar" style={{ bottom: 0 }} />

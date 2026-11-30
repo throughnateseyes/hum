@@ -34,7 +34,7 @@ export function PartRedo({ parts }: { parts: number[] }) {
             <span className="spin" /> Stop
           </button>
         ) : (
-          <button type="button" className="btn" disabled={busy || kept} onClick={go} title={`The director chooses ${many ? 'these parts' : 'this part'} again and leaves the rest of the video as it is. Say what you want, or leave it empty for another take.`}>
+          <button type="button" className="btn" disabled={busy || kept} onClick={go} data-tip={`The director chooses ${many ? 'these parts' : 'this part'} again and leaves the rest of the video as it is. Say what you want, or leave it empty for another take.`}>
             Redo
           </button>
         )}

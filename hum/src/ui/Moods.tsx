@@ -51,7 +51,7 @@ export function MoodRow() {
 
   return (
     <div className="moods" role="group" aria-label="Mood for the whole video">
-      <span className="moods-l" title="One tap re-plans the whole video inside one world, so every part belongs to the same video.">
+      <span className="moods-l" data-tip="One tap re-plans the whole video inside one world, so every part belongs to the same video.">
         Mood
       </span>
       {ask ? (
@@ -59,10 +59,10 @@ export function MoodRow() {
           <span>
             <b>{askName}</b> · keep your changes to {listNames(edited.map((i) => names[i]))}?
           </span>
-          <button ref={keepBtn} className="btn sm primary" onClick={() => go(ask.mood, true)} title="Re-plan the rest, keep the parts you changed as you set them">
+          <button ref={keepBtn} className="btn sm primary" onClick={() => go(ask.mood, true)} data-tip="Re-plan the rest, keep the parts you changed as you set them">
             Keep them
           </button>
-          <button className="btn sm" onClick={() => go(ask.mood, false)} title="Re-plan every part, including the ones you changed">
+          <button className="btn sm" onClick={() => go(ask.mood, false)} data-tip="Re-plan every part, including the ones you changed">
             Start fresh
           </button>
           <button className="btn sm ghost" onClick={() => setAsk(null)}>
@@ -75,7 +75,8 @@ export function MoodRow() {
             className={`mood ${hasPlan && active === null ? 'on' : ''}`}
             aria-pressed={hasPlan && active === null}
             disabled={planning || busy}
-            title="No mood: Hum picks one world from the song itself"
+            data-tip-title="No mood"
+            data-tip="Hum picks one world from the song itself"
             onClick={() => pick(null)}
           >
             Any
@@ -89,7 +90,9 @@ export function MoodRow() {
                 className={`mood ${on ? 'on' : ''}`}
                 aria-pressed={on}
                 disabled={planning || busy}
-                title={`${m.tip} ${on ? 'Tap again for a fresh take in this mood.' : 'One tap re-plans the whole video in this world.'}`}
+                data-tip-title={m.name}
+                data-tip-img={url}
+                data-tip={`${m.tip} ${on ? 'Tap again for a fresh take in this mood.' : 'One tap re-plans the whole video in this world.'}`}
                 onClick={() => pick(m.id)}
               >
                 {url && <img src={url} alt="" />}
@@ -107,11 +110,11 @@ export function MoodRow() {
 export function MoodChips({ value, onChange, label = 'Filter by mood' }: { value: MoodId | 'all'; onChange: (v: MoodId | 'all') => void; label?: string }) {
   return (
     <div className="mood-chips" role="group" aria-label={label}>
-      <button className={`chip ${value === 'all' ? 'on' : ''}`} aria-pressed={value === 'all'} onClick={() => onChange('all')} title="Looks from every world">
+      <button className={`chip ${value === 'all' ? 'on' : ''}`} aria-pressed={value === 'all'} onClick={() => onChange('all')} data-tip="Looks from every world">
         All
       </button>
       {MOODS.map((m) => (
-        <button key={m.id} className={`chip ${value === m.id ? 'on' : ''}`} aria-pressed={value === m.id} onClick={() => onChange(m.id)} title={m.tip}>
+        <button key={m.id} className={`chip ${value === m.id ? 'on' : ''}`} aria-pressed={value === m.id} onClick={() => onChange(m.id)} data-tip-title={m.name} data-tip={m.tip} data-tip-img={cover(m.id)}>
           {m.name}
         </button>
       ))}

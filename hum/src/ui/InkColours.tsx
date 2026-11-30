@@ -54,7 +54,7 @@ function PalettePick({ ids, onChange }: { ids: string[]; onChange: (ids: string[
       {PALETTES.map((p) => {
         const at = ids.indexOf(p.id);
         return (
-          <button key={p.id} className={`pal ${at >= 0 ? 'on' : ''}`} aria-pressed={at >= 0} title={p.name} onClick={() => onChange(at >= 0 ? ids.filter((x) => x !== p.id) : [...ids, p.id].slice(-8))}>
+          <button key={p.id} className={`pal ${at >= 0 ? 'on' : ''}`} aria-pressed={at >= 0} data-tip={p.name} onClick={() => onChange(at >= 0 ? ids.filter((x) => x !== p.id) : [...ids, p.id].slice(-8))}>
             <Swatches c={p} />
             <div className="pn">
               {at >= 0 && ids.length > 1 ? `${at + 1} · ` : ''}
@@ -88,7 +88,7 @@ export function InkControls({ full }: { full: boolean }) {
       {k.mode === 'clips' && clips.length > 0 && (
         <div className="ink-clips">
           {clips.slice(0, all ? clips.length : 6).map((c) => (
-            <div key={c.id} className="ink-clip" title={c.name}>
+            <div key={c.id} className="ink-clip" data-tip={c.name} data-tip-img={c.thumb || undefined}>
               {c.thumb && <img src={c.thumb} alt="" />}
               <Swatches c={inksFrom(tonesOf(c.palette), k.paper)} />
             </div>
@@ -168,7 +168,7 @@ export function PartInks({ value, disabled, onChange }: { value: string | null; 
   const strip = (ps: ClipPalette[]): InkSet | null => (ps.length ? inksFrom(tonesOfAll(ps), paper) : null);
   const sw: Record<string, InkSet | null> = { clips: strip(clips.slice(0, 1).map((c) => c.palette)), video: strip(clips.map((c) => c.palette)), own, look };
   const cell = (id: string, name: string, c: InkSet | Palette | null) => (
-    <button key={id} className={`pal ${value === id ? 'on' : ''}`} aria-pressed={value === id} disabled={disabled} title={name} onClick={() => onChange(value === id ? undefined : id)}>
+    <button key={id} className={`pal ${value === id ? 'on' : ''}`} aria-pressed={value === id} disabled={disabled} data-tip={name} onClick={() => onChange(value === id ? undefined : id)}>
       {c && <Swatches c={c} />}
       <div className="pn">{name}</div>
     </button>

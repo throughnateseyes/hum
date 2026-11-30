@@ -226,7 +226,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                 {hasSavedLyrics() && (
                   <button
                     className="btn sm ghost"
-                    title="Drop the lyrics kept for this song and look again"
+                    data-tip="Drop the lyrics kept for this song and look again"
                     onClick={() => {
                       setMode('main');
                       forgetSavedLyrics();
@@ -268,7 +268,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                   {words && <p className="lyr-lines">{opening(words)}</p>}
                 </div>
                 {(status === 'found' || status === 'plain' || status === 'instrumental') && (
-                  <button className="btn sm lyr-change" title="These aren’t right: find others, paste your own or fix the words" onClick={() => setMode('change')}>
+                  <button className="btn sm lyr-change" data-tip="These aren’t right: find others, paste your own or fix the words" onClick={() => setMode('change')}>
                     Change
                   </button>
                 )}
@@ -291,7 +291,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                     <span className="lyr-label">Style</span>
                     <div className="seg lyr-seg">
                       {STYLES.map((s) => (
-                        <button key={s.id} className={style === s.id ? 'on' : ''} title={s.tip} onClick={() => useStudio.getState().set({ lyricStyle: s.id, lyricStylePicked: true })}>
+                        <button key={s.id} className={style === s.id ? 'on' : ''} data-tip-title={s.label} data-tip={s.tip} onClick={() => useStudio.getState().set({ lyricStyle: s.id, lyricStylePicked: true })}>
                           {s.label}
                         </button>
                       ))}
@@ -307,7 +307,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                           aria-checked={font === f}
                           className={`lyr-font ${font === f ? 'on' : ''} ${f}`}
                           style={{ fontFamily: previewFamily(f) }}
-                          title={f === 'auto' ? 'Follows the song (and the video plan)' : undefined}
+                          data-tip={f === 'auto' ? 'Follows the song (and the video plan)' : undefined}
                           onClick={() => useStudio.getState().set({ lyricFont: f })}
                         >
                           {LYRIC_FONT_NAME[f]}
@@ -327,7 +327,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                 <div className="lyr-more">
                   {note && note !== who && <p className="lyr-p">{note}</p>}
                   {canAutoSync() && (
-                    <label className="sw lyr-auto has-tip" data-tip="After a song loads, Hum times its lyrics to the singing by listening, unless they’re already timed word by word. The first time it downloads the listening model (about 95 MB).">
+                    <label className="sw lyr-auto" data-tip-title="Sync new songs by listening" data-tip="After a song loads, Hum times its lyrics to the singing by listening, unless they’re already timed word by word. The first time it downloads the listening model (about 95 MB).">
                       <Toggle on={autoSync} onChange={setLyricsAutoSync} label="Sync new songs by listening" />
                       Sync new songs by listening
                     </label>

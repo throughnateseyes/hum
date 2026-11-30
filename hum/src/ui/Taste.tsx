@@ -64,10 +64,10 @@ export function TasteHud() {
   };
   return (
     <div className="taste-hud">
-      <button className={`taste-btn keep ${pulse === 'keep' ? 'pulse' : ''}`} title="Keep: more looks like this here (K)" aria-label="Keep this look" onClick={() => go('keep')}>
+      <button className={`taste-btn keep ${pulse === 'keep' ? 'pulse' : ''}`} data-tip-title="Keep" data-tip="More looks like this here" data-tip-key="K" aria-label="Keep this look" onClick={() => go('keep')}>
         <Heart width={14} height={14} />
       </button>
-      <button className={`taste-btn skip ${pulse === 'skip' ? 'pulse' : ''}`} title="Skip: show something else, and less of this here (X)" aria-label="Skip this look" onClick={() => go('skip')}>
+      <button className={`taste-btn skip ${pulse === 'skip' ? 'pulse' : ''}`} data-tip-title="Skip" data-tip="Show something else, and less of this here" data-tip-key="X" aria-label="Skip this look" onClick={() => go('skip')}>
         <X width={13} height={13} />
       </button>
     </div>

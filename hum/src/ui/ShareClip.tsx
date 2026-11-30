@@ -200,7 +200,7 @@ export function ShareClip() {
           </div>
         </div>
       ) : (
-        <button className="btn primary share-go" disabled={!!blocked || making} onClick={() => void make()} title={blocked ?? undefined}>
+        <button className="btn primary share-go" disabled={!!blocked || making} onClick={() => void make()} data-tip={blocked ?? undefined}>
           Make a {around === 'range' && win ? `${Math.round(win.end - win.start)} s` : `${len} s`} clip
         </button>
       )}

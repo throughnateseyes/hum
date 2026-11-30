@@ -37,7 +37,7 @@ export function PartChoices({ part }: { part: number }) {
       </div>
       <div className="pp-qrow pp-choices" onMouseLeave={stop}>
         {choices.map((c) => (
-          <button key={c.id} type="button" className="pp-q" title={c.detail ? `${c.label}: ${c.detail}` : c.label} disabled={busy} onMouseEnter={() => rest(c)} onFocus={(e) => e.currentTarget.matches(':focus-visible') && previewChoice(c)} onBlur={stop} onClick={() => {
+          <button key={c.id} type="button" className="pp-q" data-tip-title={c.label} data-tip={c.detail || undefined} disabled={busy} onMouseEnter={() => rest(c)} onFocus={(e) => e.currentTarget.matches(':focus-visible') && previewChoice(c)} onBlur={stop} onClick={() => {
               clearTimeout(wait.current);
               applyChoice(c);
             }}>

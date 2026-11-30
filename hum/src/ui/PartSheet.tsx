@@ -409,24 +409,24 @@ function PartBody({ i, a, headingId, grab }: { i: number; a: TrackAnalysis; head
             {fmtTime(sec.start)}–{fmtTime(sec.end)} · {look ? (fam && fam.takes.length > 1 ? `${fam.name} · ${takeName(look)}` : look.name) : 'No look yet'}
           </span>
         </div>
-        <button className="btn icon sm ghost ps-x" onClick={closePartSheet} aria-label="Close" title="Close (Esc)">
+        <button className="btn icon sm ghost ps-x" onClick={closePartSheet} aria-label="Close" data-tip="Close" data-tip-key="Esc">
           <X width={13} height={13} />
         </button>
       </div>
 
       <div className="ps-actions">
-        <button className="btn sm" data-autofocus onClick={() => playPart(i)} disabled={busy} title={`Jump to ${name} and play it`}>
+        <button className="btn sm" data-autofocus onClick={() => playPart(i)} disabled={busy} data-tip={`Jump to ${name} and play it`}>
           <Play width={11} height={11} />
           Play this part
         </button>
         <PartKeep parts={[i]} disabled={busy} />
         {edit && (
-          <button className="btn sm ghost" onClick={() => refocus(() => resetPart(i))} disabled={busy} title="Put back what the plan picked for this part">
+          <button className="btn sm ghost" onClick={() => refocus(() => resetPart(i))} disabled={busy} data-tip="Put back what the plan picked for this part">
             Reset this part
           </button>
         )}
         {undoText && (
-          <button className="btn sm ghost" onClick={() => refocus(undo)} disabled={busy} title={`Undo ${undoText}`}>
+          <button className="btn sm ghost" onClick={() => refocus(undo)} disabled={busy} data-tip-title="Undo" data-tip={undoText}>
             Undo
           </button>
         )}
@@ -463,7 +463,10 @@ function PartBody({ i, a, headingId, grab }: { i: number; a: TrackAnalysis; head
           </div>
           <div className="ps-takes" role="group" aria-label={`Versions of ${fam.name}`}>
             {fam.takes.map((p) => (
-              <button key={p.id} className={`ps-take ${p.id === look?.id ? 'on' : ''}`} aria-pressed={p.id === look?.id} disabled={busy} title={`${takeName(p)}: ${p.description}`} onClick={() => pickLookHere(p)}>
+              <button key={p.id} className={`ps-take ${p.id === look?.id ? 'on' : ''}`} aria-pressed={p.id === look?.id} disabled={busy}
+                {...peekHandlers({ key: `ps-take:${p.id}`, title: takeName(p), hint: p.description, poster: STATIC_THUMBS[p.id], getLook: () => (useStudio.getState().presetId === p.id ? null : presetToLook(p)) })}
+                onClick={() => pickLookHere(p)}
+              >
                 <span className="ps-thumb">
                   <Thumb p={p} />
                 </span>
@@ -483,7 +486,7 @@ function PartBody({ i, a, headingId, grab }: { i: number; a: TrackAnalysis; head
           {sung ? (
             <div className="seg grid2 ps-seg" role="group" aria-label={`How the lyrics show in ${name}`}>
               {LYRIC_OPTS.filter((o) => o.m !== 'own' || ownOk || medium === 'own').map((o) => (
-                <button key={o.m} className={medium === o.m ? 'on' : ''} aria-pressed={medium === o.m} disabled={busy} title={o.tip} onClick={() => setPartLyric(i, o.m)}>
+                <button key={o.m} className={medium === o.m ? 'on' : ''} aria-pressed={medium === o.m} disabled={busy} data-tip-title={o.label} data-tip={o.tip} onClick={() => setPartLyric(i, o.m)}>
                   {o.label}
                 </button>
               ))}
@@ -505,7 +508,7 @@ function PartBody({ i, a, headingId, grab }: { i: number; a: TrackAnalysis; head
             {POP_LEVELS.map((o) => {
               const on = o.v === null ? mine === null : mine !== null && (o.v === 0 ? mine === 0 : o.v === 1 ? mine === 1 : mine >= 2);
               return (
-                <button key={o.label} className={on ? 'on' : ''} aria-pressed={on} disabled={busy} title={o.tip} onClick={() => setPartPopsLevel(i, o.v)}>
+                <button key={o.label} className={on ? 'on' : ''} aria-pressed={on} disabled={busy} data-tip-title={o.label} data-tip={o.tip} onClick={() => setPartPopsLevel(i, o.v)}>
                   {o.label}
                 </button>
               );

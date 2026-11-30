@@ -86,7 +86,7 @@ export function DrawThumb({ d, replay }: { d: DrawingAsset; replay: number }) {
 function Tile({ d, on, busy, onPick }: { d: DrawingAsset; on: boolean; busy?: DrawJob; onPick: () => void }) {
   const [replay, setReplay] = useState(0);
   return (
-    <button type="button" className={`dr-tile ${on ? 'on' : ''}`} aria-pressed={on} title={d.name} onClick={onPick} onMouseEnter={() => setReplay((x) => x + 1)}>
+    <button type="button" className={`dr-tile ${on ? 'on' : ''}`} aria-pressed={on} data-tip={d.name} onClick={onPick} onMouseEnter={() => setReplay((x) => x + 1)}>
       <span className="dr-pic">
         <DrawThumb d={d} replay={replay} />
         {busy && <span className="dr-veil">{busy.state === 'failed' ? 'Didn’t work' : <span className="spin" />}</span>}
@@ -101,7 +101,7 @@ const DOING: Record<Exclude<JobState, 'failed'>, string> = { waiting: 'Waiting',
 function JobTile({ j }: { j: DrawJob }) {
   const failed = j.state === 'failed';
   return (
-    <div className={`dr-tile job ${failed ? 'failed' : ''}`} title={failed ? j.error : j.idea.why}>
+    <div className={`dr-tile job ${failed ? 'failed' : ''}`} data-tip-title={j.idea.name} data-tip={failed ? j.error : j.idea.why}>
       <span className="dr-pic">
         <span className="dr-state">
           {j.state === 'failed' ? (
@@ -115,7 +115,7 @@ function JobTile({ j }: { j: DrawJob }) {
             </>
           )}
         </span>
-        <button type="button" className="lib-tile-del" onClick={() => cancelJob(j.id)} aria-label={failed ? `Remove ${j.idea.name}` : `Don’t draw ${j.idea.name}`} title={failed ? 'Remove' : 'Don’t draw this one'}>
+        <button type="button" className="lib-tile-del" onClick={() => cancelJob(j.id)} aria-label={failed ? `Remove ${j.idea.name}` : `Don’t draw ${j.idea.name}`} data-tip={failed ? 'Remove' : 'Don’t draw this one'}>
           <X width={11} height={11} aria-hidden />
         </button>
       </span>
@@ -219,7 +219,7 @@ function Detail({ d, elsewhere, job }: { d: DrawingAsset; elsewhere: boolean; jo
             </button>
           )}
           {!elsewhere && (
-            <button type="button" className="btn sm ghost" onClick={() => setInSong(d.id, false)} title="It stays in the Library for other songs">
+            <button type="button" className="btn sm ghost" onClick={() => setInSong(d.id, false)} data-tip="It stays in the Library for other songs">
               Take out
             </button>
           )}
@@ -284,7 +284,7 @@ function UseInParts({ d }: { d: DrawingAsset }) {
   const own = spans.every((p) => drawPartAt(parts, (p.start + p.end) / 2)?.ids?.includes(d.id));
   if (own)
     return (
-      <button type="button" className="btn sm" title="Hum chooses the drawings here again" onClick={() => setDrawParts(spans, { ids: undefined })}>
+      <button type="button" className="btn sm" data-tip="Hum chooses the drawings here again" onClick={() => setDrawParts(spans, { ids: undefined })}>
         Don’t use for {targetWords(target)}
       </button>
     );
@@ -292,7 +292,7 @@ function UseInParts({ d }: { d: DrawingAsset }) {
     <button
       type="button"
       className="btn sm"
-      title="⌘-click adds it to the ones chosen there"
+      data-tip="⌘-click adds it to the ones chosen there"
       onClick={(e) => {
         // asked again at the click: the part that plays has moved on since this was drawn
         const t = hereTarget();
@@ -447,7 +447,7 @@ function Panel() {
               key={k}
               type="button"
               className="btn"
-              title="The drawings become the picture, with the words beside them"
+              data-tip="The drawings become the picture, with the words beside them"
               onClick={() => {
                 const p = findLook(PICTURE[k].id);
                 if (p) pickLook(p);

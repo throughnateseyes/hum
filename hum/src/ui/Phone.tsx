@@ -162,7 +162,7 @@ function FeelControls() {
 function HandToggle() {
   const on = useStudio((s) => activeFinish(s) === 'hand');
   return (
-    <label className="sw boxed has-tip tip-left" data-tip="Choppy frames, wobbly lines, ink on paper. Fine-tune it in the Video tab. (H)">
+    <label className="sw boxed" data-tip-title="Hand-drawn" data-tip="Choppy frames, wobbly lines, ink on paper. Fine-tune it in the Video tab." data-tip-key="H">
       <Toggle on={on} onChange={() => toggleHand()} />
       Hand-drawn
     </label>
@@ -185,7 +185,8 @@ function OverlaysSwitch() {
   };
   return (
     <label
-      className="sw boxed has-tip tip-left"
+      className="sw boxed"
+      data-tip-title="Pop-ups"
       data-tip={`The little pop-up windows over the picture. ${on ? (mode === 'always' ? 'Showing all the time.' : 'Showing while a video plays.') : 'Hidden.'} Choose when they show in the Video tab.`}
     >
       <Toggle on={on} onChange={set} />
@@ -198,7 +199,7 @@ function ImpactKnob() {
   const impact = useStudio((s) => s.impact);
   const set = useStudio((s) => s.set);
   return (
-    <div className="impact has-tip" data-tip="How hard the visuals react to the music. 0% is still, 100% is normal, 200% is wild.">
+    <div className="impact" data-tip-title="Impact" data-tip="How hard the visuals react to the music. 0% is still, 100% is normal, 200% is wild.">
       <span className="impact-l">Impact</span>
       <div className="impact-s">
         <Slider value={impact} min={0} max={2} step={0.05} onChange={(v) => set({ impact: v })} />

@@ -129,8 +129,9 @@ export function HumMenu({ word = true }: { word?: boolean }) {
     <div className="brand hum-brand" ref={box}>
       <button
         ref={btn}
-        className={`hum-btn ${shown ? 'open' : ''} ${tip && !shown ? 'has-tip tip-below' : ''}`}
-        data-tip={tip && !shown ? tip : undefined}
+        className={`hum-btn ${shown ? 'open' : ''}`}
+        data-tip-title={shown ? undefined : tip ? sig.name : 'hum'}
+        data-tip={shown ? undefined : tip ? sig.line || undefined : 'Appearance, your projects, and who made it'}
         onClick={() => (shown ? shut(false) : (setOpen(true), setList('')))}
         onKeyDown={(e) => {
           if (!shown && (e.key === 'ArrowDown' || e.key === 'ArrowUp')) {

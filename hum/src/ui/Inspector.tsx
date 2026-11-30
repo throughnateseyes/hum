@@ -133,7 +133,7 @@ function PartTab() {
 /** a quiet mark beside a section that differs from the look's original */
 function Changed() {
   return (
-    <span className="tune-changed" title="Changed from the original" style={{ marginLeft: 8, fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+    <span className="tune-changed" data-tip="Changed from the original" style={{ marginLeft: 8, fontSize: 'var(--fs-1)', fontWeight: 400, color: 'var(--accent)', display: 'inline-flex', alignItems: 'center', gap: 4 }}>
       <i aria-hidden style={{ width: 5, height: 5, borderRadius: '50%', background: 'var(--accent)' }} />
       changed
     </span>
@@ -155,7 +155,7 @@ function TuneHead({ changed }: { changed: boolean }) {
       </span>
       {changed && (
         <button
-          className="btn sm ghost has-tip"
+          className="btn sm ghost"
           style={{ marginLeft: -8 }}
           onClick={() => useStudio.getState().resetLookTweaks()}
           data-tip="Put this look back the way it came, everywhere it plays in this video"
@@ -251,14 +251,14 @@ function FxBody() {
                 </svg>
                 {def.name}
               </button>
-              <button className="btn icon sm ghost" title="Move up" onClick={() => moveEffect(e.instanceId, -1)}>
+              <button className="btn icon sm ghost" aria-label={`Move ${def.name} up`} data-tip="Move up" onClick={() => moveEffect(e.instanceId, -1)}>
                 <Up width={13} height={13} />
               </button>
-              <button className="btn icon sm ghost" title="Move down" onClick={() => moveEffect(e.instanceId, 1)}>
+              <button className="btn icon sm ghost" aria-label={`Move ${def.name} down`} data-tip="Move down" onClick={() => moveEffect(e.instanceId, 1)}>
                 <Down width={13} height={13} />
               </button>
               <Toggle on={e.enabled} onChange={() => toggleEffect(e.instanceId)} label={`${def.name} on`} />
-              <button className="btn icon sm ghost" title="Remove" onClick={() => removeEffect(e.instanceId)}>
+              <button className="btn icon sm ghost" aria-label={`Remove ${def.name}`} data-tip="Remove" onClick={() => removeEffect(e.instanceId)}>
                 <X width={13} height={13} />
               </button>
             </div>
@@ -363,7 +363,7 @@ function PaletteGrid({ list, on, pick }: { list: Palette[]; on: string; pick: (p
   return (
     <div className="pal-grid">
       {list.map((p) => (
-        <button key={p.id} className={`pal ${on === p.id ? 'on' : ''}`} onClick={() => pick(p)} title={p.name}>
+        <button key={p.id} className={`pal ${on === p.id ? 'on' : ''}`} onClick={() => pick(p)} data-tip={p.name}>
           <div className="pal-sw">
             <i style={{ background: p.bg }} />
             <i style={{ background: p.accent }} />
@@ -448,7 +448,7 @@ function SoundBody() {
       {mods.map((m) => (
         <div className="link-row" key={m.id} style={{ opacity: m.enabled ? 1 : 0.5 }}>
           <div className="link-top">
-            <select className="src-chip" value={m.source} onChange={(e) => updateModulation(m.id, { source: e.target.value as LayerId })} aria-label="Sound" title={HEARS[m.source]}>
+            <select className="src-chip" value={m.source} onChange={(e) => updateModulation(m.id, { source: e.target.value as LayerId })} aria-label="Sound" data-tip={HEARS[m.source]}>
               {LAYERS.map((l) => (
                 <option key={l.id} value={l.id}>
                   {l.label}
@@ -456,11 +456,11 @@ function SoundBody() {
               ))}
             </select>
             <span className="link-to">moves {targetLabel(m.target)}</span>
-            <button className="btn icon sm ghost" onClick={() => removeModulation(m.id)} aria-label={`Stop ${layerName(m.source)} moving ${targetLabel(m.target)}`} title="Remove this link">
+            <button className="btn icon sm ghost" onClick={() => removeModulation(m.id)} aria-label={`Stop ${layerName(m.source)} moving ${targetLabel(m.target)}`} data-tip="Remove this link">
               <X width={12} height={12} />
             </button>
           </div>
-          <div className="link-amt has-tip" data-tip="How far the slider moves with the sound. Below 0 it moves the other way.">
+          <div className="link-amt" data-tip="How far the slider moves with the sound. Below 0 it moves the other way.">
             <Slider value={m.amount} min={-1} max={1} onChange={(v) => updateModulation(m.id, { amount: v })} />
             <span className="param-val">{Math.round(m.amount * 100)}%</span>
           </div>
@@ -469,7 +469,7 @@ function SoundBody() {
       <div className="link-add">
         <span className="sub-label">{mods.length ? 'Link another' : 'Make a slider move with the sound'}</span>
         <div className="link-add-row">
-          <select className="sel" value={src} onChange={(e) => setSrc(e.target.value as LayerId)} aria-label="Sound to follow" title={HEARS[src]}>
+          <select className="sel" value={src} onChange={(e) => setSrc(e.target.value as LayerId)} aria-label="Sound to follow" data-tip={HEARS[src]}>
             {LAYERS.map((l) => (
               <option key={l.id} value={l.id}>
                 {l.label}
@@ -485,14 +485,14 @@ function SoundBody() {
               </option>
             ))}
           </select>
-          <button className="btn icon" disabled={!tgt} onClick={() => tgt && addModulation(src, tgt, 0.4)} aria-label="Add this link" title="Add this link">
+          <button className="btn icon" disabled={!tgt} onClick={() => tgt && addModulation(src, tgt, 0.4)} aria-label="Add this link" data-tip="Add this link">
             <Plus width={13} height={13} />
           </button>
         </div>
         <p className="field-note">{HEARS[src]}. Or drag a meter from under the timeline onto any slider.</p>
       </div>
       <div className="field">
-        <div className="param-top has-tip" data-tip="How strongly Hum hears the song. Turn it up for a quiet song, down for a loud one.">
+        <div className="param-top" data-tip-title="Listening strength" data-tip="How strongly Hum hears the song. Turn it up for a quiet song, down for a loud one.">
           <span className="param-name">Listening strength</span>
           <span className="param-val">{sensitivity.toFixed(2)}×</span>
         </div>
