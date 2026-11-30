@@ -1,13 +1,14 @@
 import { createRoot } from 'react-dom/client';
 import './index.css';
+import './state/theme';
 import App from './App';
 
 // no StrictMode: the WebGL stage owns a single context and should mount once
 createRoot(document.getElementById('root')!).render(<App />);
 
 if (import.meta.env.DEV) {
-  void Promise.all([import('./state/store'), import('./presets'), import('./fx'), import('./scenes'), import('./state/live'), import('./audio/engine'), import('./dev/thumbs'), import('./dev/perfProbe'), import('./render/quality'), import('./state/tracks'), import('./render/timeline'), import('./project/project')]).then(
-    ([store, presets, fx, scenes, live, engine, thumbs, perf, q, tracks, timeline, project]) => {
+  void Promise.all([import('./state/store'), import('./presets'), import('./fx'), import('./scenes'), import('./state/live'), import('./audio/engine'), import('./dev/thumbs'), import('./dev/perfProbe'), import('./render/quality'), import('./state/tracks'), import('./render/timeline'), import('./project/project'), import('./state/theme')]).then(
+    ([store, presets, fx, scenes, live, engine, thumbs, perf, q, tracks, timeline, project, theme]) => {
       (window as unknown as Record<string, unknown>).__hum = {
         useStudio: store.useStudio,
         PRESETS: presets.PRESETS,
@@ -22,6 +23,8 @@ if (import.meta.env.DEV) {
         tracks,
         project,
         renderVideos: timeline.renderVideos,
+        // the colour theme, for checking both themes
+        setTheme: theme.setTheme,
       };
     },
   );

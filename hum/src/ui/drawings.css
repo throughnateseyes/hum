@@ -72,7 +72,7 @@ button.dr-tile {
   color: var(--ink-3);
 }
 .dr-veil {
-  background: rgba(251, 251, 249, 0.72);
+  background: var(--veil);
   color: var(--ink-2);
 }
 .dr-tile.job:hover .lib-tile-del,

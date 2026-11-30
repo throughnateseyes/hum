@@ -9,9 +9,13 @@ export const fmtTime = (t: number) => {
   return `${m}:${String(s).padStart(2, '0')}`;
 };
 
-/* sections that sound alike share a colour */
-export const GROUP_TINT = ['#dfe5ff', '#ffe2cc', '#d8efe1', '#ecdff5', '#f4ecc6', '#e4e2dc', '#d4ecf4', '#f5d9d9'];
-export const GROUP_INK = ['#2f4bff', '#e2620b', '#2b8a55', '#8f47c4', '#9a7f00', '#77756e', '#1b86a8', '#c94040'];
+/* sections that sound alike share a colour. The colours are tokens in index.css (--group-N, a strong
+   colour for dots and text, and --group-tint-N, a soft fill behind it), so each has a dark-theme
+   variant: use the var() strings in styles, and cssVar() on a canvas */
+export const GROUP_COUNT = 8;
+export const groupInk = (group: number) => `var(--group-${group % GROUP_COUNT})`;
+export const groupInkVar = (group: number) => `--group-${group % GROUP_COUNT}`;
+export const groupTintVar = (group: number) => `--group-tint-${group % GROUP_COUNT}`;
 
 /** each drop with its strength (0..1): the analysis' own numbers when it has them, else every drop is full size */
 export function dropList(a: TrackAnalysis): { t: number; strength: number; why: string }[] {

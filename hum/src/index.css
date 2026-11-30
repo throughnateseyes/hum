@@ -37,6 +37,69 @@
   --radius: 8px;
   --shadow: 0 1px 2px rgba(20, 20, 20, 0.05), 0 6px 18px -10px rgba(20, 20, 20, 0.18);
   --shadow-lg: 0 18px 48px -22px rgba(20, 20, 30, 0.3), 0 1px 4px rgba(20, 20, 30, 0.05);
+
+  /* surfaces that sit on the panels */
+  --raised: #fff; /* a chosen segment, a hovered button, a tile being tried */
+  --well: #fff; /* text fields and the chat box */
+  --knob: #fff; /* slider and toggle knobs */
+  --stage-empty: #ddd; /* behind the stage before it draws */
+  --veil: color-mix(in srgb, var(--panel) 72%, transparent); /* dims a busy area to show it's resting */
+  --scrim: rgba(20, 20, 22, 0.32); /* behind a sheet */
+  --wash: rgba(0, 0, 0, 0.06); /* a quiet fill: count badges */
+  --edge: rgba(0, 0, 0, 0.06); /* the hairline round a picture or swatch */
+  --edge-ink: #000; /* the same hairline, mixed to other strengths where one needs more */
+  --inlay: #fff; /* panel white laid over pictures: the seams between shots, a badge or key on a thumbnail, the play button and pills on the stage */
+  --ring: rgba(0, 0, 0, 0.07); /* the 1px outline of a floating panel */
+
+  /* text and marks on solid fills */
+  --on-ink: #fff; /* on var(--ink): primary buttons, tooltips, toasts, chosen chips */
+  --ink-hover: #000; /* a primary button under the pointer */
+  --on-accent: #fff;
+  --accent-hover: #2440f5;
+  --accent-tint: #e6eaff; /* the 'timed' lyrics tag */
+  --on-danger: #fff;
+  --danger-ink: #c4372d; /* error text */
+  --danger-soft: #fff5f5; /* behind error text */
+  --ok: #2b8a55;
+  --warn: #b06a1c;
+
+  /* the song's waveform on the timeline and in the breakdown */
+  --wave: #17171a;
+  --wave-ahead: #c9c5bb;
+  /* the soft glow behind the loading ball */
+  --glow-1: rgba(214, 224, 255, 0.85);
+  --glow-2: rgba(255, 226, 236, 0.75);
+
+  /* elevation */
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.1); /* a chosen segment */
+  --shadow-pop: 0 0 0 1px var(--ring), 0 10px 30px rgba(0, 0, 0, 0.14); /* menus, popovers */
+  --shadow-peek: 0 0 0 1px var(--ring), 0 10px 30px rgba(0, 0, 0, 0.16); /* the look preview on hover */
+  --shadow-float: 0 0 0 1px var(--ring), 0 14px 40px rgba(0, 0, 0, 0.2); /* the tap-tempo panel */
+  --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.18); /* a label card over the stage */
+  --shadow-note: 0 6px 24px rgba(0, 0, 0, 0.12); /* a small note card */
+  --shadow-sheet: 0 -1px 0 rgba(0, 0, 0, 0.06), 0 -12px 40px -12px rgba(20, 20, 30, 0.28); /* the phone's bottom sheet */
+  --shadow-knob: 0 0 0 1px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.18);
+  --shadow-knob-hover: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 1px 4px rgba(0, 0, 0, 0.22);
+  --shadow-knob-sm: 0 1px 2px rgba(0, 0, 0, 0.2); /* the toggle's knob */
+
+  /* section colours: parts of the song that sound alike share one (song.ts). Data, not chrome,
+     but shown on the panels, so each has a dark-theme variant below */
+  --group-0: #2f4bff;
+  --group-1: #e2620b;
+  --group-2: #2b8a55;
+  --group-3: #8f47c4;
+  --group-4: #9a7f00;
+  --group-5: #77756e;
+  --group-6: #1b86a8;
+  --group-7: #c94040;
+  --group-tint-0: #dfe5ff;
+  --group-tint-1: #ffe2cc;
+  --group-tint-2: #d8efe1;
+  --group-tint-3: #ecdff5;
+  --group-tint-4: #f4ecc6;
+  --group-tint-5: #e4e2dc;
+  --group-tint-6: #d4ecf4;
+  --group-tint-7: #f5d9d9;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
 
   /* the UI system: five type sizes, one spacing scale, three control heights, four radii */
@@ -58,6 +121,88 @@
   --r: 8px;
   --r-lg: 12px;
   color-scheme: light;
+}
+
+/* the dark theme: the same tokens, retuned. Set by data-theme on <html> (src/state/theme.ts, and
+   the inline script in index.html so the first paint is already right) */
+:root[data-theme='dark'] {
+  --canvas: #0e0e10;
+  --panel: #17171a;
+  --panel-2: #1d1d21;
+  --sel: #2a2a2f;
+  --line: rgba(255, 255, 255, 0.09);
+  --line-2: rgba(255, 255, 255, 0.16);
+  --ink: #f2f1ed;
+  --ink-2: #a6a49d;
+  --ink-3: #74726c;
+  --accent: #7c8cff;
+  --accent-soft: #272b45;
+  --danger: #e5484d;
+  --rec: #ff453a;
+  --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px -10px rgba(0, 0, 0, 0.6);
+  --shadow-lg: 0 18px 48px -22px rgba(0, 0, 0, 0.75), 0 1px 4px rgba(0, 0, 0, 0.4);
+
+  --raised: #34343a;
+  --well: #232327;
+  --knob: #ecebe7;
+  --stage-empty: #232327;
+  --scrim: rgba(0, 0, 0, 0.55);
+  --wash: rgba(255, 255, 255, 0.08);
+  --edge: rgba(255, 255, 255, 0.07);
+  --edge-ink: #fff;
+  --inlay: #17171a;
+  --ring: rgba(255, 255, 255, 0.1);
+
+  --on-ink: #17171a;
+  --ink-hover: #fff;
+  --on-accent: #0e0e10;
+  --accent-hover: #97a4ff;
+  --accent-tint: #2a2f55;
+  --on-danger: #fff;
+  --danger-ink: #ff7b72;
+  --danger-soft: rgba(229, 72, 77, 0.12);
+  --ok: #4fbf84;
+  --warn: #e0a050;
+
+  --wave: #e8e7e3;
+  --wave-ahead: #4a4945;
+  --glow-1: rgba(124, 140, 255, 0.18);
+  --glow-2: rgba(255, 120, 170, 0.1);
+
+  --shadow-raised: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow-pop: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.55);
+  --shadow-peek: 0 0 0 1px var(--ring), 0 12px 32px rgba(0, 0, 0, 0.6);
+  --shadow-float: 0 0 0 1px var(--ring), 0 16px 44px rgba(0, 0, 0, 0.65);
+  --shadow-card: 0 6px 24px rgba(0, 0, 0, 0.55);
+  --shadow-note: 0 6px 24px rgba(0, 0, 0, 0.5);
+  --shadow-sheet: 0 -1px 0 var(--line), 0 -12px 40px -12px rgba(0, 0, 0, 0.7);
+  --shadow-knob: 0 0 0 1px rgba(0, 0, 0, 0.5), 0 1px 3px rgba(0, 0, 0, 0.5);
+  --shadow-knob-hover: 0 0 0 1px rgba(0, 0, 0, 0.6), 0 1px 4px rgba(0, 0, 0, 0.6);
+  --shadow-knob-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+
+  --group-0: #7c8cff;
+  --group-1: #f08a45;
+  --group-2: #4fbf84;
+  --group-3: #b98ae6;
+  --group-4: #d2b53a;
+  --group-5: #a6a49d;
+  --group-6: #4fb6d6;
+  --group-7: #ec7272;
+  --group-tint-0: #343856;
+  --group-tint-1: #50372a;
+  --group-tint-2: #294439;
+  --group-tint-3: #423750;
+  --group-tint-4: #484127;
+  --group-tint-5: #3e3d3f;
+  --group-tint-6: #29424c;
+  --group-tint-7: #4f3134;
+  --kind-popup: #2e3462;
+  --kind-popup-ink: #cdd2ff;
+  --kind-window: #1f4038;
+  --kind-window-ink: #a9e3d4;
+  --kind-standing: #4b3420;
+  --kind-standing-ink: #ffd5ab;
+  color-scheme: dark;
 }
 
 * {
@@ -210,7 +355,7 @@ textarea:focus-visible {
   background: var(--ink);
   display: grid;
   place-items: center;
-  color: white;
+  color: var(--on-ink);
   flex: none;
 }
 .trackpill.none .dot {
@@ -251,9 +396,7 @@ textarea:focus-visible {
   flex-direction: column;
   background: var(--panel);
   border-radius: var(--r-lg);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 10px 30px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-pop);
   animation: menu-in 0.12s ease-out;
 }
 @keyframes menu-in {
@@ -335,15 +478,15 @@ textarea:focus-visible {
 }
 .btn:hover {
   border-color: var(--line-2);
-  background: #fff;
+  background: var(--raised);
 }
 .btn.primary {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border-color: var(--ink);
 }
 .btn.primary:hover {
-  background: #000;
+  background: var(--ink-hover);
 }
 .btn.ghost {
   background: transparent;
@@ -377,7 +520,7 @@ textarea:focus-visible {
 }
 .btn.clip.on {
   min-width: 120px;
-  color: #fff;
+  color: var(--on-ink);
   border-color: var(--ink);
   background: var(--ink-2);
 }
@@ -434,9 +577,9 @@ textarea:focus-visible {
   color: var(--ink);
 }
 .seg button.on {
-  background: #fff;
+  background: var(--raised);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-raised);
 }
 .seg.full {
   display: flex;
@@ -482,7 +625,7 @@ textarea:focus-visible {
 .btn.danger {
   background: var(--danger);
   border-color: var(--danger);
-  color: #fff;
+  color: var(--on-danger);
 }
 
 /* small section label (sentence case on purpose) */
@@ -510,7 +653,7 @@ textarea:focus-visible {
   white-space: normal;
   text-align: left;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   font-size: var(--fs-2);
   font-weight: 400;
   line-height: 1.45;
@@ -587,7 +730,7 @@ textarea:focus-visible {
   height: 16px;
   padding: 0 4px;
   border-radius: 8px;
-  background: rgba(0, 0, 0, 0.06);
+  background: var(--wash);
   color: var(--ink-3);
   font-size: var(--fs-1);
   font-weight: 600;
@@ -668,7 +811,7 @@ textarea:focus-visible {
   border-radius: var(--r-sm);
   overflow: hidden;
   position: relative;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .card .thumb img,
 .card .thumb svg {
@@ -755,7 +898,7 @@ div:hover > .card-del {
 }
 .chip.on {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
 }
 
 /* scene list */
@@ -788,7 +931,7 @@ div:hover > .card-del {
   flex: none;
 }
 .scene-row.on .glyph {
-  background: #fff;
+  background: var(--raised);
 }
 .scene-row .t {
   font-weight: 500;
@@ -831,8 +974,8 @@ div:hover > .card-del {
   border-radius: var(--r);
   overflow: hidden;
   box-shadow: var(--shadow-lg);
-  background: #ddd;
-  outline: 1px solid rgba(0, 0, 0, 0.05);
+  background: var(--stage-empty);
+  outline: 1px solid color-mix(in srgb, var(--edge-ink) 5%, transparent);
 }
 .app.perform .stage-frame {
   border-radius: 0;
@@ -860,7 +1003,7 @@ div:hover > .card-del {
   font-weight: 500;
   padding: 3px 8px;
   border-radius: var(--r-sm);
-  background: rgba(255, 255, 255, 0.8);
+  background: color-mix(in srgb, var(--inlay) 80%, transparent);
   backdrop-filter: blur(8px);
   color: var(--ink-2);
 }
@@ -896,7 +1039,7 @@ div:hover > .card-del {
   inset: 8px;
   border: 1.5px dashed var(--accent);
   border-radius: var(--r-lg);
-  background: rgba(47, 75, 255, 0.05);
+  background: color-mix(in srgb, var(--accent) 5%, transparent);
   display: grid;
   place-items: center;
   font-size: var(--fs-4);
@@ -1042,7 +1185,7 @@ div:hover > .card-del {
   margin: 0 var(--s-3) var(--s-3);
   border: 1px solid var(--line);
   border-radius: var(--r-lg);
-  background: #fff;
+  background: var(--well);
   padding: 7px 6px 6px 10px;
   flex: none;
   transition: border-color 0.12s, box-shadow 0.12s;
@@ -1079,7 +1222,7 @@ div:hover > .card-del {
   border-radius: var(--r-ctl);
   border: 0;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   display: grid;
   place-items: center;
 }
@@ -1139,7 +1282,7 @@ div:hover > .card-del {
   border-radius: 50%;
   border: 0;
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   display: grid;
   place-items: center;
 }
@@ -1148,7 +1291,7 @@ div:hover > .card-del {
   height: 14px;
 }
 .play:hover {
-  background: #000;
+  background: var(--ink-hover);
 }
 .play[disabled] {
   background: var(--line-2);
@@ -1182,7 +1325,7 @@ div:hover > .card-del {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(47, 75, 255, 0.13);
+  background: color-mix(in srgb, var(--accent) 13%, transparent);
   transform-origin: bottom;
 }
 .meter .bar {
@@ -1336,17 +1479,17 @@ div:hover > .card-del {
   padding: 6px 10px;
   border-radius: var(--r-ctl);
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   white-space: nowrap;
   pointer-events: none;
   box-shadow: var(--shadow-lg);
 }
 .tl-droptip span {
-  color: rgba(255, 255, 255, 0.75);
+  color: color-mix(in srgb, var(--on-ink) 75%, transparent);
 }
 .tl-droptip em {
   font-style: normal;
-  color: rgba(255, 255, 255, 0.55);
+  color: color-mix(in srgb, var(--on-ink) 55%, transparent);
   font-size: var(--fs-2);
 }
 .tl-wave {
@@ -1437,7 +1580,7 @@ div:hover > .card-del {
 }
 .tl-bd.on {
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   border-color: var(--ink);
 }
 
@@ -2063,12 +2206,12 @@ button.sec-toggle:hover .sec-caret {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.18), 0 1px 3px rgba(0, 0, 0, 0.18);
+  background: var(--knob);
+  box-shadow: var(--shadow-knob);
   transform: translateX(-6px);
 }
 .slider:hover .knob {
-  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.3), 0 1px 4px rgba(0, 0, 0, 0.22);
+  box-shadow: var(--shadow-knob-hover);
 }
 select.sel,
 input.txt {
@@ -2076,7 +2219,7 @@ input.txt {
   height: 28px;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--well);
   padding: 0 8px;
   outline: none;
 }
@@ -2104,9 +2247,9 @@ textarea.txt:focus {
   width: 12px;
   height: 12px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--knob);
   transition: transform 0.15s;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-knob-sm);
 }
 .toggle.on {
   background: var(--accent);
@@ -2126,7 +2269,7 @@ textarea.txt:focus {
   border-radius: var(--r-sm);
   padding: 0;
   background: none;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.1);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-ink) 10%, transparent);
 }
 .color-in input[type='color']::-webkit-color-swatch-wrapper {
   padding: 0;
@@ -2237,7 +2380,7 @@ textarea.txt:focus {
   height: 20px;
   border-radius: 4px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
+  box-shadow: inset 0 0 0 1px var(--edge);
 }
 .pal-sw i {
   flex: 1;
@@ -2285,7 +2428,7 @@ textarea.txt:focus {
   font-size: var(--fs-2);
   white-space: pre-wrap;
   color: var(--danger);
-  background: #fff5f5;
+  background: var(--danger-soft);
   border-radius: var(--r-sm);
   padding: 8px;
   max-height: 160px;
@@ -2295,7 +2438,7 @@ textarea.txt {
   width: 100%;
   border: 1px solid var(--line);
   border-radius: var(--r-sm);
-  background: #fff;
+  background: var(--well);
   padding: 7px 8px;
   outline: none;
   resize: vertical;
@@ -2308,7 +2451,7 @@ textarea.txt {
   top: 56px;
   transform: translateX(-50%);
   background: var(--ink);
-  color: #fff;
+  color: var(--on-ink);
   padding: 7px 12px;
   border-radius: var(--r);
   box-shadow: var(--shadow-lg);
@@ -2695,9 +2838,7 @@ html.perform-idle * {
   border-radius: var(--r-lg);
   overflow: hidden;
   pointer-events: none;
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 10px 30px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-peek);
   animation: peek-in 0.14s ease-out;
 }
 .peek canvas {
@@ -2758,7 +2899,7 @@ html.perform-idle * {
   background: var(--line-2);
 }
 .lyr-chip.found .lyr-dot {
-  background: #2f4bff;
+  background: var(--accent);
 }
 .lyr-chip.plain .lyr-dot {
   background: #ffb36b;
@@ -2776,9 +2917,7 @@ html.perform-idle * {
   align-items: flex-start;
   background: var(--panel);
   border-radius: var(--r-lg);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 10px 30px rgba(0, 0, 0, 0.14);
+  box-shadow: var(--shadow-pop);
 }
 .lyr-h {
   font-weight: 600;
@@ -2826,7 +2965,7 @@ html.perform-idle * {
 .lyr-bar i {
   display: block;
   height: 100%;
-  background: #2f4bff;
+  background: var(--accent);
   transition: width 0.2s;
 }
 .lyr-offset {
@@ -2963,7 +3102,7 @@ html.perform-idle * {
   min-width: 0;
 }
 .lyr-err {
-  color: #c4372d;
+  color: var(--danger-ink);
 }
 .lyr-results {
   width: 100%;
@@ -3004,7 +3143,7 @@ html.perform-idle * {
 }
 .lyr-res em {
   font-style: normal;
-  color: #b06a1c;
+  color: var(--warn);
 }
 .lyr-tag {
   position: absolute;
@@ -3019,8 +3158,8 @@ html.perform-idle * {
   color: var(--ink-3);
 }
 .lyr-tag.timed {
-  background: #e6eaff;
-  color: #2f4bff;
+  background: var(--accent-tint);
+  color: var(--accent);
 }
 .tap {
   position: fixed;
@@ -3035,9 +3174,7 @@ html.perform-idle * {
   gap: 10px;
   background: var(--panel);
   border-radius: var(--r-lg);
-  box-shadow:
-    0 0 0 1px rgba(0, 0, 0, 0.07),
-    0 14px 40px rgba(0, 0, 0, 0.2);
+  box-shadow: var(--shadow-float);
 }
 .tap-head {
   display: flex;
@@ -3067,7 +3204,7 @@ html.perform-idle * {
 }
 .tap-k {
   display: block;
-  color: #2f4bff;
+  color: var(--accent);
   font-size: var(--fs-1);
   font-weight: 600;
   letter-spacing: 0.04em;
@@ -3110,7 +3247,7 @@ html.perform-idle * {
 }
 @keyframes tap-hit {
   from {
-    background: #2f4bff;
+    background: var(--accent);
     transform: scale(0.96);
   }
 }
@@ -3123,8 +3260,8 @@ html.perform-idle * {
   display: grid;
   place-items: center;
   background:
-    radial-gradient(ellipse at 30% 25%, rgba(214, 224, 255, 0.85) 0%, transparent 55%),
-    radial-gradient(ellipse at 75% 80%, rgba(255, 226, 236, 0.75) 0%, transparent 55%),
+    radial-gradient(ellipse at 30% 25%, var(--glow-1) 0%, transparent 55%),
+    radial-gradient(ellipse at 75% 80%, var(--glow-2) 0%, transparent 55%),
     var(--panel);
   transition: opacity 0.4s ease;
   pointer-events: none;
@@ -3188,7 +3325,7 @@ html.perform-idle * {
   height: 56px;
   margin: -28px 0 0 -28px;
   border-radius: 50%;
-  border: 1.5px solid rgba(47, 75, 255, 0.28);
+  border: 1.5px solid color-mix(in srgb, var(--accent) 28%, transparent);
   opacity: 0;
 }
 /* a slow idle ripple, so it moves even in a quiet intro */
@@ -3227,7 +3364,7 @@ html.perform-idle * {
   width: 140px;
   height: 3px;
   border-radius: 2px;
-  background: rgba(47, 75, 255, 0.12);
+  background: color-mix(in srgb, var(--accent) 12%, transparent);
   overflow: hidden;
 }
 .ld-bar i {
@@ -3264,7 +3401,7 @@ html.perform-idle * {
   width: 84px;
   height: 84px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.94);
+  background: color-mix(in srgb, var(--inlay) 94%, transparent);
   color: var(--ink);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.3);
   transition: transform 0.12s;
@@ -3278,7 +3415,7 @@ html.perform-idle * {
 }
 /* a sharper ring on every kick */
 .ld-rings i {
-  border-color: rgba(47, 75, 255, 0.5);
+  border-color: color-mix(in srgb, var(--accent) 50%, transparent);
   animation: ld-ripple 1.2s cubic-bezier(0.2, 0.7, 0.3, 1) forwards;
 }
 @keyframes ld-ripple {
@@ -3460,7 +3597,7 @@ html.perform-idle * {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: #fff;
+  background: var(--raised);
   color: var(--ink-2);
   box-shadow: inset 0 0 0 1px var(--line);
 }
@@ -3471,14 +3608,14 @@ html.perform-idle * {
   padding: 0 22px;
   border-radius: var(--r);
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: 14px;
   font-weight: 600;
-  box-shadow: 0 6px 16px -10px rgba(47, 75, 255, 0.7);
+  box-shadow: 0 6px 16px -10px color-mix(in srgb, var(--accent) 70%, transparent);
   transition: background 0.15s;
 }
 .wl-drop:hover .wl-drop-btn {
-  background: #2440f5;
+  background: var(--accent-hover);
 }
 .wl-drop-hint {
   display: grid;
@@ -3999,7 +4136,7 @@ html.perform-idle * {
 /* while a render edge is dragged: which moment the stage is showing */
 .hud-pill.scrub {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-variant-numeric: tabular-nums;
 }
 @media (prefers-reduced-motion: reduce) {

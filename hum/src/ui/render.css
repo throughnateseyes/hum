@@ -16,7 +16,7 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  background: rgba(251, 251, 249, 0.72);
+  background: var(--veil);
   pointer-events: none;
 }
 .rg-sel {
@@ -25,7 +25,7 @@
   bottom: -2px;
   border: 2px solid var(--accent);
   border-radius: var(--r-sm);
-  background: rgba(47, 75, 255, 0.06);
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
   cursor: grab;
 }
 .rg-sel:active {
@@ -68,7 +68,7 @@
   padding: 1px 6px;
   border-radius: 4px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font-size: var(--fs-1);
   font-weight: 500;
   font-variant-numeric: tabular-nums;
@@ -97,7 +97,7 @@
 .tl-render.on {
   background: var(--accent);
   border-color: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 .rb:focus {
@@ -183,9 +183,9 @@
   color: var(--ink);
 }
 .rb-size.on {
-  background: #fff;
+  background: var(--raised);
   color: var(--ink);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.1);
+  box-shadow: var(--shadow-raised);
 }
 .rb-size input {
   position: absolute;

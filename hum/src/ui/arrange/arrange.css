@@ -51,7 +51,7 @@
 .arr-box:focus-visible {
   box-shadow:
     0 0 0 2px #fff,
-    0 0 0 3px rgba(47, 75, 255, 0.9);
+    0 0 0 3px color-mix(in srgb, var(--accent) 90%, transparent);
 }
 .arr-box.sel {
   box-shadow:
@@ -329,21 +329,21 @@
   align-items: center;
   padding: 0 8px;
   border-radius: 5px;
-  background: #d8dcff;
-  color: #1c2470;
+  background: var(--kind-popup);
+  color: var(--kind-popup-ink);
   font-size: var(--fs-1);
   cursor: grab;
   outline: none;
   overflow: hidden;
 }
 .arr-item.window {
-  background: #cfe9e2;
-  color: #0d4a3c;
+  background: var(--kind-window);
+  color: var(--kind-window-ink);
 }
 .arr-item.placed,
 .arr-item.standing {
-  background: #ffe1c4;
-  color: #6b3506;
+  background: var(--kind-standing);
+  color: var(--kind-standing-ink);
 }
 .arr-item.standing {
   cursor: pointer;

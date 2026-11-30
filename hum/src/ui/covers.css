@@ -33,7 +33,7 @@
   color: var(--ink);
 }
 .cov-chip.on i {
-  background: #2f4bff;
+  background: var(--accent);
   box-shadow: none;
 }
 .app.phone .cov-chip {
@@ -50,7 +50,7 @@
   height: 20px;
   border-radius: 4px;
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-ink) 8%, transparent);
 }
 .ink-sw i {
   flex: 1;

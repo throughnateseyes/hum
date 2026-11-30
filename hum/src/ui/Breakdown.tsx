@@ -12,7 +12,8 @@ import { songLabel } from '../state/songName';
 import { useStudio } from '../state/store';
 import { X } from './Icons';
 import { useLandings, type Landing } from './landings';
-import { GROUP_INK, GROUP_TINT, dropList, fmtTime } from './song';
+import { dropList, fmtTime, groupInkVar, groupTintVar } from './song';
+import { cssVar, themeKey, withAlpha } from './themeColors';
 
 /**
  * The song breakdown: everything Hum heard in the song, laid out on one time axis — the waveform,
@@ -23,20 +24,27 @@ import { GROUP_INK, GROUP_TINT, dropList, fmtTime } from './song';
 export const useBreakdown = create<{ open: boolean }>(() => ({ open: false }));
 export const toggleBreakdown = () => useBreakdown.setState((s) => ({ open: !s.open }));
 
-const C = {
-  ink: '#1b1b1a',
-  ink2: '#5d5c57',
-  ink3: '#9a988f',
-  line: '#e7e5df',
-  line2: '#d9d6ce',
-  panel2: '#f3f2ee',
-  accent: '#2f4bff',
-  head: '#ff3b30',
-  low: '#e2620b',
-  mid: '#2b8a55',
-  high: '#8f47c4',
-  vocal: '#c94040',
-};
+/* the colours are the theme's tokens (index.css), read once per theme: the panel greys and inks,
+   the accent, the record red for the playhead, and the section colours for the three bands and
+   the voice (low = group 1, mid = 2, high = 3, vocal = 7) */
+const readColors = () => ({
+  ink: cssVar('--ink'),
+  ink2: cssVar('--ink-2'),
+  ink3: cssVar('--ink-3'),
+  line: cssVar('--line'),
+  line2: cssVar('--line-2'),
+  panel2: cssVar('--panel-2'),
+  accent: cssVar('--accent'),
+  head: cssVar('--rec'),
+  low: cssVar('--group-1'),
+  mid: cssVar('--group-2'),
+  high: cssVar('--group-3'),
+  vocal: cssVar('--group-7'),
+  waveAhead: cssVar('--wave-ahead'),
+});
+// filled on the first draw (and again when the theme changes)
+let C: ReturnType<typeof readColors>;
+let colorsFor = '';
 
 type LaneId = 'feel' | 'lands' | 'ruler' | 'parts' | 'drops' | 'wave' | 'energy' | 'chords' | 'tension' | 'low' | 'mid' | 'high' | 'kick' | 'snare' | 'hat' | 'bass' | 'lead' | 'vocal';
 interface Lane {
@@ -365,6 +373,10 @@ function draw(
     c.height = Math.round(H * dpr);
   }
   const g = c.getContext('2d')!;
+  if (themeKey() !== colorsFor) {
+    colorsFor = themeKey();
+    C = readColors();
+  }
   g.setTransform(dpr, 0, 0, dpr, 0, 0);
   g.clearRect(0, 0, w, H);
   const span = Math.max(0.001, v1 - v0);
@@ -400,10 +412,9 @@ function draw(
     if (!visible(s.start, s.end)) return;
     const x0 = Math.max(0, X(s.start));
     const x1 = Math.min(w, X(s.end));
-    const gi = s.group % GROUP_TINT.length;
-    g.fillStyle = GROUP_TINT[gi];
+    g.fillStyle = cssVar(groupTintVar(s.group));
     g.fillRect(x0 + 1, pa.y, Math.max(1, x1 - x0 - 2), pa.h);
-    g.fillStyle = GROUP_INK[gi];
+    g.fillStyle = cssVar(groupInkVar(s.group));
     g.fillRect(x0 + 1, pa.y, Math.max(1, x1 - x0 - 2), 2);
     if (x1 - x0 > 30) {
       g.save();
@@ -417,7 +428,7 @@ function draw(
   });
 
   // part boundaries through every lane below
-  g.fillStyle = 'rgba(27,27,26,0.07)';
+  g.fillStyle = withAlpha(C.ink, 0.07);
   for (const s of a.sections.slice(1)) if (visible(s.start)) g.fillRect(Math.round(X(s.start)), pa.y + pa.h, 1, H - pa.y - pa.h);
 
   // drops: a line through everything, a dot sized by strength
@@ -426,7 +437,7 @@ function draw(
   for (const p of drops) {
     if (!visible(p.t)) continue;
     const x = X(p.t);
-    g.fillStyle = `rgba(47,75,255,${0.1 + 0.25 * p.strength})`;
+    g.fillStyle = withAlpha(C.accent, 0.1 + 0.25 * p.strength);
     g.fillRect(Math.round(x), dr.y + dr.h / 2, 1, H - dr.y - dr.h / 2);
     const r = 3 + 6 * p.strength;
     g.beginPath();
@@ -449,7 +460,7 @@ function draw(
     let v = 0;
     for (let i = Math.max(0, i0); i < i1 && i < ov.length; i++) v = Math.max(v, ov[i]);
     const hh = Math.max(0.5, v * (wv.h * 0.46));
-    g.fillStyle = v0 + (x / w) * span < t ? C.ink : '#c9c5bb';
+    g.fillStyle = v0 + (x / w) * span < t ? C.ink : C.waveAhead;
     g.fillRect(x, mid - hh, 1.4, hh * 2);
   }
 
@@ -468,8 +479,8 @@ function draw(
       const x0 = Math.max(0, X(c.t));
       const x1 = Math.min(w, X(c.end));
       const on = t >= c.t && t < c.end;
-      g.fillStyle = c.minor ? 'rgba(143,71,196,0.16)' : 'rgba(47,75,255,0.12)';
-      if (on) g.fillStyle = c.minor ? 'rgba(143,71,196,0.32)' : 'rgba(47,75,255,0.26)';
+      g.fillStyle = withAlpha(c.minor ? C.high : C.accent, c.minor ? 0.16 : 0.12);
+      if (on) g.fillStyle = withAlpha(c.minor ? C.high : C.accent, c.minor ? 0.32 : 0.26);
       g.fillRect(x0 + 0.5, cl.y + 3, Math.max(1, x1 - x0 - 1), cl.h - 6);
       if (x1 - x0 > 18) {
         g.fillStyle = C.ink;
@@ -519,7 +530,7 @@ function draw(
   // hover line
   if (hover != null && visible(hover)) {
     const x = X(hover);
-    g.fillStyle = 'rgba(27,27,26,0.25)';
+    g.fillStyle = withAlpha(C.ink, 0.25);
     g.fillRect(Math.round(x), ru.y + ru.h, 1, H - ru.h);
     g.fillStyle = C.ink;
     g.textAlign = x > w - 50 ? 'right' : 'left';
@@ -692,14 +703,14 @@ function roll(g: CanvasRenderingContext2D, ns: TrackNote[], l: Lane, color: stri
     const y = l.y + l.h - (m - lo + 1) * rh;
     const pc = ((m % 12) + 12) % 12;
     if (pc === 0) {
-      g.fillStyle = 'rgba(27,27,26,0.16)';
+      g.fillStyle = withAlpha(C.ink, 0.16);
       g.fillRect(0, Math.round(y + rh), w, 1);
       if (rh * 3 > 9) {
         g.fillStyle = C.ink3;
         g.fillText(noteName(m), 3, y + rh / 2 + 0.5);
       }
     } else if ([1, 3, 6, 8, 10].includes(pc)) {
-      g.fillStyle = 'rgba(27,27,26,0.03)';
+      g.fillStyle = withAlpha(C.ink, 0.03);
       g.fillRect(0, y, w, rh);
     }
   }

@@ -40,7 +40,7 @@
 }
 .proj-name:focus {
   border-color: var(--line-2);
-  background: #fff;
+  background: var(--well);
   outline: none;
 }
 .proj-note {

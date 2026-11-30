@@ -59,7 +59,7 @@
 }
 .chip.now.on {
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
 }
 
 /* a family card: the whole card is one button (card-hit) under the content, so the take swatches can
@@ -99,7 +99,7 @@
   padding: 0;
   border: 0;
   border-radius: 50%;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.14);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-ink) 14%, transparent);
   cursor: pointer;
   transition: transform 0.12s;
 }
@@ -177,7 +177,7 @@
   height: 44px;
   border-radius: var(--r-sm);
   overflow: hidden;
-  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+  box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--edge-ink) 8%, transparent);
 }
 .take-tile .tt-img img,
 .take-tile .tt-img svg {
@@ -406,7 +406,7 @@
   border: 0;
   border-radius: 5px;
   background: var(--accent);
-  color: #fff;
+  color: var(--on-accent);
   font: inherit;
   font-size: var(--fs-1);
   font-weight: 500;
@@ -448,7 +448,7 @@
   color: var(--ink);
   font-size: var(--fs-3);
   font-weight: 500;
-  box-shadow: 0 6px 24px rgba(0, 0, 0, 0.18);
+  box-shadow: var(--shadow-card);
 }
 .lib-tile:hover:has(.lib-tile-use) .lib-tile-len,
 .lib-tile:focus-within:has(.lib-tile-use) .lib-tile-len {

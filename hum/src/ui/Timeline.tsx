@@ -50,7 +50,8 @@ import { useLayout } from './layout';
 import { togglePartSheet } from './PartSheet';
 import { hidePeek, peekHandlers } from './Peek';
 import { RangeOverlay, useRenderMode } from './RenderBar';
-import { GROUP_INK, dropList, fmtTime, lookBg } from './song';
+import { dropList, fmtTime, groupInk, lookBg } from './song';
+import { cssVar, themeKey, withAlpha } from './themeColors';
 import { maxZoom, takeZoomAnchor, useTimelineZoom, zoomFit, zoomStep, zoomTo } from './timelineZoom';
 import './timeline.css';
 
@@ -502,7 +503,7 @@ function SectionHeads({ a, laneW }: { a: TrackAnalysis; laneW: number }) {
           >
             {/* sticky: zoomed in, the name stays at the left edge until its section scrolls away */}
             <span className="tln-hd-l">
-              <i style={{ background: GROUP_INK[sec.group % GROUP_INK.length] }} />
+              <i style={{ background: groupInk(sec.group) }} />
               {px >= 30 && <b>{names[j]}</b>}
             </span>
           </button>
@@ -1177,7 +1178,7 @@ function PartMenu({ at, a, onClose }: { at: MenuAt; a: TrackAnalysis; onClose: (
 /* ───────── the waveform ───────── */
 
 /** the visible stretch of the waveform drawn once per size and view in both colours (played, still to come), see drawWave */
-let waveCache: { a: TrackAnalysis; w: number; h: number; dpr: number; t0: number; t1: number; played: HTMLCanvasElement; ahead: HTMLCanvasElement; px: number } | null = null;
+let waveCache: { theme: string; a: TrackAnalysis; w: number; h: number; dpr: number; t0: number; t1: number; played: HTMLCanvasElement; ahead: HTMLCanvasElement; px: number } | null = null;
 
 function waveLayer(a: TrackAnalysis, w: number, h: number, dpr: number, color: string, t0: number, t1: number): HTMLCanvasElement {
   const c = document.createElement('canvas');
@@ -1199,7 +1200,7 @@ function waveLayer(a: TrackAnalysis, w: number, h: number, dpr: number, color: s
     g.fillRect(x, mid - hh, 1.4, hh * 2);
   }
   // the song's own section lines (not every shot: those show on the blocks above)
-  g.fillStyle = 'rgba(23,23,26,0.12)';
+  g.fillStyle = withAlpha(cssVar('--wave'), 0.12);
   for (const s of originalOf(a).sections.slice(1)) {
     if (s.start < t0 || s.start > t1) continue;
     g.fillRect(Math.round(((s.start - t0) / span) * w), 0, 1, h);
@@ -1229,8 +1230,8 @@ function drawWave(c: HTMLCanvasElement | null, size: { w: number; h: number }, a
     let wc = waveCache;
     const t0 = Math.round(vis.t0 * 1000) / 1000;
     const t1 = Math.round(vis.t1 * 1000) / 1000;
-    if (!wc || wc.a !== a || wc.w !== w || wc.h !== h || wc.dpr !== dpr || wc.t0 !== t0 || wc.t1 !== t1) {
-      wc = waveCache = { a, w, h, dpr, t0, t1, played: waveLayer(a, w, h, dpr, '#17171a', t0, t1), ahead: waveLayer(a, w, h, dpr, '#c9c5bb', t0, t1), px: -1 };
+    if (!wc || wc.theme !== themeKey() || wc.a !== a || wc.w !== w || wc.h !== h || wc.dpr !== dpr || wc.t0 !== t0 || wc.t1 !== t1) {
+      wc = waveCache = { theme: themeKey(), a, w, h, dpr, t0, t1, played: waveLayer(a, w, h, dpr, cssVar('--wave'), t0, t1), ahead: waveLayer(a, w, h, dpr, cssVar('--wave-ahead'), t0, t1), px: -1 };
     }
     // the playhead in device pixels, on the 2-px bar grid the bars are drawn on
     const f = d > 0 ? (t - t0) / Math.max(1e-6, t1 - t0) : 0;
@@ -1256,7 +1257,7 @@ function drawWave(c: HTMLCanvasElement | null, size: { w: number; h: number }, a
       if (x === 0) g.moveTo(x, y);
       else g.lineTo(x, y);
     }
-    g.strokeStyle = '#17171a';
+    g.strokeStyle = cssVar('--wave');
     g.lineWidth = 1;
     g.stroke();
   }

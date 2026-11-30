@@ -18,7 +18,7 @@
   padding: 0;
   border: 0;
   background: none;
-  color: #2f4bff;
+  color: var(--accent);
   font: inherit;
   font-size: var(--fs-2);
   text-align: left;
