@@ -8,7 +8,7 @@ import { Play } from './Icons';
 const IDLE_BEAT = 60 / 96;
 
 /**
- * Shown over the stage while a new song is being analysed: the Hum mark breathes with the music and
+ * Shown over the stage while Hum listens to a new song for how it feels: the Hum mark breathes with the music and
  * floats, and rings ripple out on every kick. With one-tap start (the song waits at 0:00 until its
  * video is planned) the mark breathes on a slow beat of its own, and one calm line under it says
  * what's happening, with a thin bar that paces itself by the song's length. The lyrics lookup that
@@ -94,7 +94,7 @@ export function LoadingStage() {
       </div>
       {startup && (
         <div className="ld-steps">
-          <span className="ld-now">{step === 'listen' ? 'Listening to the song' : 'Planning the video'}</span>
+          <span className="ld-now">{step === 'listen' ? 'Listening for how it feels' : 'Planning the video'}</span>
           <span className="ld-bar">
             <i ref={bar} />
           </span>
