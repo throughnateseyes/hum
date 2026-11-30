@@ -56,6 +56,9 @@
   --edge-ink: #000; /* the same hairline, mixed to other strengths where one needs more */
   --inlay: #fff; /* panel white laid over pictures: the seams between shots, a badge or key on a thumbnail, the play button and pills on the stage */
   --ring: rgba(0, 0, 0, 0.07); /* the 1px outline of a floating panel */
+  /* the light and shade that turn the accent into the hum orb (the same in both themes) */
+  --orb-light: #fff;
+  --orb-shade: #000;
 
   /* text and marks on solid fills */
   --on-ink: #fff; /* on var(--ink): primary buttons, tooltips, toasts, chosen chips */
@@ -377,7 +380,14 @@ textarea:focus-visible {
   width: 14px;
   height: 14px;
   border-radius: 50%;
-  background: radial-gradient(circle at 35% 35%, #9db4ff, var(--accent) 60%, #1a2acc);
+  /* the song's accent, lit from the top left: the same mark in every colour */
+  background: radial-gradient(
+    circle at 35% 35%,
+    color-mix(in oklab, var(--accent) 52%, var(--orb-light)),
+    var(--accent) 60%,
+    color-mix(in oklab, var(--accent) 68%, var(--orb-shade))
+  );
+  box-shadow: inset 0 0 0 0.5px color-mix(in oklab, var(--accent) 70%, var(--orb-shade));
 }
 .src {
   position: relative;
