@@ -100,6 +100,13 @@
   --group-tint-5: #e4e2dc;
   --group-tint-6: #d4ecf4;
   --group-tint-7: #f5d9d9;
+  /* the three kinds of thing on the Arrange lanes: a pop-up, a window, a standing graphic */
+  --kind-popup: #d8dcff;
+  --kind-popup-ink: #1c2470;
+  --kind-window: #cfe9e2;
+  --kind-window-ink: #0d4a3c;
+  --kind-standing: #ffe1c4;
+  --kind-standing-ink: #6b3506;
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
 
   /* the UI system: five type sizes, one spacing scale, three control heights, four radii */
