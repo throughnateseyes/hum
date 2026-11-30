@@ -432,8 +432,16 @@ export class Stage {
   start() {
     let lastRaf = -1;
     let lastDraw = -1e9;
+    let dpr = window.devicePixelRatio || 1;
     const loop = (now: number) => {
       this.raf = requestAnimationFrame(loop);
+      // the pixel ratio can change with no change in size (the window moved between a Retina and a
+      // standard screen): size the canvas again for the new pixels, or it keeps its old backing size
+      // until something else resizes it
+      if ((window.devicePixelRatio || 1) !== dpr) {
+        dpr = window.devicePixelRatio || 1;
+        if (!this.outSize) this.setSize(this.css.w, this.css.h);
+      }
       if (lastRaf >= 0) quality.refreshSample(now - lastRaf);
       lastRaf = now;
       // a 120/144/240 Hz screen calls us that often: draw about 60 pictures a second (every 2nd, 3rd
