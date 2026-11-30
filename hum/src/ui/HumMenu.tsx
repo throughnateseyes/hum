@@ -12,7 +12,7 @@ import { ProjectAsk, ProjectListView, ProjectSection, useProjectLists, useProjec
 import './humMenu.css';
 
 /** who made Hum, at the foot of the menu. With an empty href it's plain text; with one, a link that opens in a new tab */
-export const MADE_BY = { label: 'Made by Nate', href: '' };
+export const MADE_BY = { label: 'Made by Nate', href: 'https://throughnateseyes.com', x: 'https://x.com/NateBautista' };
 
 const THEMES: { v: Theme; label: string; tip?: string }[] = [
   { v: 'light', label: 'Light' },
@@ -171,6 +171,14 @@ export function HumMenu({ word = true }: { word?: boolean }) {
                   </a>
                 ) : (
                   <span className="hm-made">{MADE_BY.label}</span>
+                )}
+                {MADE_BY.x && (
+                  <a className="hm-made hm-x" href={MADE_BY.x} target="_blank" rel="noopener noreferrer" aria-label="Nate on X">
+                    <svg viewBox="0 0 24 24" width={11} height={11} fill="currentColor" aria-hidden>
+                      <path d="M18.24 2.25h3.31l-7.23 8.26 8.5 11.24h-6.66l-5.21-6.82-5.97 6.82H1.67l7.73-8.84L1.25 2.25h6.83l4.71 6.23zm-1.16 17.52h1.83L7.08 4.13H5.12z" />
+                    </svg>
+                    X
+                  </a>
                 )}
               </div>
             </>

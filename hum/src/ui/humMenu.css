@@ -194,6 +194,12 @@
   color: var(--ink-3);
   text-decoration: none;
 }
+/* Nate's two links sit side by side: the portfolio at the left, X at the right */
+.hm-foot {
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+}
 a.hm-made {
   transition: background 0.1s, color 0.1s;
 }
