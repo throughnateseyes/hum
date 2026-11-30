@@ -1,11 +1,12 @@
 /**
- * The start screen: one calm island over a blurred stage, whose only job is to get a song in.
+ * The start screen: what Hum is, in one headline and one line, and one button to get a song in.
  *
- * A plain line says what Hum does, one large target chooses a song (or takes one dropped anywhere on
- * the page), the two demo songs are a quiet second choice, and the bottom section asks for an AI
- * access code up front (AccessSection: Claude directs the video with one, Hum's built-in director
- * without). The microphone and another tab live in the song menu in the top bar. The live picture
- * behind is veiled, so the island is what you look at.
+ * "See what a song feels like" says what Hum does; under it a drawn line breathes across the stage
+ * (humLine.ts), the start screen's one living thing; then "Choose a song" (or drop one anywhere on
+ * the page: the line lifts and the hint says to let go). The demo songs are a quiet row of text links,
+ * not a second choice of the same weight, since your own song is the point. The AI access section
+ * (AccessSection) sits folded into one quiet line at the bottom. The microphone and another tab live
+ * in the song menu in the top bar. The live picture behind is veiled, so the text is what you read.
  *
  * After a reload the song from last time comes back on its own (restoreSession in state/tracks.ts).
  * That takes a moment, and the start screen must not flash up in between: WelcomeLayer first asks
@@ -16,12 +17,14 @@ import { audioEngine } from '../audio/engine';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 import { recallSong } from '../state/saved';
 import { useStudio } from '../state/store';
-import { learnNeed } from '../director/access';
+import { learnNeed, useAccessGate } from '../director/access';
 import { handleFiles, loadDemo } from '../state/tracks';
 import { AccessSection } from './AccessSection';
-import { Upload } from './Icons';
+import { Chevron } from './Icons';
+import { startHumLine } from './humLine';
+import './welcome.css';
 
-/** plain-words descriptions of the demo songs (the ids are from audio/demoTracks.ts) */
+/** plain-words descriptions of the demo songs (the ids are from audio/demoTracks.ts), shown on hover */
 const DEMO_LINE: Record<string, string> = {
   pressure: 'Heavy bass, a big drop',
   driftwood: 'Slow piano and rain',
@@ -29,59 +32,73 @@ const DEMO_LINE: Record<string, string> = {
 
 export function Welcome() {
   const input = useRef<HTMLInputElement>(null);
+  const line = useRef<HTMLCanvasElement>(null);
+  const choose = useRef<HTMLButtonElement>(null);
 
-  // ask the server once whether it wants a code (free, no Claude call), so the bottom section knows
-  // what to show before anyone presses anything
+  // ask the server once whether it wants a code (free, no Claude call), so the bottom line knows
+  // what to say before anyone presses anything
   useEffect(() => {
     void learnNeed();
   }, []);
 
+  // the line draws itself outside React: one canvas, its own animation frame
+  useEffect(() => {
+    if (!line.current) return;
+    return startHumLine(line.current, choose.current);
+  }, []);
+
   return (
     <section className="welcome" aria-labelledby="wl-title">
-      <h2 className="wl-title" id="wl-title">
-        Turn any song into a music video
-      </h2>
-      <p className="wl-lede">Hum listens to your song and makes a video that moves with it. Change any part you like, then save it.</p>
+      <div className="wl-main">
+        <h2 className="wl-title" id="wl-title">
+          See what a song <em>feels</em> like
+        </h2>
+        <p className="wl-lede">Drop a song. Hum listens, and draws its feeling line by line.</p>
 
-      <button
-        className="wl-drop"
-        onClick={() => {
-          // this tap is the gesture that lets the song play once it's planned (the picker's own
-          // change event doesn't count as one on iPhone)
-          audioEngine.unlock();
-          input.current?.click();
-        }}
-        aria-label="Choose a song"
-        aria-describedby="wl-drop-hint"
-      >
-        <span className="wl-drop-icon" aria-hidden>
-          <Upload width={20} height={20} />
-        </span>
-        <span className="wl-drop-btn">Choose a song</span>
-        <span className="wl-drop-hint" id="wl-drop-hint">
-          <span className="wl-idle">or drop one anywhere on this page</span>
-          <span className="wl-over" aria-hidden>
-            Let go to use it
-          </span>
-        </span>
-      </button>
-      <p className="wl-also">MP3, WAV, M4A, FLAC or a music video. Video clips and photos can be dropped in too.</p>
-
-      <div className="wl-demos" role="group" aria-labelledby="wl-demos-h">
-        <span className="wl-demos-h" id="wl-demos-h">
-          No song to hand? Try one of ours
-        </span>
-        <div className="wl-demo-row">
-          {DEMO_TRACKS.map((d) => (
-            <button key={d.id} className="wl-demo" onClick={() => void loadDemo(d.id)}>
-              <b>{d.name}</b>
-              <span>{DEMO_LINE[d.id] ?? d.description}</span>
-            </button>
-          ))}
+        <div className="wl-line" aria-hidden>
+          <canvas ref={line} />
         </div>
+
+        <button
+          ref={choose}
+          className="wl-choose"
+          onClick={() => {
+            // this tap is the gesture that lets the song play once it's planned (the picker's own
+            // change event doesn't count as one on iPhone)
+            audioEngine.unlock();
+            input.current?.click();
+          }}
+          aria-describedby="wl-hint"
+        >
+          Choose a song
+        </button>
+        <p className="wl-hint" id="wl-hint">
+          <span className="wl-idle">
+            or drop one anywhere<span className="wl-formats"> · MP3, WAV, M4A, FLAC, or a video with sound</span>
+          </span>
+          <span className="wl-over" aria-hidden>
+            Let go, and Hum will listen
+          </span>
+        </p>
+
+        <p className="wl-demos">
+          <span>or try one of ours:</span>{' '}
+          {DEMO_TRACKS.map((d, i) => (
+            <span key={d.id}>
+              {i > 0 && (
+                <span className="wl-dot" aria-hidden>
+                  {' · '}
+                </span>
+              )}
+              <button type="button" className="wl-demo" title={DEMO_LINE[d.id] ?? d.description} onClick={() => void loadDemo(d.id)}>
+                {d.name}
+              </button>
+            </span>
+          ))}
+        </p>
       </div>
 
-      <AccessSection />
+      <AccessLine />
 
       <input
         ref={input}
@@ -95,6 +112,47 @@ export function Welcome() {
         }}
       />
     </section>
+  );
+}
+
+/**
+ * The AI access section, folded into one quiet line at the bottom. A saved code or a site that needs
+ * none is already one calm line, so it shows as it is; a site that wants a code, or has Claude off,
+ * gets a line that opens the section right there.
+ */
+function AccessLine() {
+  const need = useAccessGate((s) => s.need);
+  const saved = useAccessGate((s) => s.saved);
+  const [open, setOpen] = useState(false);
+  const box = useRef<HTMLDivElement>(null);
+
+  // opened to type a code: the field is ready for it
+  useEffect(() => {
+    if (open) box.current?.querySelector<HTMLInputElement>('input')?.focus();
+  }, [open]);
+
+  // still asking the server: nothing yet, rather than a line that might change
+  if (need === 'unknown' && !saved) return null;
+  if (saved || need === 'open') {
+    return (
+      <div className="wl-foot">
+        <AccessSection />
+      </div>
+    );
+  }
+  const label = need === 'off' ? 'Claude is off on this site' : 'Have an access code?';
+  return (
+    <div className={`wl-foot ${open ? 'open' : ''}`} ref={box}>
+      <button type="button" className="wl-foot-toggle" aria-expanded={open} aria-controls="wl-access-body" onClick={() => setOpen((v) => !v)}>
+        <span>{label}</span>
+        <Chevron width={12} height={12} aria-hidden />
+      </button>
+      {open && (
+        <div className="wl-foot-body" id="wl-access-body">
+          <AccessSection />
+        </div>
+      )}
+    </div>
   );
 }
 
