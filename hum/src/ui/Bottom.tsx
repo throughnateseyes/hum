@@ -64,7 +64,9 @@ function TopRow() {
         const f = audioEngine.frame;
         const el = timeRef.current;
         // the text changes once a second: only touch the page when it does
-        const text = audioEngine.kind === 'mic' ? 'Live' : `${fmtTime(f.time)} / ${fmtTime(f.duration)}`;
+        // with no song in, frame.time is the engine's idle clock, which runs on: show 0:00
+        const t = audioEngine.kind === 'file' ? f.time : 0;
+        const text = audioEngine.kind === 'mic' ? 'Live' : `${fmtTime(t)} / ${fmtTime(f.duration)}`;
         if (el && el.textContent !== text) el.textContent = text;
         // the part playing
         const pe = partRef.current;

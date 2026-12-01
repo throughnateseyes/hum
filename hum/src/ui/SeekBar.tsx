@@ -288,7 +288,8 @@ export function SeekTime() {
     () =>
       onFrame(() => {
         const live = audioEngine.kind === 'mic';
-        const t = audioEngine.currentTime;
+        // with no song in, the engine's time is its idle clock, which runs on: show 0:00
+        const t = audioEngine.kind === 'file' ? audioEngine.currentTime : 0;
         const text = live ? 'Live' : `${fmtTime(t)} / ${fmtTime(duration())}`;
         if (time.current && time.current.textContent !== text) time.current.textContent = text;
         const a = song();
