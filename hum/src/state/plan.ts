@@ -29,6 +29,7 @@ import { profileFor } from '../render/lyricProfiles';
 import type { Direction } from '../core/direction';
 import { localDirection, moodDirection, preferredTransitions } from './direction';
 import { boundsOf, cutAnalysis, cutOfSections, originalOf, parentsOf, planKey, savedPlan, savePlan, watchPlan } from './planCache';
+import { seedDemoPlan } from './demoPlans';
 import { carryEdits, putOn, skipPlayingPart } from './flatPlan';
 import { beatOffset } from '../audio/frameDsp';
 import { inMood, moodById, moodFilter, type Mood, type MoodId } from '../presets/moods';
@@ -1219,6 +1220,7 @@ export async function makeVideo(wish = '', opts: { fresh?: boolean; mood?: MoodI
   // with clips or photos (and the line about frames on screen) the video is directed from them, in steps
   const directed = directable();
   if (cacheKey && !wish.trim() && !opts.fresh && !mood) {
+    seedDemoPlan(a, (id) => !!findLook(id));
     const saved = savedPlan(cacheKey, a, (id) => !!findLook(id));
     // a video saved before Claude had watched the footage is made again, from it
     // (nor does a video made at another mix come back when the mix was changed since)
@@ -1382,11 +1384,13 @@ async function directVideo(
 }
 
 /** the saved Claude plan for the loaded song, if there is one (Make a video plays it again for free) */
-export function savedPlanFor(a: TrackAnalysis): { plan: VideoPlan; key: string } | null {
+export function savedPlanFor(a: TrackAnalysis): { plan: VideoPlan; key: string; ready: boolean } | null {
   const s = useStudio.getState();
   const key = s.track ? planKey(s.track.name, a, s.lyrics) : null;
+  // a demo's video made ahead of time counts as saved (demoPlans.ts)
+  const ready = !!key && seedDemoPlan(a, (id) => !!findLook(id));
   const plan = key ? savedPlan(key, a, (id) => !!findLook(id)) : null;
-  return key && plan ? { plan, key } : null;
+  return key && plan ? { plan, key, ready } : null;
 }
 
 /** remember a Claude plan for this song and keep its saved copy up to date as it's edited */

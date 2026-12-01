@@ -1,0 +1,68 @@
+<!doctype html>
+<!--
+  The link preview image (public/og.png, 1200×630), drawn like the start screen: the headline and the
+  living line. To make it again from hum/:
+  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars \
+    --force-device-scale-factor=1 --window-size=1200,630 --screenshot=public/og.png docs/share-card.html
+-->
+<html>
+<head>
+<meta charset="utf-8" />
+<style>
+  @font-face { font-family: 'Instrument Serif'; font-style: normal; src: url('../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-normal.woff2') format('woff2'); }
+  @font-face { font-family: 'Instrument Serif'; font-style: italic; src: url('../node_modules/@fontsource/instrument-serif/files/instrument-serif-latin-400-italic.woff2') format('woff2'); }
+  @font-face { font-family: 'Inter'; font-weight: 100 900; src: url('../node_modules/@fontsource-variable/inter/files/inter-latin-wght-normal.woff2') format('woff2'); }
+  :root { --accent: #2f4bff; --ink: #1a1a18; --ink-2: #62605a; --ink-3: #98958c; }
+  html, body { margin: 0; width: 1200px; height: 630px; overflow: hidden; }
+  body {
+    background: radial-gradient(ellipse 70% 60% at 50% 46%, #f7f6f2 0%, #efede8 70%, #e9e7e0 100%);
+    font-family: 'Inter', system-ui, sans-serif;
+    color: var(--ink);
+    position: relative;
+  }
+  .brand { position: absolute; left: 64px; top: 52px; display: flex; align-items: center; gap: 14px; font-size: 34px; font-weight: 600; letter-spacing: -0.02em; }
+  .orb { width: 30px; height: 30px; border-radius: 50%; background: radial-gradient(circle at 35% 35%, #9aa6ff, var(--accent) 60%, #1c2ca8); }
+  h1 { position: absolute; left: 0; right: 0; top: 128px; margin: 0; text-align: center; font-family: 'Instrument Serif', Georgia, serif; font-weight: 400; font-size: 108px; letter-spacing: -0.02em; line-height: 1; }
+  h1 em { color: var(--accent); }
+  p { position: absolute; left: 0; right: 0; top: 268px; margin: 0; text-align: center; font-size: 30px; color: var(--ink-2); letter-spacing: -0.01em; }
+  svg { position: absolute; left: 0; top: 330px; }
+  .by { position: absolute; right: 64px; bottom: 50px; font-size: 22px; color: var(--ink-3); }
+</style>
+</head>
+<body>
+  <div class="brand"><span class="orb"></span>hum</div>
+  <h1>See what a song <em>feels</em> like</h1>
+  <p>Drop a song. Hum listens, and draws its feeling line by line.</p>
+  <svg id="line" width="1200" height="240" viewBox="0 0 1200 240"></svg>
+  <div class="by">Made by Nate</div>
+<script>
+  // three strands of one breathing line, like humLine.ts: the drawn part solid, the part ahead faint
+  const W = 1200, H = 240, mid = H / 2, at = 0.78; // the dot, as a share of the width
+  const strand = (amp, freq, phase, gather) => {
+    const pts = [];
+    for (let x = 0; x <= W; x += 3) {
+      const u = x / W;
+      const env = Math.exp(-Math.pow((u - 0.5) * gather * 2.2, 2)) * 0.85 + 0.15;
+      const y = mid - amp * env * (Math.sin(u * Math.PI * 2 * freq + phase) * 0.75 + Math.sin(u * Math.PI * 2 * freq * 2.7 + phase * 1.7) * 0.25);
+      pts.push([x, y]);
+    }
+    return pts;
+  };
+  const d = (pts) => pts.map(([x, y], i) => `${i ? 'L' : 'M'}${x.toFixed(1)} ${y.toFixed(1)}`).join('');
+  const svg = document.getElementById('line');
+  const ns = 'http://www.w3.org/2000/svg';
+  const add = (tag, attrs) => { const el = document.createElementNS(ns, tag); for (const k in attrs) el.setAttribute(k, attrs[k]); svg.appendChild(el); return el; };
+  const cut = W * at;
+  const clip = add('clipPath', { id: 'drawn' });
+  const r = document.createElementNS(ns, 'rect'); r.setAttribute('x', 0); r.setAttribute('y', 0); r.setAttribute('width', cut); r.setAttribute('height', H); clip.appendChild(r);
+  // faint strands behind
+  for (const [amp, freq, ph] of [[54, 3.1, 1.2], [40, 4.3, 2.6]]) add('path', { d: d(strand(amp, freq, ph, 0.9)), fill: 'none', stroke: '#2f4bff', 'stroke-opacity': 0.18, 'stroke-width': 2.5, 'stroke-linecap': 'round' });
+  const main = strand(72, 3.4, 0.4, 0.9);
+  add('path', { d: d(main), fill: 'none', stroke: '#2f4bff', 'stroke-opacity': 0.22, 'stroke-width': 4, 'stroke-linecap': 'round' });
+  add('path', { d: d(main), fill: 'none', stroke: '#2f4bff', 'stroke-width': 5, 'stroke-linecap': 'round', 'clip-path': 'url(#drawn)' });
+  const [dx, dy] = main[Math.round(cut / 3)];
+  add('circle', { cx: dx, cy: dy, r: 20, fill: '#2f4bff', 'fill-opacity': 0.16 });
+  add('circle', { cx: dx, cy: dy, r: 9, fill: '#2f4bff' });
+</script>
+</body>
+</html>

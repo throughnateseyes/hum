@@ -99,7 +99,7 @@ export async function planAndPlay(a: TrackAnalysis, current: () => boolean, opts
   // a Claude plan made for this song before: play it straight away, nothing else to ask
   const saved = savedPlanFor(a);
   if (saved) {
-    await go(withBase(saved.plan, a), a, `Your saved video for this song (no new request). Remake video asks Claude for a fresh take. ${saved.plan.note}`.trim(), !opts.offline, true);
+    await go(withBase(saved.plan, a), a, `${saved.ready ? 'Claude made this video for the demo ahead of time' : 'Your saved video for this song'} (no new request). Remake video asks Claude for a fresh take. ${saved.plan.note}`.trim(), !opts.offline, true);
     keepPlan(saved.plan, a);
     return;
   }
