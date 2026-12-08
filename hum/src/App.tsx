@@ -45,6 +45,9 @@ export default function App() {
   useLayoutWatch();
   const phone = useLayout((s) => s.phone);
   const land = useLayout((s) => s.land);
+  // before a song is in, the start screen is the whole app: the panels, the timeline and the
+  // render buttons have nothing to work on yet, so they wait (index.css .app.bare)
+  const bare = useStudio((s) => !s.track);
 
   // initial look
   // the song and the clips from last time come back (state/saved.ts)
@@ -133,7 +136,7 @@ export default function App() {
 
   return (
     <div
-      className={`app ${perform ? 'perform' : ''} ${over ? 'dropzone-over' : ''} ${phone ? 'phone' : ''} ${phone && land ? 'land' : ''}`}
+      className={`app ${perform ? 'perform' : ''} ${bare && !perform ? 'bare' : ''} ${over ? 'dropzone-over' : ''} ${phone ? 'phone' : ''} ${phone && land ? 'land' : ''}`}
       onDragEnter={(e) => {
         if (!e.dataTransfer.types.includes('Files')) return;
         dragDepth.current++;
@@ -215,7 +218,7 @@ function Topbar() {
         <HumMenu />
         <SourceMenu onOpenFiles={openFiles} />
         <LyricsChip />
-        <button className="btn icon ghost" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
+        <button className="btn icon ghost tb-open" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
           <Upload width={15} height={15} />
         </button>
         <input

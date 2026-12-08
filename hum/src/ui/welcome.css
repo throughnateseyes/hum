@@ -15,14 +15,14 @@
   }
 }
 
-/* the live picture stays behind, blurred and mostly washed out, so the words are what you read */
+/* the live picture stays behind, blurred and mostly washed out, so the words are what you read. It
+   covers from the first frame: a fade let the look playing behind show for a moment on a phone */
 .wl-veil {
   position: absolute;
   inset: 0;
   background: color-mix(in srgb, var(--canvas) 86%, transparent);
   -webkit-backdrop-filter: blur(32px) saturate(0.6);
   backdrop-filter: blur(32px) saturate(0.6);
-  animation: wl-fade 0.3s ease-out both;
 }
 
 .wl-layer .welcome {
@@ -105,6 +105,127 @@
   inset: 0;
   width: 100%;
   height: 100%;
+}
+
+/* your clips beside the song: the optional one first, the button that starts it all last */
+.wl-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+}
+
+/* your clips or photos: a quiet well the same height as the button, never a second primary */
+.wl-media {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  height: 46px;
+  border-radius: 999px;
+  background: var(--well);
+  box-shadow: inset 0 0 0 1px var(--line);
+  transition:
+    background 0.15s,
+    box-shadow 0.15s;
+}
+.wl-media:hover {
+  background: var(--well-hover);
+}
+.wl-media.has {
+  background: var(--panel);
+  box-shadow:
+    inset 0 0 0 1px var(--line),
+    var(--shadow);
+}
+.wl-media-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 9px;
+  height: 100%;
+  padding: 0 20px 0 16px;
+  border: 0;
+  border-radius: inherit;
+  background: none;
+  font: inherit;
+  color: var(--ink);
+  cursor: pointer;
+}
+.wl-media.has .wl-media-btn {
+  padding: 0 6px 0 7px;
+}
+.wl-media-btn:disabled {
+  cursor: progress;
+}
+.wl-media-btn:focus-visible,
+.wl-media-x:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+.wl-media-btn > svg {
+  flex: none;
+  color: var(--ink-2);
+}
+.wl-media-text {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  white-space: nowrap;
+  font-size: 14px;
+}
+.wl-media-text b {
+  font-weight: 600;
+}
+.wl-media-text span {
+  color: var(--ink-3);
+  font-size: var(--fs-2);
+}
+.wl-tiles {
+  display: inline-flex;
+  flex: none;
+}
+.wl-tile {
+  display: grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  overflow: hidden;
+  background: var(--well);
+  box-shadow: 0 0 0 2px var(--panel);
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+.wl-tile + .wl-tile {
+  margin-left: -9px;
+}
+.wl-tile img,
+.wl-tile canvas {
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  display: block;
+}
+.wl-media-x {
+  display: grid;
+  place-items: center;
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-right: 9px;
+  border: 0;
+  border-radius: 50%;
+  background: none;
+  color: var(--ink-3);
+  cursor: pointer;
+  transition:
+    background 0.12s,
+    color 0.12s;
+}
+.wl-media-x:hover {
+  background: var(--well-hover);
+  color: var(--ink);
 }
 
 .wl-choose {
@@ -322,7 +443,8 @@
   .wl-layer .wl-lede {
     font-size: 15px;
   }
-  .wl-choose {
+  .wl-choose,
+  .wl-media {
     height: 42px;
   }
 }
@@ -346,6 +468,18 @@
   }
   .wl-formats {
     display: none;
+  }
+  /* one above the other, the song last where the thumb is, both the same width */
+  .wl-actions {
+    flex-direction: column;
+    align-items: stretch;
+    width: min(300px, 100%);
+  }
+  .wl-media {
+    justify-content: center;
+  }
+  .wl-media.has {
+    justify-content: space-between;
   }
   .wl-layer .wl-lede {
     max-width: 30ch;

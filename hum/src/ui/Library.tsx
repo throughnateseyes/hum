@@ -719,7 +719,7 @@ function UseHere({ id, kind, name }: { id: string; kind: 'clip' | 'photo'; name:
   );
 }
 
-function PhotoImg({ src }: { src: HTMLImageElement | HTMLCanvasElement | ImageBitmap }) {
+export function PhotoImg({ src }: { src: HTMLImageElement | HTMLCanvasElement | ImageBitmap }) {
   const ref = useRef<HTMLCanvasElement>(null);
   useEffect(() => {
     const c = ref.current;

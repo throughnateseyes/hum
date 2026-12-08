@@ -333,6 +333,34 @@ textarea:focus-visible {
 .app.perform .bottom {
   display: none;
 }
+/* no song yet (App.tsx): the start screen is the whole app, with only the hum menu and the song pill
+   above it; the studio comes in once a song is */
+.app.bare {
+  grid-template-columns: 0 minmax(0, 1fr) 0;
+}
+.app.bare .library,
+.app.bare .right,
+.app.bare .bottom,
+.app.bare .tb-right,
+.app.bare .tb-open,
+.app.bare .ph-open,
+.app.bare .ph-tabs,
+.app.bare .ph-sheet {
+  display: none;
+}
+@keyframes studio-in {
+  from {
+    opacity: 0;
+  }
+}
+.app:not(.bare):not(.perform) :is(.library, .right, .bottom, .tb-right, .ph-tabs) {
+  animation: studio-in 0.4s ease-out both;
+}
+@media (prefers-reduced-motion: reduce) {
+  .app:not(.bare):not(.perform) :is(.library, .right, .bottom, .tb-right, .ph-tabs) {
+    animation: none;
+  }
+}
 
 /* ───────── top bar ───────── */
 .topbar {
@@ -3782,5 +3810,66 @@ html.perform-idle * {
 @media (hover: hover) {
   .bt-row .volume {
     display: none;
+  }
+}
+
+/* ───────── clips added after the video was made: remake with them (ui/RemakePrompt.tsx) ───────── */
+@keyframes remake-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -6px);
+  }
+}
+.remake-prompt {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  z-index: 7;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: var(--s-2);
+  max-width: calc(100% - 24px);
+  padding: 5px 5px 5px 14px;
+  border-radius: 999px;
+  background: var(--panel);
+  box-shadow:
+    0 0 0 1px var(--line),
+    var(--shadow-lg);
+  font-size: var(--fs-3);
+  color: var(--ink-2);
+  animation: remake-in 0.3s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.remake-prompt > span {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.remake-prompt b {
+  font-weight: 600;
+  color: var(--ink);
+}
+.remake-prompt .btn.primary {
+  flex: none;
+  border-radius: 999px;
+}
+.remake-prompt .btn.icon {
+  flex: none;
+  border-radius: 50%;
+}
+@container (max-width: 520px) {
+  .remake-prompt {
+    top: 8px;
+    padding-left: 12px;
+  }
+  .remake-prompt > span {
+    white-space: normal;
+    line-height: 1.3;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .remake-prompt {
+    animation: none;
   }
 }

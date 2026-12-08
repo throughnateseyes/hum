@@ -6,6 +6,7 @@ import { LoadingStage, TapToPlay } from './Loading';
 import { TasteHud } from './Taste';
 import { Volume } from './Volume';
 import { WelcomeLayer } from './Welcome';
+import { RemakePrompt } from './RemakePrompt';
 import { fmtPrecise, RenderPreview, useRenderMode } from './RenderBar';
 import { togglePerform } from './Perform';
 import { ArrangeLayer } from './arrange/ArrangeLayer';
@@ -21,7 +22,8 @@ export function StageView() {
   const wrap = useRef<HTMLDivElement>(null);
   const frame = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null);
-  const aspect = useStudio((s) => s.aspect);
+  // before a song the start screen takes the whole stage, whatever shape the video will be
+  const aspect = useStudio((s) => (s.track ? s.aspect : 'fill'));
   const perform = useStudio((s) => s.perform);
   const quality = useStudio((s) => s.quality);
   const clip = useStudio((s) => s.clip);
@@ -122,6 +124,7 @@ export function StageView() {
         </div>
         <ArrangeLayer />
         <LookToast />
+        <RemakePrompt />
         <WelcomeLayer />
         {dropOver && <StageDrop />}
       </div>

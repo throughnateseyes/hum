@@ -6,7 +6,8 @@ import type { LyricLine, Lyrics, TrackAnalysis } from '../core/types';
 import { readTags } from '../audio/tags';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 import { lookShows } from '../director/footage';
-import { findLook } from './plan';
+import { create } from 'zustand';
+import { findLook, validPlan } from './plan';
 import { PRESETS } from '../presets';
 import { loadPhoto } from '../scenes/photo/loadPhoto';
 import { loadClip, looksLikeVideo } from '../shot/clips';
@@ -691,16 +692,50 @@ async function loadClips(videos: File[]) {
     flash(room ? `Added ${room}. A video can have ${MAX_CLIPS} clips: remove one to add another.` : `A video can have ${MAX_CLIPS} clips. Remove one to add another.`);
     return;
   }
-  // a video already planned without clips doesn't change by itself: say how to bring them in
+  // a video already made doesn't change by itself: the stage offers to remake it with them
+  // (ui/RemakePrompt.tsx); before any song the start screen shows them, so nothing needs saying
+  if (noteNewMedia(clips.length, 0)) return;
+  if (useStudio.getState().track) flash(`${clips.length} clip${clips.length > 1 ? 's' : ''} added. Try a Footage look.`);
+}
+
+/**
+ * Clips and photos the person added after the video was made, counted until a video is made with
+ * them: the stage offers to remake it (ui/RemakePrompt.tsx). Reset by the next Make, or a new song.
+ */
+export const useNewMedia = create<{ clips: number; photos: number }>(() => ({ clips: 0, photos: 0 }));
+
+/** count media just added to a song that already has its video; true when it was counted */
+function noteNewMedia(clips: number, photos: number): boolean {
   const st = useStudio.getState();
-  const planned = !!st.plan && !st.plan.looks.some((id) => id?.startsWith('footage'));
-  flash(`${clips.length} clip${clips.length > 1 ? 's' : ''} added. ${planned ? 'Press Remake video to use them.' : 'Try a Footage look.'}`);
+  if (!st.track || st.track.source === 'mic' || !validPlan(st.plan, st.analysis)) return false;
+  useNewMedia.setState((n) => ({ clips: n.clips + clips, photos: n.photos + photos }));
+  return true;
 }
 
 /** videos picked in the Library: footage whether or not a song is loaded */
 export async function addClipFiles(files: FileList | File[]) {
   const videos = Array.from(files).filter(looksLikeVideo);
   if (videos.length) await loadClips(videos);
+}
+
+/** photos as the person's own pictures for the video */
+async function loadPhotos(images: File[]) {
+  const photos = (await Promise.all(images.map((f) => loadPhoto(f).catch(() => null)))).filter((p) => p !== null);
+  if (!photos.length) return;
+  useStudio.getState().addPhotos(photos);
+  if (noteNewMedia(0, photos.length) || !useStudio.getState().track) return;
+  useStudio.getState().flash(`${photos.length} photo${photos.length > 1 ? 's' : ''} added — try a Photo scene`);
+}
+
+/**
+ * Clips and photos picked on the start screen (ui/Welcome.tsx): always footage for the video, never
+ * the song, so they're there when the song comes and its video is made from them.
+ */
+export async function addMediaFiles(files: FileList | File[]) {
+  const list = Array.from(files);
+  const images = list.filter((f) => f.type.startsWith('image/'));
+  const videos = list.filter(looksLikeVideo);
+  await Promise.all([images.length ? loadPhotos(images) : null, videos.length ? loadClips(videos) : null]);
 }
 
 export async function handleFiles(files: FileList | File[]) {
@@ -715,13 +750,7 @@ export async function handleFiles(files: FileList | File[]) {
   const images = list.filter((f) => f.type.startsWith('image/'));
   const videos = list.filter(looksLikeVideo);
   const audio = list.find((f) => !videos.includes(f) && (f.type.startsWith('audio/') || /\.(mp3|wav|m4a|aac|ogg|flac|opus)$/i.test(f.name)));
-  if (images.length) {
-    const photos = (await Promise.all(images.map((f) => loadPhoto(f).catch(() => null)))).filter((p) => p !== null);
-    if (photos.length) {
-      useStudio.getState().addPhotos(photos);
-      useStudio.getState().flash(`${photos.length} photo${photos.length > 1 ? 's' : ''} added — try a Photo scene`);
-    }
-  }
+  if (images.length) await loadPhotos(images);
   // once there is a song (a file, a demo, or the microphone), or with an audio file in this drop,
   // every video is footage; with nothing playing yet the first video is the song (a music video)
   // and the rest are footage
