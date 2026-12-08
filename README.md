@@ -69,6 +69,32 @@ Without a key, the hosted site still works with the offline director.
 
 Visitors without a code can use everything except the AI. When they press an AI action (Make a video, describe a feeling, a new scene), Hum asks for a code and then carries on with that action. The same box links to this repo and explains how to run Hum on their own computer with their own Claude sign-in. If the site has no key at all, the box just says AI is off here. The server is the real check: codes and limits are enforced in `hum/server/`, never in the browser. The welcome screen asks for the code too, under the demos. A saved code can be changed or forgotten under Video → More.
 
+## How I built it
+
+I designed and directed Hum. The code was written by Claude, through Claude Code, in a running
+conversation with me. The commits say so: most carry a `Co-Authored-By: Claude` line.
+
+My part was the decisions: what each look and each moment should feel like, what a build should do
+before a drop, how the studio should behave, and what to leave out. Claude's part was building it,
+proposing ways to do it, and explaining the trade-offs so I could choose. Most changes went the
+same way. I described what something should feel like, often with a reference. Claude built it. I
+watched it run against real songs and against contact sheets of a song's key moments, said what was
+off, and we went again until it was right.
+
+A few things kept that loop honest:
+
+- **A shared brief.** It started from [a brief](hum/docs/BRIEF.md) with the visual direction taken from
+  reference reels and a quality bar for every look: good when paused, and you feel every hit when
+  the music plays. Several Claude sessions built different parts of the app at the same time from it,
+  and I judged what came back.
+- **Prototypes before merges.** Bigger ideas, like Claude as the editor, words standing in the
+  footage and people cut out of their clips, were built as separate prototypes on their own branches
+  and tried on their own. They were merged only once they worked.
+- **Rules the code keeps.** Claude chooses and the code moves: the AI picks moments and looks, and
+  never times a frame. The song's audio never leaves your computer. Everything works without AI.
+
+The decisions behind the design, and why, are in [hum/docs/DESIGN.md](hum/docs/DESIGN.md).
+
 ## The full guide
 
 [hum/README.md](hum/README.md) explains every feature, the keyboard shortcuts, how the app is built, and how to add your own scenes, effects and looks.
