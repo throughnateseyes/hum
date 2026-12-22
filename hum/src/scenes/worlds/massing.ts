@@ -27,14 +27,90 @@
  * concrete in shade, muted = life in the building (lit windows, plants, the glow in the voids).
  */
 import * as THREE from 'three';
-import { num, str } from '../../core/uniforms';
+import { bool, num, str } from '../../core/uniforms';
 import type { FrameContext, ParamDef, SceneDef, SceneInstance } from '../../core/types';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
+import { Coverage, type Setup } from '../three/coverage';
 
 /* ───────────────────────── params ───────────────────────── */
 
 const FORMS = ['tower', 'slab', 'terraces'] as const;
+
+/*
+ * The camera setups of the directed camera (three/coverage.ts). Everything is measured against the
+ * building, so the same setups fit the tower, the pyramid and the terraces, open or closed.
+ */
+type Cam =
+  | 'az' // round the building from its front (radians)
+  | 'near' // how far back: 1 stands the building as tall in the frame as the plain framing does
+  | 'fov'
+  | 'y' // the camera's height, as a share of the building's (never under eye level at the pool's edge)
+  | 'aim' // the height the middle of the frame is at, the same way
+  | 'tilt' // 0 looks level and slides the picture up (verticals stay upright) .. 1 tips the camera (they converge)
+  | 'x' // where the building sits across the frame (share of the width)
+  | 'roll';
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // across the whole pool: small, upright, doubled in the water
+    id: 'pool',
+    size: 1,
+    serves: { hush: 3, aftermath: 3, reveal: 2, float: 1 },
+    from: { az: -0.05, near: 1.36, fov: 42, y: 0, aim: 0.24, tilt: 0, x: 0.1, roll: 0 },
+    to: { near: 1.18, az: 0.04, x: 0.06, aim: 0.29 },
+  },
+  {
+    // the building as an architect would photograph it
+    id: 'plain',
+    size: 2,
+    serves: { drift: 3, glow: 3, reveal: 2, float: 1 },
+    from: { az: -0.18, near: 1.12, fov: 40, y: 0, aim: 0.46, tilt: 0.12, x: -0.04, roll: 0 },
+    to: { near: 1, az: 0.06, x: 0 },
+  },
+  {
+    // a long lens on two or three blocks, flat as a drawing, sliding past
+    id: 'blocks',
+    size: 5,
+    serves: { ache: 3, rush: 3, reveal: 3, fury: 2, float: 2, drift: 2 },
+    from: { az: 0.42, near: 0.4, fov: 16, y: 0.4, aim: 0.42, tilt: 0, x: 0.05, roll: 0 },
+    to: { aim: 0.6, az: 0.36, x: -0.03 },
+  },
+  {
+    // a crane up the face, closing on the top as everything strains outward
+    id: 'climb',
+    size: 4,
+    move: 'creep',
+    serves: { lift: 3, held: 3 },
+    from: { az: -0.42, near: 0.86, fov: 46, y: 0.02, aim: 0.36, tilt: 0.9, x: 0, roll: 0 },
+    to: { near: 0.42, y: 0.62, aim: 0.78, az: -0.1, roll: 0.05 },
+  },
+  {
+    // the drop: flat on the ground at its foot, thrown back as the blocks come down
+    id: 'slam',
+    size: 2,
+    move: 'settle',
+    serves: { release: 3, fury: 2 },
+    from: { az: 0.1, near: 0.62, fov: 78, y: 0, aim: 0.62, tilt: 1, x: 0, roll: -0.05 },
+    to: { near: 0.74, aim: 0.54, az: 0.2, roll: 0 },
+  },
+  {
+    // under a corner, the cantilevers hanging over the lens
+    id: 'under',
+    size: 4,
+    serves: { fury: 3, rush: 2, release: 2, glow: 1 },
+    from: { az: 0.72, near: 0.5, fov: 66, y: 0, aim: 0.7, tilt: 1, x: 0.04, roll: 0.09 },
+    to: { near: 0.44, az: 0.56, aim: 0.78, roll: 0.03 },
+  },
+  {
+    // from the air, the terraces and their shadows
+    id: 'above',
+    size: 3,
+    serves: { glow: 2, float: 3, aftermath: 2, rush: 2, fury: 1 },
+    from: { az: -0.5, near: 0.84, fov: 36, y: 1.5, aim: 0.5, tilt: 1, x: 0, roll: 0 },
+    to: { az: -0.28, near: 0.74, y: 1.32 },
+  },
+];
 
 const params: ParamDef[] = [
   {
@@ -54,6 +130,7 @@ const params: ParamDef[] = [
   { id: 'move', label: 'Movement', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How far the blocks slide, stack and cantilever with the song' },
   { id: 'weight', label: 'Weight', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How hard blocks slam into place (camera jolt)' },
   { id: 'camera', label: 'Camera drama', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How far the camera tilts and rushes in on the build and the drop' },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: across the pool in the quiet, a climb up the face in a build, flat on the ground for the drop' },
   { id: 'sun', label: 'Sun', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 1, hint: '1 hard sunlight and crisp shadows, 0 overcast' },
   { id: 'night', label: 'Night', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'Night: dark sky, one harsh floodlight from below' },
   { id: 'glow', label: 'Lit windows', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 0.05 },
@@ -1287,6 +1364,39 @@ export const massing: SceneDef = {
     const tmpMax = new THREE.Vector3();
     const reflectY = new THREE.Matrix4().makeScale(1, -1, 1);
 
+    const coverage = new Coverage(SETUPS);
+    /** the directed camera: the shot the song asks for, in place of the plain framing */
+    function direct(frame: FrameContext, m: Model, height: number, cx: number, cz: number, depthHalf: number) {
+      const c = coverage.at(frame).pose;
+      const asp = frame.aspect;
+      const az = m.az + c.az;
+      const sin = Math.sin(az);
+      const cos = Math.cos(az);
+      // how wide the building is from here
+      const half = ((bMax.x - bMin.x) * Math.abs(cos) + (bMax.z - bMin.z) * Math.abs(sin)) / 2;
+      // a tall frame takes a wider lens, within reason
+      camera.fov = Math.min(92, c.fov * (asp < 1 ? Math.min(1.4, 1 / Math.pow(asp, 0.4)) : 1));
+      const tanV = Math.tan((camera.fov * Math.PI) / 360);
+      const fit = Math.max(height / m.fill / 2 / tanV, (half * (asp < 1 ? 0.8 : 1.02)) / (tanV * asp));
+      // never inside the building, however far a block slides
+      const D = Math.max(fit * c.near + depthHalf * m.depthK, depthHalf * 1.25 + 2.5);
+      const y = Math.max(0.5, height * c.y) + shakeY;
+      const x = cx + sin * D;
+      const z = cz + cos * D;
+      const full = Math.atan2(height * c.aim - y, D);
+      const pitch = full * c.tilt;
+      camera.position.set(x, y, z);
+      // roll leans the horizon; the jolt of a landing nods the camera
+      const nod = pitch + shake * 0.025;
+      camera.up.set(cos * Math.sin(c.roll), Math.cos(c.roll), -sin * Math.sin(c.roll));
+      camera.lookAt(x - sin * Math.cos(nod), y + Math.sin(nod), z - cos * Math.cos(nod));
+      camera.updateMatrixWorld();
+      camera.updateProjectionMatrix();
+      camera.projectionMatrix.elements[8] = -2 * c.x;
+      camera.projectionMatrix.elements[9] = Math.tan(full - pitch) / tanV;
+      camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+    }
+
     function update(frame: FrameContext) {
       const dt = stepDt(frame);
       const a = frame.audio;
@@ -1687,6 +1797,7 @@ export const massing: SceneDef = {
       const shift = Math.tan(pitchFull - pitchBase) / tanV;
       camera.projectionMatrix.elements[9] = shift * 0.92;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+      if (bool(p, 'shots')) direct(frame, m, height, cx, cz, depthHalf);
 
       /* sun shadow camera round the building */
       const ctr = new THREE.Vector3((bMin.x + bMax.x) / 2, bMax.y / 2, (bMin.z + bMax.z) / 2);

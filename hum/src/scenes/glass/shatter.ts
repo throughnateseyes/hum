@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import type { FrameContext, ParamDef, SceneDef } from '../../core/types';
-import { num } from '../../core/uniforms';
+import { bool, num } from '../../core/uniforms';
 import { TONEMAP_LIB } from '../nature/volume';
+import { Coverage, type Setup } from '../three/coverage';
 import { BACKDROP_VERT, makeBackdrop, makeMaterial, stepDt, syncMaterial } from '../three/common';
 import { GLASS_LIB } from './lib';
 
@@ -22,11 +23,78 @@ import { GLASS_LIB } from './lib';
  * a new window fly in from behind the viewer and land one by one, each with a flash.
  */
 
+/*
+ * The camera setups of the directed camera (three/coverage.ts), measured against the window so they fit any
+ * frame. Whole, the window is all there is, so no setup looks past its edge.
+ */
+type Cam =
+  | 'x' // across the window, -1 the left edge .. 1 the right
+  | 'y' // up it, the same way
+  | 'z' // back from it: 1 is where the window just fills the frame
+  | 'yaw' // + looks left
+  | 'pitch' // + looks up
+  | 'fov'
+  | 'roll';
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // the whole window, square on
+    id: 'window',
+    size: 1,
+    serves: { reveal: 3, glow: 3, drift: 2, fury: 2, aftermath: 1 },
+    from: { x: 0, y: 0, z: 0.98, yaw: 0, pitch: 0, fov: 38, roll: 0 },
+    to: { z: 0.88 },
+  },
+  {
+    // a few panes, near enough to see into the glass
+    id: 'panes',
+    size: 5,
+    serves: { hush: 3, ache: 3, float: 2, aftermath: 2 },
+    from: { x: -0.42, y: 0.3, z: 0.42, yaw: -0.12, pitch: 0.05, fov: 26, roll: 0 },
+    to: { x: -0.16, y: 0.18, yaw: 0.06, pitch: 0 },
+  },
+  {
+    // raking along it, the light catching the foil
+    id: 'rake',
+    size: 3,
+    serves: { drift: 3, rush: 3, ache: 2, glow: 2, float: 1 },
+    from: { x: -0.92, y: -0.12, z: 0.28, yaw: -0.88, pitch: 0.06, fov: 27, roll: 0.06 },
+    to: { x: -0.62, y: 0, yaw: -0.76, pitch: 0, roll: 0 },
+  },
+  {
+    // closing on the middle as the cracks open
+    id: 'close',
+    size: 4,
+    move: 'creep',
+    serves: { held: 3, lift: 3 },
+    from: { x: 0.12, y: -0.08, z: 0.78, yaw: 0.05, pitch: 0.02, fov: 36, roll: 0 },
+    to: { x: 0, y: 0, z: 0.34, yaw: 0, pitch: 0, roll: 0.07 },
+  },
+  {
+    // the drop: thrown back by it, the pieces coming past the lens
+    id: 'blast',
+    size: 2,
+    move: 'settle',
+    serves: { release: 3, fury: 1 },
+    from: { x: 0, y: -0.1, z: 0.4, yaw: 0, pitch: 0.06, fov: 66, roll: -0.08 },
+    to: { z: 0.74, y: -0.04, pitch: 0.02, fov: 44, roll: 0 },
+  },
+  {
+    // up at it from below
+    id: 'below',
+    size: 3,
+    serves: { fury: 3, release: 1, rush: 2, glow: 2, float: 2, reveal: 1 },
+    from: { x: 0.3, y: -0.86, z: 0.32, yaw: 0.16, pitch: 0.72, fov: 38, roll: -0.08 },
+    to: { x: 0.1, y: -0.7, yaw: 0.06, pitch: 0.58, roll: 0 },
+  },
+];
+
 const params: ParamDef[] = [
   { id: 'panes', label: 'Panes', group: 'Shape', type: 'number', min: 30, max: 220, step: 1, default: 110, hint: 'Roughly how many pieces of glass in a window' },
   { id: 'lead', label: 'Foil', group: 'Shape', type: 'number', min: 0.3, max: 2.5, step: 0.01, default: 1, hint: 'Width of the dark rim round each piece' },
   { id: 'force', label: 'Burst', group: 'Reactivity', type: 'number', min: 0.2, max: 2, step: 0.01, default: 1, hint: 'How hard the drop throws the pieces' },
   { id: 'hold', label: 'Float', group: 'Motion', type: 'number', min: 2, max: 20, step: 0.1, default: 9, hint: 'Longest the pieces float before a new window gathers (seconds; a new part gathers it sooner)' },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: close on a few panes in the quiet, closing on the cracks through a build, thrown back by the drop' },
   { id: 'pop', label: 'Kick pop', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1 },
   { id: 'exposure', label: 'Exposure', group: 'Color', type: 'number', min: 0.4, max: 2, step: 0.01, default: 1 },
 ];
@@ -416,6 +484,8 @@ void main() {
 /* ───────────────────────── scene ───────────────────────── */
 
 const FOV = 38;
+/** the middle of the cloud of pieces after a burst */
+const CLOUD = new THREE.Vector3(0, 0, 0.9);
 const CAM_Z = 6;
 
 export const glassShatter: SceneDef = {
@@ -438,6 +508,11 @@ export const glassShatter: SceneDef = {
     const backMat = makeMaterial({ params, shared, vertex: BACKDROP_VERT, fragment: BACK_FRAG, extra: { uBack: { value: 0.3 }, uExposure: { value: 1 }, uSunUv: { value: new THREE.Vector2(0.5, 0.55) } } });
     scene.add(makeBackdrop(backMat));
 
+    const shots = new Coverage(SETUPS);
+    let directed = false;
+    const sunAt = new THREE.Vector3();
+    const orbit = new THREE.Vector3();
+    let open = 0;
     const sun = new THREE.Vector2(0, 0.3);
     const key = new THREE.Vector3(0.4, 0.6, 0.7).normalize();
     const mkShardMat = () =>
@@ -592,6 +667,25 @@ export const glassShatter: SceneDef = {
         const push = state === 'burst' ? 0.6 * (1 - Math.exp(-stateT * 0.8)) : 0;
         camera.position.set(Math.sin(frame.time * 0.13) * 0.12, Math.cos(frame.time * 0.11) * 0.08, CAM_Z - push);
         camera.lookAt(0, 0, 0);
+        const was = directed;
+        directed = bool(p, 'shots');
+        if (directed) {
+          const c = shots.at(frame).pose;
+          // a narrow window is seen from nearer the middle, and less from the side
+          const side = Math.min(1, ext.hw / ext.hh);
+          camera.rotation.set(c.pitch, c.yaw * side, c.roll * side, 'YXZ');
+          // once it has burst there is no window to look along: the same angles circle the cloud of pieces
+          open += ((state === 'burst' ? 1 : 0) - open) * (1 - Math.exp(-dt * (state === 'burst' ? 1.6 : 0.9)));
+          const k = open * open;
+          const steady = c.z * 0.6;
+          camera.position.set(c.x * ext.hw + camera.position.x * steady, c.y * ext.hh + camera.position.y * steady, c.z * CAM_Z);
+          camera.position.lerp(orbit.set(0, 0, 5.2).applyQuaternion(camera.quaternion).add(CLOUD), k);
+          camera.fov = c.fov + (44 - c.fov) * k;
+          camera.updateProjectionMatrix();
+        } else if (was) {
+          camera.fov = FOV;
+          camera.updateProjectionMatrix();
+        }
 
         const exposure = num(p, 'exposure', 1) * (0.9 + 0.2 * feel.intensity);
         const flood = Math.exp(-feel.sinceDrop * 1.4) * (feel.sinceDrop < 20 ? 1 : 0);
@@ -624,6 +718,11 @@ export const glassShatter: SceneDef = {
         bu.uBack.value = glow * (state === 'whole' ? 0.6 + 1.6 * feel.tension : 0.1) + flood * 1.1;
         bu.uExposure.value = exposure;
         (bu.uSunUv.value as THREE.Vector2).set(0.5 + sun.x / (2 * ext.hw), 0.5 + sun.y / (2 * ext.hh));
+        if (directed) {
+          camera.updateMatrixWorld();
+          sunAt.set(sun.x, sun.y, 0).project(camera);
+          (bu.uSunUv.value as THREE.Vector2).set(0.5 + sunAt.x / 2, 0.5 + sunAt.y / 2);
+        }
 
         frame.renderer.setRenderTarget(target);
         frame.renderer.render(scene, camera);

@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import type { ParamDef, SceneDef } from '../../core/types';
-import { num, str } from '../../core/uniforms';
+import { bool, num, str } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { DropTimer } from '../nature/volume';
 import { BACKDROP_VERT, approach, makeBackdrop, makeMaterial, stepDt, syncMaterial } from '../three/common';
+import { Coverage, type Setup } from '../three/coverage';
 import { isCoarse } from './common';
 
 /**
@@ -24,6 +25,74 @@ import { isCoarse } from './common';
  * light, accent2 = the cold sky light on the snow (and the dusk glow in the woods).
  */
 
+/*
+ * The camera setups of the directed camera (three/coverage.ts). The road slides past under a camera that
+ * stays put, so a setup is a place beside, above or down on the road. The lamps stand 3.5 m either side and
+ * the trees from 5.6 m out; the snow falls in a box 14 m wide and 8 m high round the road.
+ */
+type Cam = 'x' | 'y' | 'yaw' /* + turns left */ | 'pitch' /* + looks up */ | 'fov' | 'roll';
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // walking down the middle of the road
+    id: 'road',
+    size: 2,
+    serves: { drift: 3, hush: 2, glow: 2, ache: 1 },
+    from: { x: -0.5, y: 1.6, yaw: -0.05, pitch: 0, fov: 50, roll: 0 },
+    to: { x: 0.5, yaw: 0.04 },
+  },
+  {
+    // the drop: down in the tyre tracks, the lamps towering, the snow coming straight at the lens
+    id: 'tracks',
+    size: 1,
+    move: 'settle',
+    serves: { release: 3, fury: 2 },
+    from: { x: 0.9, y: 0.2, yaw: 0.05, pitch: 0.34, fov: 76, roll: -0.06 },
+    to: { x: 0.7, y: 0.45, pitch: 0.2, fov: 58, roll: 0 },
+  },
+  {
+    // a long lens down the road, the lamps stacked one behind the other
+    id: 'lamps',
+    size: 4,
+    move: 'creep',
+    serves: { held: 3, lift: 3, ache: 2 },
+    from: { x: -0.6, y: 1.7, yaw: 0, pitch: 0.03, fov: 28, roll: 0 },
+    to: { x: 0, fov: 18, pitch: 0.03 },
+  },
+  {
+    // under a lamp, watching the flakes come down through its light
+    id: 'under',
+    size: 5,
+    serves: { ache: 3, float: 3, hush: 2, glow: 2 },
+    from: { x: 1.9, y: 1.2, yaw: -0.16, pitch: 0.4, fov: 40, roll: 0 },
+    to: { x: 1.5, yaw: -0.1, pitch: 0.46 },
+  },
+  {
+    // from the verge, across the road
+    id: 'verge',
+    size: 3,
+    serves: { ache: 2, rush: 3, drift: 2, aftermath: 2 },
+    from: { x: 4.7, y: 1.3, yaw: 0.62, pitch: 0.06, fov: 44, roll: 0 },
+    to: { x: 4.5, yaw: 0.48 },
+  },
+  {
+    // from a window above the street
+    id: 'window',
+    size: 1,
+    serves: { reveal: 3, aftermath: 3, hush: 2, float: 1, glow: 2, fury: 1 },
+    from: { x: -2.4, y: 6.4, yaw: -0.14, pitch: -0.34, fov: 52, roll: 0 },
+    to: { x: -1.8, y: 7.2, yaw: -0.08, pitch: -0.3 },
+  },
+  {
+    // running, low and leaning
+    id: 'run',
+    size: 2,
+    serves: { fury: 3, rush: 2, glow: 1 },
+    from: { x: -1.9, y: 0.8, yaw: -0.14, pitch: 0.12, fov: 70, roll: 0.09 },
+    to: { x: -1.2, yaw: -0.04, y: 0.95, roll: 0.02 },
+  },
+];
+
 const params: ParamDef[] = [
   {
     id: 'setting',
@@ -40,6 +109,7 @@ const params: ParamDef[] = [
   { id: 'flake', label: 'Flake size', group: 'Shape', type: 'number', min: 0.5, max: 2, step: 0.01, default: 1 },
   { id: 'wind', label: 'Wind', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Gusts on the builds, stillness in the breaks' },
   { id: 'walk', label: 'Walk', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: under a lamp in the quiet, a long lens down the road through a build, down in the tyre tracks for the drop' },
   { id: 'lamps', label: 'Lamp light', group: 'Color', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'fog', label: 'Fog', group: 'Color', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'focus', label: 'Bokeh', group: 'Color', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Flakes close to the lens soften into discs of light' },
@@ -88,8 +158,11 @@ vec3 sfFog(vec3 col, float depth) {
 const SKY_FRAG = /* glsl */ `
 uniform vec3 cTop, cHor, cGlow;
 uniform float uWoods, uGlowK, uHaze;
+uniform vec3 uView; // where the plain view's picture lies in this one: offset, scale
+uniform vec3 cMist;
+uniform float uMelt;
 void main() {
-  vec2 uv = vUv;
+  vec2 uv = vUv * uView.z + uView.xy;
   float hor = 0.53;
   float t = smoothstep(hor - 0.05, 1.0, uv.y);
   vec3 col = mix(cHor, cTop, pow(t, 0.6));
@@ -99,6 +172,8 @@ void main() {
   // snow haze in the air: slow streaks of falling snow far away
   float n = tnoise(vec2(uv.x * 40.0, uv.y * 7.0 + uTime * 0.6)) * tnoise(vec2(uv.x * 13.0 + 3.0, uv.y * 3.0 + uTime * 0.25));
   col += cGlow * n * 0.05 * uHaze;
+  // (a long lens would find the hard edge where the ground stops: there the sky melts into its fog)
+  col = mix(col, cMist, uMelt * (1.0 - smoothstep(hor, hor + 0.09, uv.y)));
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -502,7 +577,7 @@ export const snowfall: SceneDef = {
       shared,
       vertex: BACKDROP_VERT,
       fragment: SKY_FRAG,
-      extra: { cTop: { value: new THREE.Vector3() }, cHor: { value: new THREE.Vector3() }, cGlow: { value: new THREE.Vector3() }, uWoods: { value: 0 }, uGlowK: { value: 0.5 }, uHaze: { value: 1 } },
+      extra: { cTop: { value: new THREE.Vector3() }, cHor: { value: new THREE.Vector3() }, cGlow: { value: new THREE.Vector3() }, uWoods: { value: 0 }, uGlowK: { value: 0.5 }, uHaze: { value: 1 }, uView: { value: new THREE.Vector3(0, 0, 1) }, cMist: { value: new THREE.Vector3() }, uMelt: { value: 0 } },
     });
     scene.add(makeBackdrop(skyMat));
 
@@ -623,6 +698,8 @@ export const snowfall: SceneDef = {
 
     const mats = [skyMat, groundMat, treeMat, lampMat, coneMat, haloMat, snowMat];
     const drop = new DropTimer();
+    const shots = new Coverage(SETUPS);
+    let directed = false;
     const drift = snowMat.uniforms.uDrift.value as THREE.Vector3;
     let walk = 0;
     let walkV = 0.6;
@@ -695,7 +772,28 @@ export const snowfall: SceneDef = {
         // the camera walks, with a little sway
         camera.position.set(0.25 * Math.sin(walk * 0.05), 1.6 + 0.02 * Math.sin(walk * 1.7), 0);
         camera.rotation.set(-0.035 + 0.008 * Math.sin(flutter * 0.4) + 0.03 * T, 0.03 * Math.sin(walk * 0.03) + 0.01 * Math.sin(flutter * 0.3), 0.004 * Math.sin(flutter * 0.25));
-        if (Math.abs(camera.aspect - frame.aspect) > 1e-4) {
+        const was = directed;
+        directed = bool(p, 'shots');
+        const view = skyMat.uniforms.uView.value as THREE.Vector3;
+        if (directed) {
+          // carried on the walk: its sway stays, smaller on a long lens
+          const c = shots.at(frame).pose;
+          const steady = Math.min(1, c.fov / 50);
+          camera.position.set(camera.position.x * steady + c.x, c.y + (camera.position.y - 1.6) * steady, 0);
+          camera.rotation.set(c.pitch + 0.008 * steady * Math.sin(flutter * 0.4), c.yaw + 0.01 * steady * Math.sin(flutter * 0.3), c.roll, 'YXZ');
+          const wide = frame.aspect < 1 ? Math.min(1.4, Math.pow(frame.aspect, -0.55)) : 1;
+          const tan = Math.tan((c.fov * Math.PI) / 360) * wide;
+          camera.fov = (Math.atan(tan) * 360) / Math.PI;
+          camera.aspect = frame.aspect;
+          camera.updateProjectionMatrix();
+          su.uPointK.value = frame.height / (2 * tan);
+          // the sky is a picture hung at the end of the road: slide it to where that is from here
+          const z = tan / Math.tan((52 * Math.PI) / 360);
+          const vx = 0.5 + Math.tan(camera.rotation.y) / (2 * tan * frame.aspect);
+          const vy = 0.5 - Math.tan(camera.rotation.x) / (2 * tan);
+          view.set(0.5 - vx * z, 0.53 - vy * z, z);
+        } else view.set(0, 0, 1);
+        if (!directed && (was || Math.abs(camera.aspect - frame.aspect) > 1e-4)) {
           camera.aspect = frame.aspect;
           // upright phones: a wider field so the road and lamps still fit
           camera.fov = frame.aspect < 1 ? 68 : 52;
@@ -725,7 +823,12 @@ export const snowfall: SceneDef = {
           setV(u.cWood, tc);
         }
         const sk = skyMat.uniforms;
-        setV(sk.cTop, pal.bg);
+        sk.uMelt.value = directed ? 1 : 0;
+        tc.copy(pal.muted).lerp(pal.fg, 0.08 + 0.35 * drop.env);
+        setV(sk.cMist, tc);
+        // looking up into it, the white-out has to reach the sky too
+        if (directed) setV(sk.cTop, tc.lerp(pal.bg, 1 - 0.55 * drop.env));
+        else setV(sk.cTop, pal.bg);
         tc.copy(pal.muted).lerp(pal.fg, 0.1 * drop.env);
         setV(sk.cHor, tc);
         tc.copy(woods ? pal.accent2 : pal.accent).lerp(pal.muted, 0.4);

@@ -2,9 +2,10 @@ import * as THREE from 'three';
 import { FULLSCREEN_VERT } from '../../core/glsl';
 import { createFullscreenQuad, makeRenderTarget } from '../../core/sceneHelpers';
 import type { FrameContext, ParamDef, SceneDef, TrackAnalysis, TrackNote } from '../../core/types';
-import { num } from '../../core/uniforms';
+import { bool, num } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
+import { Coverage, type Setup } from '../three/coverage';
 import { TONEMAP_LIB } from './volume';
 
 /**
@@ -54,6 +55,113 @@ import { TONEMAP_LIB } from './volume';
  * and white water, muted = the trees, accent / accent2 = flowers and the warm and cool tints of the water.
  */
 
+/*
+ * The camera setups of the directed camera (three/coverage.ts), in metres on the lake: the long row of jets
+ * is 128 m wide and 76 to 94 m out, the small jets stand in front of it from 56 m, the crown in the middle at 66.
+ */
+type Cam =
+  | 'x'
+  | 'y'
+  | 'z' // - is out over the water
+  | 'yaw' // + turns left
+  | 'hor' // where the horizon sits up the frame, 0 the bottom .. 1 the top (under 0: looking up past it)
+  | 'fov'
+  | 'roll';
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // from the terrace
+    id: 'rail',
+    size: 2,
+    serves: { drift: 3, glow: 3, reveal: 2, ache: 1 },
+    from: { x: -14, y: 5, z: 0, yaw: -0.07, hor: 0.27, fov: 40, roll: 0 },
+    to: { x: 6, yaw: 0.02, z: -8 },
+  },
+  {
+    // the drop: down on the water in front of it all, looking up
+    id: 'water',
+    size: 1,
+    move: 'settle',
+    serves: { release: 3, fury: 2 },
+    from: { x: 3, y: 1.1, z: -44, yaw: 0.03, hor: 0.04, fov: 68, roll: -0.05 },
+    to: { x: 0, y: 1.6, z: -31, yaw: 0, hor: 0.13, fov: 55, roll: 0 },
+  },
+  {
+    // low on the lake beside the crown in the middle
+    id: 'crown',
+    size: 5,
+    serves: { hush: 3, ache: 3, aftermath: 2, float: 2 },
+    from: { x: -8, y: 1.3, z: -39, yaw: -0.29, hor: 0.24, fov: 26, roll: 0 },
+    to: { x: -3.5, z: -42, yaw: -0.145 },
+  },
+  {
+    // the build: in over the lake at the row as it climbs
+    id: 'push',
+    size: 3,
+    move: 'creep',
+    serves: { held: 3, lift: 3 },
+    from: { x: 0, y: 4, z: 6, yaw: 0, hor: 0.32, fov: 34, roll: 0 },
+    to: { y: 1.8, z: -42, hor: 0.16, fov: 46 },
+  },
+  {
+    // down the row from its end, the jets one behind the other
+    id: 'row',
+    size: 4,
+    serves: { rush: 3, fury: 3, drift: 2, glow: 1, ache: 1 },
+    from: { x: -66, y: 2.6, z: -42, yaw: -0.8, hor: 0.18, fov: 50, roll: 0 },
+    to: { x: -56, z: -39, yaw: -0.68 },
+  },
+  {
+    // from the air, the lights lying on the lake
+    id: 'air',
+    size: 1,
+    serves: { reveal: 3, aftermath: 3, float: 3, glow: 2, hush: 1, rush: 1 },
+    from: { x: 34, y: 44, z: 24, yaw: 0.36, hor: 0.92, fov: 46, roll: 0 },
+    to: { x: 14, y: 36, yaw: 0.14, z: 16, hor: 0.86 },
+  },
+];
+
+/** by day there is one fountain, 66 m out on a pond, and the far bank is near */
+const PARK: Setup<Cam>[] = [
+  {
+    id: 'bank',
+    size: 2,
+    serves: { drift: 3, glow: 3, hush: 2, reveal: 2 },
+    from: { x: -5, y: 2.4, z: -34, yaw: -0.13, hor: 0.3, fov: 38, roll: 0 },
+    to: { x: 1, yaw: 0.02, z: -36 },
+  },
+  {
+    id: 'water',
+    size: 3,
+    move: 'settle',
+    serves: { release: 3, fury: 3 },
+    from: { x: 1, y: 0.7, z: -53, yaw: 0.05, hor: 0.04, fov: 74, roll: -0.04 },
+    to: { x: 0, y: 1, z: -48, yaw: 0, hor: 0.14, fov: 62, roll: 0 },
+  },
+  {
+    id: 'spray',
+    size: 5,
+    serves: { ache: 3, float: 3, hush: 2, rush: 2 },
+    from: { x: -4.5, y: 1.3, z: -46, yaw: -0.22, hor: 0.2, fov: 34, roll: 0 },
+    to: { x: -1.5, yaw: -0.075, hor: 0.14 },
+  },
+  {
+    id: 'push',
+    size: 4,
+    move: 'creep',
+    serves: { held: 3, lift: 3 },
+    from: { x: 0, y: 2.2, z: -28, yaw: 0, hor: 0.32, fov: 32, roll: 0 },
+    to: { y: 1.2, z: -50, hor: 0.18, fov: 44 },
+  },
+  {
+    id: 'far',
+    size: 1,
+    serves: { reveal: 3, aftermath: 3, rush: 2, glow: 2, float: 1 },
+    from: { x: 16, y: 5, z: -10, yaw: 0.3, hor: 0.44, fov: 42, roll: 0 },
+    to: { x: 9, yaw: 0.18, z: -14 },
+  },
+];
+
 const params: ParamDef[] = [
   { id: 'height', label: 'Jet height', group: 'Shape', type: 'number', min: 0.4, max: 1.4, step: 0.01, default: 1 },
   {
@@ -73,6 +181,7 @@ const params: ParamDef[] = [
   { id: 'chasers', label: 'Hat chasers', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Hi-hats run chases along the front row of small jets' },
   { id: 'sway', label: 'Oarsmen sway', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How far the long jets lean as they wave in tempo' },
   { id: 'wind', label: 'Wind', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 0.6 },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: low beside the crown in the quiet, in over the lake through a build, down on the water for the drop' },
   { id: 'handheld', label: 'Handheld camera', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1 },
   { id: 'colour', label: 'Light colour', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.75, hint: '0 = white water, 1 = the full colour of the underwater lights' },
   { id: 'dapple', label: 'Dappled light', group: 'Color', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Projected spots of coloured light on the water round each nozzle' },
@@ -1194,6 +1303,8 @@ export const fountainShow: SceneDef = {
     let camYaw = 0;
     let camFov = 0;
     let camPitch = 0;
+    const shots = new Coverage(SETUPS);
+    const parkShots = new Coverage(PARK);
     // 0 = up at the rail, 1 = down on the water's edge close to the jets (quiet parts)
     let camNear = 0;
     let lookH = 10;
@@ -1699,9 +1810,25 @@ export const fountainShow: SceneDef = {
           camYaw * (park ? 0.4 : 1) - camX * 0.0025 + nx + Math.sin(tt * 31) * 0.002 * sh,
           roll,
         );
+        if (bool(p, 'shots')) {
+          // the same hands hold it: the drift and breath are smaller on a long lens
+          const c = (park ? parkShots : shots).at(frame).pose;
+          const steady = Math.min(1, c.fov / 40);
+          // (from the air, a tall frame would be half black water)
+          const hor = aspect < 1 && c.hor > 0.5 ? 0.5 + (c.hor - 0.5) * 0.5 : c.hor;
+          const tan = Math.tan((c.fov * Math.PI) / 360) * (aspect < 1 ? Math.min(1.5, Math.pow(aspect, -0.7)) : 1);
+          camera.fov = (Math.atan(tan) * 360) / Math.PI;
+          camera.updateProjectionMatrix();
+          camera.position.set(c.x + Math.sin(tt * 0.19) * 0.25 * hh * steady, c.y + Math.sin(tt * 0.37) * 0.05 * hh, c.z);
+          camera.rotation.set(
+            Math.atan(tan * (1 - 2 * hor)) + (ny + breathY + Math.sin(tt * 37) * 0.002 * sh) * steady,
+            c.yaw + (nx + Math.sin(tt * 31) * 0.002 * sh) * steady,
+            c.roll + roll * steady,
+          );
+        }
         camera.updateMatrixWorld();
         camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
-        const focal = Hh / 2 / Math.tan((camFov * Math.PI) / 360);
+        const focal = Hh / 2 / Math.tan((camera.fov * Math.PI) / 360);
 
         /* ── uniforms ── */
         const dayK = day;
@@ -1756,7 +1883,7 @@ export const fountainShow: SceneDef = {
         (bu.uResolution.value as THREE.Vector2).set(W, Hh);
         (bu.uCamPos.value as THREE.Vector3).copy(camera.position);
         (bu.uCamBasis.value as THREE.Matrix3).setFromMatrix4(camera.matrixWorld);
-        const ty = Math.tan((camFov * Math.PI) / 360);
+        const ty = Math.tan((camera.fov * Math.PI) / 360);
         (bu.uTanHalf.value as THREE.Vector2).set(ty * aspect, ty);
         bu.tRefl.value = reflRT!.texture;
         bu.uDay.value = dayK;

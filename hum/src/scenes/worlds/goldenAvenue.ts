@@ -2,10 +2,11 @@ import * as THREE from 'three';
 import { FULLSCREEN_VERT } from '../../core/glsl';
 import { createFullscreenQuad, makeRenderTarget } from '../../core/sceneHelpers';
 import type { ParamDef, SceneDef } from '../../core/types';
-import { num } from '../../core/uniforms';
+import { bool, num } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
 import { DropTimer, TONEMAP_LIB, linColor, tempoRate } from '../nature/volume';
+import { Coverage, type Setup } from '../three/coverage';
 
 /**
  * Golden Avenue: walking slowly down an avenue of ginkgo trees in full autumn gold, painted.
@@ -35,11 +36,85 @@ import { DropTimer, TONEMAP_LIB, linColor, tempoRate } from '../nature/volume';
  * Palette roles: bg = the light (haze at the end of the avenue, highlights), accent = the gold
  * leaves, accent2 = the amber of shade and depth, fg = bark and shadow, muted = the path.
  */
+/*
+ * The camera setups of the directed camera (three/coverage.ts). The walk never stops: a setup is where the
+ * camera is carried on it. The trees are only planted ahead, so nothing looks further round than the rows do.
+ */
+type Cam =
+  | 'x' // metres off the middle of the path (the first row of trunks stands at 4.5, the second at 9.6)
+  | 'y' // height above the leaves
+  | 'yaw' // + turns left
+  | 'pitch' // + looks up
+  | 'fov'
+  | 'roll';
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // walking, at eye level
+    id: 'walk',
+    size: 2,
+    serves: { drift: 3, hush: 2, glow: 2, ache: 1 },
+    from: { x: -0.7, y: 1.62, yaw: -0.05, pitch: 0.1, fov: 56, roll: 0 },
+    to: { x: 0.5, yaw: 0.03 },
+  },
+  {
+    // the drop: down in the leaves, thrown back as the gust tears them up
+    id: 'carpet',
+    size: 1,
+    move: 'settle',
+    serves: { release: 3, fury: 2 },
+    from: { x: 0.5, y: 0.2, yaw: 0.02, pitch: 0.34, fov: 84, roll: -0.05 },
+    to: { x: 0.1, y: 0.42, pitch: 0.24, fov: 72, roll: 0 },
+  },
+  {
+    // a long lens closing on the light at the end, the trunks stacked flat either side
+    id: 'light',
+    size: 4,
+    move: 'creep',
+    serves: { held: 3, lift: 3, ache: 1 },
+    from: { x: 0, y: 1.3, yaw: 0, pitch: 0.035, fov: 30, roll: 0 },
+    to: { fov: 9, pitch: 0.012 },
+  },
+  {
+    // off the path among the trunks, which go by close to the lens
+    id: 'trunks',
+    size: 3,
+    serves: { ache: 3, rush: 3, drift: 2, fury: 1 },
+    from: { x: 7, y: 1.45, yaw: 0.5, pitch: 0.05, fov: 36, roll: 0 },
+    to: { x: 6.6, yaw: 0.34 },
+  },
+  {
+    // head back, the crowns closing over
+    id: 'crowns',
+    size: 4,
+    serves: { float: 3, glow: 3, reveal: 3, rush: 1 },
+    from: { x: 0.4, y: 1.5, yaw: 0.12, pitch: 0.92, fov: 62, roll: 0.1 },
+    to: { yaw: -0.08, pitch: 0.78, roll: -0.06 },
+  },
+  {
+    // looking down along the carpet, at the ones that have landed
+    id: 'fallen',
+    size: 5,
+    serves: { hush: 3, aftermath: 3, ache: 2, float: 1 },
+    from: { x: 1.6, y: 0.55, yaw: 0.12, pitch: -0.13, fov: 26, roll: 0 },
+    to: { x: 0.9, yaw: 0.06, y: 0.7, pitch: -0.1 },
+  },
+  {
+    // running along the foot of the first row, the trunks whipping past one side
+    id: 'edge',
+    size: 1,
+    serves: { fury: 3, rush: 2, reveal: 2, aftermath: 1, glow: 1 },
+    from: { x: -3.2, y: 0.75, yaw: -0.2, pitch: 0.2, fov: 70, roll: 0.09 },
+    to: { x: -2.6, y: 1, yaw: -0.1, pitch: 0.15, roll: 0.03 },
+  },
+];
+
 const params: ParamDef[] = [
   { id: 'leaves', label: 'Leaves in the air', group: 'Shape', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'canopy', label: 'Canopy fullness', group: 'Shape', type: 'number', min: 0.6, max: 1.4, step: 0.01, default: 1, hint: 'Size of the painted dabs in the trees' },
   { id: 'birch', label: 'Birch bark', group: 'Shape', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'Pale birch trunks with dark marks instead of dark bark' },
   { id: 'walk', label: 'Walk', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'How fast the camera walks down the avenue (follows the tempo)' },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: among the trunks in the verse, a long lens on the light through a build, down in the leaves for the drop' },
   { id: 'gust', label: 'Drop gust', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'The drop tears a storm of leaves off the ground toward you' },
   { id: 'shake', label: 'Kick shake', group: 'Reactivity', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Kicks shake leaves loose and pulse the light' },
   { id: 'glint', label: 'High glints', group: 'Reactivity', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Hats and air glint on the leaves' },
@@ -935,6 +1010,20 @@ export const goldenAvenue: SceneDef = {
      */
     const fromCanopy = (zNear: number, zFar: number, aboveFrame = rnd() < 0.35) => {
       const z = zNear + (zFar - zNear) * Math.pow(rnd(), 2.1);
+      if (directed) {
+        // the same, for a camera that may be anywhere: along a line through the frame, no higher than the crowns
+        const s = (rnd() * 2 - 1) * view.tanHalf * view.aspect * 1.15;
+        const u = aboveFrame ? view.tanHalf + (0.15 + rnd() * 0.9) / z : (rnd() * 2 - 1.15) * view.tanHalf;
+        ray.set(s, u, -1).applyQuaternion(camera.quaternion);
+        const d = ray.y > 0 ? Math.min(z, (9.5 - camera.position.y) / ray.y) : z;
+        spawn(
+          camera.position.x - camX + ray.x * d,
+          Math.max(0.35, camera.position.y + ray.y * d),
+          Math.min(-0.7, camera.position.z - camZ + ray.z * d),
+          (rnd() - 0.5) * 0.4, -0.2, (rnd() - 0.5) * 0.4, false,
+        );
+        return;
+      }
       const halfH = z * view.tanHalf;
       const x = (rnd() * 2 - 1) * halfH * view.aspect * 1.15;
       const yc = EYE + z * view.tanPitch;
@@ -997,6 +1086,10 @@ export const goldenAvenue: SceneDef = {
     let spawnAcc = 0;
     let gustAcc = 0;
     let camX = 0;
+    let camZ = 0;
+    const shots = new Coverage(SETUPS);
+    let directed = false;
+    const ray = new THREE.Vector3();
     let lift = 0;
     const view = { tanHalf: 0.55, tanPitch: 0.08, aspect: 16 / 9 };
     const skitA = new THREE.Vector2();
@@ -1041,7 +1134,7 @@ export const goldenAvenue: SceneDef = {
         const walkT = num(p, 'walk', 1) * (0.42 + 0.18 * rate + 0.35 * tension + 0.15 * intensity + 0.5 * gEnv) * (1 - 0.65 * hang) * (a.playing ? 1 : 0.4);
         walkSpeed = approach(walkSpeed, walkT, 0.8, dt);
         walk = (walk + walkSpeed * dt) % BIG;
-        const camZ = -(walk % PERIOD);
+        camZ = -(walk % PERIOD);
 
         // camera: eye height, a gentle meander, a footstep on each beat, looking up into the gust
         const camXNew = 0.35 * Math.sin(frame.time * 0.045) + 0.15 * Math.sin(frame.time * 0.11 + 1.3);
@@ -1058,6 +1151,16 @@ export const goldenAvenue: SceneDef = {
         const tanX0 = Math.tan((46 * Math.PI) / 360);
         const ty = Math.max(tanY0, tanX0 / Math.max(frame.aspect, 0.1));
         camera.fov = (Math.atan(Math.min(ty, 1.4)) * 360) / Math.PI;
+        directed = bool(p, 'shots');
+        if (directed) {
+          // carried on the walk: the meander, the footsteps and the gust's lift stay, smaller on a long lens
+          const c = shots.at(frame).pose;
+          const steady = Math.min(1, c.fov / 50);
+          camera.position.set(camX * steady + c.x, c.y + (bob + 0.15 * lift) * steady, camZ);
+          camera.rotation.set(c.pitch + 0.03 * lift * steady, c.yaw, c.roll + camera.rotation.z, 'YXZ');
+          const wide = frame.aspect < 1 ? Math.min(1.4, Math.pow(frame.aspect, -0.55)) : 1;
+          camera.fov = (Math.atan(Math.tan((c.fov * Math.PI) / 360) * wide) * 360) / Math.PI;
+        }
         camera.aspect = frame.aspect;
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
@@ -1223,7 +1326,8 @@ export const goldenAvenue: SceneDef = {
         dabMat.uniforms.uDabScale.value = num(p, 'canopy', 1) * (coarse ? 1.15 : 1);
 
         const lu = leafMat.uniforms;
-        (lu.uCamPos.value as THREE.Vector3).copy(camera.position);
+        // (the leaves ride with the walk, not with a camera set down beside it)
+        (lu.uCamPos.value as THREE.Vector3).set(camX, camera.position.y, camera.position.z);
         const focal = frame.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
         lu.uFocal.value = focal;
         lu.uFocus.value = 9;

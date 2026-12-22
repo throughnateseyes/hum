@@ -1,8 +1,9 @@
 import * as THREE from 'three';
 import { defineThreeScene } from '../../core/sceneHelpers';
-import { num } from '../../core/uniforms';
+import { bool, num } from '../../core/uniforms';
 import type { ParamDef } from '../../core/types';
 import { BACKDROP_VERT, approach, beatsPerSecond, isLightPalette, makeBackdrop, makeMaterial, Spring, stepDt, syncMaterial } from '../three/common';
+import { Coverage, type Setup } from '../three/coverage';
 
 /*
  * Orrery: something vast turns in the sky, and it is looking at you. The feeling is sacred awe, the
@@ -47,9 +48,85 @@ const SPIN_BARS = [4, 2, 8, 1, 16]; // bars per turn of a band about its own axi
 const TUMBLE_BARS = [16, 8, 32, 6, 12]; // bars per turn about a diameter
 const R_EXT = 1.66; // object extent incl. eyes
 
+/*
+ * The camera setups of the directed camera (three/coverage.ts). The object is real 3D; the witness's
+ * ledge and the sea are one painted layer in front of it and the sky one behind, so a setup places all
+ * three: it frames the object, says where the witness's feet stand and how large they are, and how
+ * far the sky has turned. Moving each by its own amount is what gives the shots their depth.
+ */
+type Cam =
+  | 'near' // how far away the object is, against the plain framing (1); smaller is closer
+  | 'fov' // the lens: long is flat and calm, wide is close and towering
+  | 'el' // the camera's height on its orbit (radians, below 0 looks up)
+  | 'az'
+  | 'roll'
+  | 'ox' // where the object's centre sits: x as a share of the frame's width, y of its height
+  | 'oy'
+  | 'fx' // where the witness stands on screen, the same way
+  | 'fy'
+  | 'fs' // how large the witness, the ledge and the sea are, against the plain framing
+  | 'sky' // how far up the sky the camera has turned
+  | 'sink'; // how much the object still sinks into the sea in the quiet
+
+const SETUPS: Setup<Cam>[] = [
+  {
+    // the whole thing over the sea, the witness small beside it
+    id: 'vigil',
+    size: 2,
+    serves: { drift: 3, reveal: 3, aftermath: 3, hush: 2, glow: 2 },
+    from: { near: 1.12, fov: 32, el: 0, az: 0, roll: 0, ox: -0.05, oy: 0.06, fx: 0.24, fy: -0.2, fs: 1, sky: 0, sink: 1 },
+    to: { near: 0.94, ox: -0.02, fx: 0.27, fy: -0.21, fs: 1.1 },
+  },
+  {
+    // beside the witness: their back to us, what they are looking at too big for the frame
+    id: 'witness',
+    size: 3,
+    serves: { ache: 3, hush: 3, drift: 2, float: 2, aftermath: 2, reveal: 1, glow: 1 },
+    from: { near: 0.66, fov: 32, el: -0.12, az: 0.1, roll: 0, ox: 0.13, oy: 0.2, fx: -0.27, fy: -0.36, fs: 6.4, sky: 0.12, sink: 0 },
+    to: { near: 0.6, ox: 0.1, fx: -0.22, fs: 7.2 },
+  },
+  {
+    // the slow walk into the great eye; the sea and the witness fall away under the frame
+    id: 'eye',
+    size: 5,
+    move: 'creep',
+    serves: { held: 3, lift: 3, ache: 2 },
+    from: { near: 0.86, fov: 32, el: 0, az: 0, roll: 0, ox: 0, oy: 0.05, fx: 0.27, fy: -0.26, fs: 1.3, sky: 0.02, sink: 1 },
+    to: { near: 0.24, oy: 0, fx: 0.75, fy: -1.15, fs: 4, sky: 0.1, sink: 0 },
+  },
+  {
+    // the drop: the smallest the witness ever is, under the largest thing there is
+    id: 'colossus',
+    size: 1,
+    move: 'settle',
+    serves: { release: 3, glow: 2, fury: 1, aftermath: 1 },
+    from: { near: 0.5, fov: 50, el: -0.2, az: 0, roll: 0, ox: 0, oy: 0.2, fx: 0.3, fy: -0.37, fs: 0.75, sky: 0.14, sink: 0 },
+    to: { near: 0.68, oy: 0.17, fx: 0.27, fy: -0.335, fs: 0.5 },
+  },
+  {
+    // underneath, the bands turning overhead
+    id: 'under',
+    size: 3,
+    serves: { fury: 3, rush: 3, glow: 2, float: 2, release: 1 },
+    from: { near: 0.6, fov: 74, el: -0.95, az: -0.25, roll: -0.1, ox: 0.04, oy: 0.1, fx: 0, fy: -2.5, fs: 2, sky: 0.45, sink: 0 },
+    to: { near: 0.52, az: 0.25, roll: 0.08, ox: -0.04 },
+  },
+  {
+    // along the bands, one small eye after another
+    id: 'bands',
+    size: 5,
+    serves: { fury: 3, float: 3, rush: 2, glow: 1 },
+    from: { near: 0.34, fov: 40, el: 0.14, az: 0.5, roll: 0.16, ox: -0.46, oy: -0.3, fx: 0, fy: -2.5, fs: 3, sky: 0.2, sink: 0 },
+    to: { ox: -0.3, oy: -0.42, az: 0.75 },
+  },
+];
+/** how far the witness's feet are above the sea's edge in the plain framing (share of the height) */
+const LEDGE_UP = 0.075;
+
 const params: ParamDef[] = [
   { id: 'size', label: 'Size', group: 'Shape', type: 'number', min: 0.7, max: 1.2, step: 0.01, default: 1 },
   { id: 'rings', label: 'Rings', group: 'Shape', type: 'number', min: 3, max: 5, step: 1, default: 5 },
+  { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: beside the witness in the verse, into the eye through a build, a huge wide on the drop' },
   { id: 'turn', label: 'Turn speed', group: 'Motion', type: 'number', min: 0.25, max: 2, step: 0.01, default: 1, hint: 'Multiplies every band clock (they stay locked to the tempo)' },
   { id: 'tick', label: 'Kick tick', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6, hint: 'Each kick ticks the bands forward like an escapement' },
   { id: 'blink', label: 'Blink ripples', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.8, hint: 'Hats, snares and kicks ripple blinks round their own band' },
@@ -323,10 +400,11 @@ void main() {
 const BG_FRAG = /* glsl */ `
 uniform vec3 uSkyTop, uSkyLow, uCloudLit, uCloudShade, uGlow, uDark;
 uniform vec2 uSun, uLdir, uPar;
+uniform float uSkyUp;
 uniform vec3 uObj; // object centre (aspect units) and radius
 uniform float uCover, uDarkAmt, uRays, uBurstT, uBurstA, uRel, uOpenSky, uWind, uDraw, uT;
 void main() {
-  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) + vec2(0.0, uSkyUp);
   vec3 col = mix(uSkyLow, uSkyTop, smoothstep(-0.1, 0.55, p.y));
   float sd = length(p - uSun);
   col += uGlow * (exp(-sd * 1.6) * 0.3 + exp(-sd * 7.0) * 0.35);
@@ -382,6 +460,7 @@ const FRONT_FRAG = /* glsl */ `
 uniform vec3 uCloudLit, uCloudShade, uRock, uRockLit, uFigure, uDark, uGlow;
 uniform vec2 uLdir, uLedge, uPar;
 uniform vec3 uObj;
+uniform vec3 uView; // the painted front layer on screen: p * z + xy is where a pixel falls in it
 uniform float uSeaTop, uVeil, uWind, uDarkAmt, uArms, uFig, uT;
 vec4 over(vec4 acc, vec3 c, float a) {
   return vec4(c * a + acc.rgb * (1.0 - a), a + acc.a * (1.0 - a));
@@ -391,9 +470,38 @@ float capsule(vec2 p, vec2 a, vec2 b, float r) {
   float h = clamp(dot(pa, ba) / dot(ba, ba), 0.0, 1.0);
   return length(pa - ba * h) - r;
 }
+float smin(float a, float b, float k) {
+  float h = max(k - abs(a - b), 0.0) / k;
+  return min(a, b) - h * h * k * 0.25;
+}
+/** the witness seen from close by: a person from behind in a long coat, head back a little, the hem in the wind */
+float person(vec2 f) {
+  float low = max(0.62 - f.y, 0.0);
+  vec2 b = f - vec2(low * low * (0.10 + 0.05 * sin(uWind * 2.3 + f.y * 5.0)), 0.0);
+  // the coat: narrow at the neck, square at the shoulder, in at the waist, out at the hem
+  float w = mix(0.128, 0.074, smoothstep(0.24, 0.55, b.y));
+  w = mix(w, 0.112, smoothstep(0.55, 0.73, b.y));
+  w = mix(w, 0.03, smoothstep(0.745, 0.83, b.y));
+  float hem = 0.235 + 0.012 * sin(b.x * 38.0 + uWind * 1.7);
+  float coat = max((abs(b.x) - w) * 0.85, max(b.y - 0.83, hem - b.y));
+  float vent = max(abs(b.x - 0.01) - 0.05 * max(0.36 - b.y, 0.0), b.y - 0.36);
+  float d = max(coat, -vent);
+  vec2 h = f - vec2(-0.004, 0.9);
+  d = smin(d, (length(h / vec2(0.05, 0.063)) - 1.0) * 0.05, 0.02);
+  d = min(d, capsule(f, vec2(0.0, 0.79), vec2(-0.002, 0.86), 0.026));
+  // arms: at the sides, thrown up on the drop
+  vec2 eL = mix(vec2(-0.114, 0.6), vec2(-0.2, 0.86), uArms), eR = mix(vec2(0.117, 0.6), vec2(0.2, 0.86), uArms);
+  vec2 hL = mix(vec2(-0.102, 0.46), vec2(-0.27, 1.06), uArms), hR = mix(vec2(0.108, 0.46), vec2(0.27, 1.06), uArms);
+  d = smin(d, min(capsule(f, vec2(-0.086, 0.735), eL, 0.03), capsule(f, vec2(0.086, 0.735), eR, 0.03)), 0.025);
+  d = min(d, min(capsule(f, eL, hL, 0.024), capsule(f, eR, hR, 0.024)));
+  // legs and boots
+  d = min(d, min(capsule(f, vec2(-0.04, 0.3), vec2(-0.046, 0.03), 0.028), capsule(f, vec2(0.04, 0.3), vec2(0.05, 0.03), 0.028)));
+  d = min(d, min(capsule(f, vec2(-0.046, 0.018), vec2(-0.064, 0.016), 0.022), capsule(f, vec2(0.05, 0.018), vec2(0.07, 0.016), 0.022)));
+  return d;
+}
 void main() {
-  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0);
-  float px = 1.0 / uResolution.y;
+  vec2 p = (vUv - 0.5) * vec2(uAspect, 1.0) * uView.z + uView.xy;
+  float px = uView.z / uResolution.y;
   vec4 acc = vec4(0.0);
   vec3 shade = mix(uCloudShade, uDark, uDarkAmt * 0.6);
 
@@ -414,6 +522,9 @@ void main() {
   float rockD = max(max(lp.y - edgeN - s * 0.02 * sin(lp.x * 90.0), abs(lp.x + s * 0.5 + lp.y * 0.3) - width), -lp.y - 0.25);
   float ra = 1.0 - smoothstep(-px, px, rockD);
   float facet = tnoise(lp * vec2(50.0, 26.0)) + 0.5 * tnoise(lp * 120.0);
+  float close = smoothstep(0.6, 0.3, uView.z); // the camera is standing by the witness
+  // up close the crag has strata and grit
+  facet += close * ((tnoise(vec2(lp.x * 90.0 + lp.y * 260.0, lp.y * 420.0 - lp.x * 60.0)) - 0.5) * 0.9 + (tnoise(lp * vec2(700.0, 1100.0)) - 0.5) * 0.6);
   float rlit = clamp(0.35 + dot(normalize(vec2(lp.x + s * 0.5, 0.25)), uLdir) * 0.5 + (facet - 0.75) * 0.6, 0.0, 1.0);
   vec3 rock = mix(uRock, uRockLit, rlit);
   rock = mix(rock, uCloudLit, smoothstep(-0.05, -0.16, lp.y) * 0.6); // aerial fade into the sea
@@ -441,8 +552,10 @@ void main() {
   vec2 hR = mix(vec2(0.14, 0.3), vec2(0.42, 1.18), uArms);
   d = min(d, capsule(f, sh + vec2(-0.08, 0.0), hL, 0.045));
   d = min(d, capsule(f, sh + vec2(0.08, 0.0), hR, 0.045));
+  if (close > 0.5) d = person(f);
   float fa = 1.0 - smoothstep(-px / s, px / s, d);
-  acc = over(acc, uFigure, fa);
+  // light comes round the edges of someone standing in front of it
+  acc = over(acc, mix(uFigure, uRockLit, close * 0.4 * smoothstep(-0.022, 0.0, d)), fa);
 
   // one wisp in front of the rock's foot
   float wn = tfbm(p * vec2(3.0, 9.0) + vec2(uWind * 0.08, 5.0), 4) * 0.5 + 0.5;
@@ -637,6 +750,7 @@ export const orrery = defineThreeScene({
         uBurstA: { value: 0 },
         uRel: { value: 0 },
         uOpenSky: { value: 0 },
+        uSkyUp: { value: 0 },
         uWind: { value: 0 },
         uDraw: { value: 0 },
         uT: { value: 0 },
@@ -656,7 +770,8 @@ export const orrery = defineThreeScene({
         uGlow: bgMat.uniforms.uGlow,
         uLdir: bgMat.uniforms.uLdir,
         uPar: bgMat.uniforms.uPar,
-        uObj: bgMat.uniforms.uObj,
+        uObj: { value: new THREE.Vector3() },
+        uView: { value: new THREE.Vector3(0, 0, 1) },
         uWind: bgMat.uniforms.uWind,
         uDarkAmt: bgMat.uniforms.uDarkAmt,
         uT: bgMat.uniforms.uT,
@@ -728,6 +843,8 @@ export const orrery = defineThreeScene({
     const camLocal = new THREE.Vector3();
     const inv = new THREE.Matrix4();
     const c1 = new THREE.Color();
+    const shots = new Coverage(SETUPS, 1.2);
+    const frontView = new THREE.Vector3(0, 0, 1);
     const WHITE = new THREE.Color(1, 1, 1);
     const BLACK = new THREE.Color(0, 0, 0);
 
@@ -767,12 +884,47 @@ export const orrery = defineThreeScene({
         const dist = R_EXT / (tanH * fit);
         const hh = dist * tanH;
         const sway = Math.sin(frame.time * 0.05) * 0.12;
-        camera.position.set(sway, 0, dist);
-        camera.lookAt(sway * 0.6, 0, 0);
         const sink = (1 - Math.min(1, awake * 1.4)) * 0.42 + halo * -0.08;
         group.position.set(0, k * hh - sink + Math.sin(frame.time * 0.31) * 0.03, 0);
         group.scale.setScalar(size);
         const seaTop = asp >= 1 ? -0.27 : -0.27 - (1 - asp) * 0.12;
+        const ledgeX = asp >= 1 ? 0.26 * asp : 0.14 * asp;
+        const ledgeY = seaTop + LEDGE_UP;
+        // the plain framing, or the directed camera's shot
+        let halfH = hh; // half the frame's height at the object, world units
+        let skyUp = 0;
+        let seaY = seaTop * 2 * hh;
+        frontView.set(0, 0, 1);
+        camera.up.set(0, 1, 0);
+        if (bool(p, 'shots')) {
+          const c = shots.at(frame).pose;
+          const tan = Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
+          halfH = (R_EXT / fit) * c.near;
+          const D = halfH / tan;
+          camera.fov = c.fov;
+          const az = c.az + sway * 0.12;
+          tmpV.set(Math.sin(az) * Math.cos(c.el), Math.sin(c.el), Math.cos(az) * Math.cos(c.el));
+          camera.position.copy(group.position).addScaledVector(tmpV, D);
+          camera.up.set(Math.sin(c.roll), Math.cos(c.roll), 0);
+          camera.lookAt(group.position);
+          camera.updateProjectionMatrix();
+          // slide the picture instead of turning the camera, so the object keeps its shape off centre
+          const oy = c.oy - (c.sink * sink) / (2 * halfH);
+          camera.projectionMatrix.elements[8] = -2 * c.ox;
+          camera.projectionMatrix.elements[9] = -2 * oy;
+          camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
+          const z = 1 / c.fs;
+          frontView.set(ledgeX - c.fx * asp * z, ledgeY - c.fy * z, z);
+          skyUp = c.sky;
+          // where the sea's edge crosses the object
+          seaY = group.position.y + (c.fy - LEDGE_UP * c.fs - oy) * 2 * halfH;
+        } else {
+          camera.fov = 32;
+          camera.position.set(sway, 0, dist);
+          camera.lookAt(sway * 0.6, 0, 0);
+          camera.updateProjectionMatrix();
+        }
+        camera.updateMatrixWorld();
 
         /* clocks: integrated, so speed changes never jump */
         const bps = beatsPerSecond(frame);
@@ -937,7 +1089,7 @@ export const orrery = defineThreeScene({
         metalU.uHazeCol.value.copy(cLit).lerp(skyLow, 0.5);
         metalU.uHaze.value = 0.08 + (1 - awake) * 0.22 + tens * 0.05;
         // the sea's top edge in world units, so bands dipping into it fade
-        metalU.uSeaY.value = seaTop * 2 * hh;
+        metalU.uSeaY.value = seaY;
 
         // eyes and paper
         eyeCols.uSclera.value.copy(pal.bg).lerp(WHITE, light ? 0.3 : 0.0);
@@ -952,8 +1104,9 @@ export const orrery = defineThreeScene({
         tmpV.copy(group.position).project(camera);
         const ox = tmpV.x * 0.5 * asp;
         const oy = tmpV.y * 0.5;
-        const orad = ((R_EXT * size) / hh) * 0.5;
-        (bu.uObj.value as THREE.Vector3).set(ox, oy, orad);
+        const orad = ((R_EXT * size) / halfH) * 0.5;
+        (bu.uObj.value as THREE.Vector3).set(ox, oy + skyUp, orad);
+        bu.uSkyUp.value = skyUp;
         (bu.uSun.value as THREE.Vector2).set(lx * 0.75 * Math.max(asp, 0.8), 0.32 + ly * 0.3);
         (bu.uLdir.value as THREE.Vector2).set(lx, ly).normalize();
         (bu.uPar.value as THREE.Vector2).set(-sway * 0.4, Math.sin(frame.time * 0.07) * 0.02);
@@ -975,8 +1128,9 @@ export const orrery = defineThreeScene({
         const fu = frontMat.uniforms;
         fu.uSeaTop.value = seaTop;
         fu.uVeil.value = (1 - Math.min(1, awake * 1.5)) * cloudP * 1.4 + tens * 0.2;
-        const lxScr = asp >= 1 ? 0.26 * asp : 0.14 * asp;
-        (fu.uLedge.value as THREE.Vector2).set(lxScr, seaTop + 0.075);
+        (fu.uObj.value as THREE.Vector3).set(ox * frontView.z + frontView.x, oy * frontView.z + frontView.y, orad * frontView.z);
+        (fu.uView.value as THREE.Vector3).copy(frontView);
+        (fu.uLedge.value as THREE.Vector2).set(ledgeX, ledgeY);
         fu.uFig.value = asp >= 1 ? 0.032 : 0.032 - (1 - asp) * 0.02;
         fu.uArms.value = THREE.MathUtils.clamp(rel * 1.6 - 0.2, 0, 1);
         // the witness is a dark silhouette in the white world, a figure caught in the glow at night
