@@ -90,30 +90,31 @@ export function preferredTransitions(plan: VideoPlan | null | undefined): Transi
 
 /** how well each finish suits a style family */
 const BY_STYLE: Record<StyleId, Partial<Record<FinishId, number>>> = {
-  world: { ink: 1.0, film: 0.8, hand: 0.8, riso: 0.3 },
-  light: { film: 1.2, clean: 0.6, tape: 0.3 },
-  particles: { film: 0.8, clean: 0.7, tape: 0.4 },
-  form: { clean: 0.9, film: 0.6, tape: 0.4 },
+  world: { cinema: 1.0, ink: 1.0, film: 0.8, hand: 0.8, riso: 0.3 },
+  light: { film: 1.2, cinema: 0.8, clean: 0.6, tape: 0.3 },
+  particles: { film: 0.8, clean: 0.7, cinema: 0.6, tape: 0.4 },
+  form: { cinema: 1.2, clean: 0.9, film: 0.6, tape: 0.4 },
   print: { riso: 1.3, hand: 0.9, ink: 0.3 },
   type: { riso: 1.0, hand: 0.6, clean: 0.5, tape: 0.4 },
   data: { tape: 1.0, clean: 0.8, film: 0.2 },
-  photo: { film: 1.1, tape: 0.6, riso: 0.5 },
+  photo: { film: 1.1, cinema: 1.0, tape: 0.6, riso: 0.5 },
   board: { clean: 1.0, tape: 0.6, riso: 0.4 },
 };
 
 /** song words that pull toward a finish */
 const BY_WORD: [string[], Partial<Record<FinishId, number>>][] = [
   [['lofi', 'lo-fi', 'retro', 'vhs', 'gritty', 'grunge', 'vaporwave', 'synthwave', '80s', '90s'], { tape: 0.9, film: 0.3 }],
-  [['cinematic', 'nostalgic', 'warm', 'romantic', 'melancholic', 'bittersweet', 'wistful', 'soul', 'folk', 'jazz'], { film: 0.7 }],
+  [['cinematic', 'nostalgic', 'warm', 'romantic', 'melancholic', 'bittersweet', 'wistful', 'soul', 'folk', 'jazz'], { film: 0.7, cinema: 0.3 }],
   [['calm', 'tender', 'spacious', 'acoustic', 'piano', 'ambient', 'sad', 'minimal', 'meditative', 'classical'], { ink: 0.7, film: 0.2 }],
   [['playful', 'happy', 'bouncy', 'indie', 'upbeat', 'punk', 'quirky', 'pop', 'joyful'], { riso: 0.7, hand: 0.5 }],
   [['aggressive', 'heavy', 'dubstep', 'techno', 'glitch', 'industrial', 'metal', 'menacing'], { tape: 0.6, clean: 0.4, ink: -0.8 }],
-  [['euphoric', 'energetic', 'electronic', 'house', 'trance', 'futuristic', 'driving'], { clean: 0.5, film: 0.2 }],
+  [['euphoric', 'energetic', 'electronic', 'house', 'trance', 'futuristic', 'driving'], { clean: 0.5, cinema: 0.25, film: 0.2 }],
 ];
 
 /** a type pairing per finish, starting with one of the lyric type families */
 const TYPE_HINT: Record<FinishId, [soft: string, hard: string]> = {
   clean: ['grotesk, light weight, generous spacing', 'grotesk, heavy, tight'],
+  cinema: ['grotesk, light, generous spacing', 'grotesk, bold, wide tracking'],
   film: ['serif display, italic captions', 'condensed grotesk, wide tracking'],
   riso: ['grotesk, bold and tight', 'condensed, poster weight'],
   ink: ['serif, light, lots of air', 'serif, bold brush accents'],
@@ -123,6 +124,7 @@ const TYPE_HINT: Record<FinishId, [soft: string, hard: string]> = {
 
 const WHY: Record<FinishId, string> = {
   clean: 'kept clean and sharp',
+  cinema: 'graded like one film',
   film: 'shot on 16mm film',
   riso: 'printed in riso inks',
   ink: 'painted in ink wash',
@@ -139,7 +141,7 @@ const SOFT = ['melancholic', 'heartbroken', 'tender', 'dreamy', 'wistful', 'calm
  */
 export function localDirection(a: TrackAnalysis, looks: (Preset | undefined)[], seed = 0): Direction {
   const words = [...a.tags, a.character?.mood ?? '', a.character?.genre ?? ''].map((w) => w.toLowerCase());
-  const score: Record<FinishId, number> = { clean: 0.2, film: 0.3, riso: 0, ink: 0, tape: 0, hand: 0.15 };
+  const score: Record<FinishId, number> = { clean: 0.2, film: 0.3, riso: 0, ink: 0, tape: 0, hand: 0.15, cinema: 0.1 };
   // the worlds the video lives in: each section's look counts, the first (most used) a little more
   const styles = new Map<StyleId, number>();
   looks.forEach((p) => p && styles.set(lookStyle(p), (styles.get(lookStyle(p)) ?? 0) + 1));
@@ -169,6 +171,7 @@ export function localDirection(a: TrackAnalysis, looks: (Preset | undefined)[], 
   const soft = SOFT.includes(m) || ar < 0.3;
   const hard = !soft && ar > 0.62;
   let transitions: TransitionSetId = FINISH_MOTION[finish];
+  if (finish === 'cinema') transitions = hard ? 'kinetic' : soft ? 'soft' : 'film';
   if (finish === 'clean') transitions = hard ? 'kinetic' : soft ? 'soft' : 'graphic';
   if (finish === 'hand') transitions = soft ? 'organic' : 'graphic';
   const main = looks.find(Boolean);

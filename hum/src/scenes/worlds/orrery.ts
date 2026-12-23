@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { defineThreeScene } from '../../core/sceneHelpers';
 import { bool, num } from '../../core/uniforms';
-import type { ParamDef } from '../../core/types';
+import type { ParamDef, TrackAnalysis } from '../../core/types';
 import { BACKDROP_VERT, approach, beatsPerSecond, isLightPalette, makeBackdrop, makeMaterial, Spring, stepDt, syncMaterial } from '../three/common';
 import { Coverage, type Setup } from '../three/coverage';
+import { Story, storyAt, type StoryNow } from '../three/story';
 
 /*
  * Orrery: something vast turns in the sky, and it is looking at you. The feeling is sacred awe, the
@@ -29,6 +30,12 @@ import { Coverage, type Setup } from '../three/coverage';
  * plane like a halo, spinning faster, every small eye turning to the centre, the clouds darkening
  * and drawing in. The drop opens the great eye wide, throws the rings onto wild new axes and bursts
  * a ring of light through the cloud; the release keeps the glow while they spin down.
+ *
+ * The Story setting: it wakes, once, across the song. Before dawn the bands lie folded flat as a plate round a
+ * shut eye, tarnished, half sunk in dark cloud. Band by band, from the innermost out, they lift out of the
+ * fold and their eyes open while day comes; the great eye opens on the drops, and at the peak everything is
+ * awake, polished and in full light. Then the eyes shut again from the outside in, the bands close into one
+ * ring, and it draws away into an evening sky until it is a small sun over the witness.
  *
  * Palette roles: bg = bright cloud white (and the paper, the sclera), muted = cloud shadow and rock,
  * fg = the dark of pupils and the figure, accent = rose-gold metal, accent2 = iris blue.
@@ -127,6 +134,7 @@ const params: ParamDef[] = [
   { id: 'size', label: 'Size', group: 'Shape', type: 'number', min: 0.7, max: 1.2, step: 0.01, default: 1 },
   { id: 'rings', label: 'Rings', group: 'Shape', type: 'number', min: 3, max: 5, step: 1, default: 5 },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: beside the witness in the verse, into the eye through a build, a huge wide on the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'It wakes once across the song: folded and shut before dawn, a ring of eyes opening at a time, all awake at the peak, then it closes and withdraws' },
   { id: 'turn', label: 'Turn speed', group: 'Motion', type: 'number', min: 0.25, max: 2, step: 0.01, default: 1, hint: 'Multiplies every band clock (they stay locked to the tempo)' },
   { id: 'tick', label: 'Kick tick', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6, hint: 'Each kick ticks the bands forward like an escapement' },
   { id: 'blink', label: 'Blink ripples', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.8, hint: 'Hats, snares and kicks ripple blinks round their own band' },
@@ -214,6 +222,9 @@ uniform float uRipT[${MAX_RINGS}];
 uniform float uRipA[${MAX_RINGS}];
 uniform float uRings, uInward, uBlinkAmt, uIdleT, uSmallOpen;
 uniform vec3 uCenter;
+#ifdef STORY
+uniform float uAwake[${MAX_RINGS}];
+#endif
 varying vec2 vQ;
 varying vec3 vN;
 varying vec3 vT;
@@ -255,6 +266,10 @@ void main() {
   float ph = fract(uIdleT / P + aEye.z * 7.31);
   float idle = exp(-pow((ph - 0.5) / 0.018, 2.0));
   vBlink = clamp(max(rip * uBlinkAmt, idle), 0.0, 1.0);
+  #ifdef STORY
+  // a band's eyes open one here, one there
+  vBlink = 1.0 - (1.0 - vBlink) * smoothstep(aEye.z * 0.6, aEye.z * 0.6 + 0.4, uAwake[ri]);
+  #endif
   vTint = aEye.w;
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -602,6 +617,161 @@ function bandGeometry(R: number) {
   return new THREE.LatheGeometry(pts, 200);
 }
 
+/* ───────── waking (the Story setting) ───────── */
+
+const clamp01 = (x: number) => Math.min(1, Math.max(0, x));
+const ease = THREE.MathUtils.smoothstep;
+/** how far the song has come when each band starts to wake, outermost first in the list, last to wake */
+const WAKES = [0.8, 0.52, 0.38, 0.24, 0.1];
+/**
+ * How far it has woken: a slow climb, and a stride at every strong drop. It is all the way there early in the
+ * part the song was building to, even if strong drops are still to come.
+ */
+function comeOf(n: StoryNow): number {
+  if (!n.turnsInAll) return 1 - (1 - n.rise) * Math.pow(0.7, n.turns);
+  return Math.max(0.62 * n.rise + 0.38 * (n.turns / n.turnsInAll), ease(n.peak, 0, 0.25));
+}
+/** 0 a band folded away with its eyes shut, 1 awake. They shut again from the outside in */
+const wakeOf = (i: number, come: number, fall: number) => ease(come, WAKES[i], WAKES[i] + 0.16) * (1 - ease(fall, 0.05 + i * 0.09, 0.22 + i * 0.09));
+/** a steady 0..1 for a pair of numbers */
+const dice = (a: number, b: number) => {
+  const x = Math.sin(a * 127.1 + b * 311.7 + 74.7) * 43758.5453;
+  return x - Math.floor(x);
+};
+
+/**
+ * How far the clockwork has turned by any moment of the song (in turns of a band that goes round once a beat
+ * at full speed): the same speeds the live clocks run at, added up ahead from the analysis, so the bands stand
+ * where they should wherever the song is picked up.
+ */
+interface Clockwork {
+  wound: Float32Array;
+  kicks: number[];
+}
+const works = new WeakMap<TrackAnalysis, Clockwork>();
+const STEPS = 1024;
+function clockwork(a: TrackAnalysis): Clockwork {
+  let c = works.get(a);
+  if (!c) {
+    const wound = new Float32Array(STEPS + 1);
+    const n = a.energyCurve.length;
+    const step = (a.duration / STEPS) * (Math.max(50, a.bpm || 120) / 60);
+    for (let i = 1; i <= STEPS; i++) {
+      const e = n ? a.energyCurve[Math.min(n - 1, Math.floor(((i - 0.5) / STEPS) * n))] : 0.5;
+      wound[i] = wound[i - 1] + step * (0.04 + 0.96 * Math.pow(clamp01(e), 1.4));
+    }
+    c = { wound, kicks: a.layers?.kick ?? [] };
+    works.set(a, c);
+  }
+  return c;
+}
+function woundAt(c: Clockwork, a: TrackAnalysis, t: number, burst: number): number {
+  const x = clamp01(t / Math.max(0.01, a.duration)) * STEPS;
+  const i = Math.min(STEPS - 1, Math.floor(x));
+  let w = c.wound[i] + (c.wound[i + 1] - c.wound[i]) * (x - i);
+  const bps = Math.max(50, a.bpm || 120) / 60;
+  for (const d of a.drops) {
+    // winding up through the last seconds before a drop, thrown on by it
+    w += bps * 1.2 * (6 / 2.6) * Math.pow(clamp01(1 - (d - t) / 6), 2.6);
+    if (t > d) w += (bps * 3.5 * burst * (1 - Math.exp(-0.45 * (t - d)))) / 0.45;
+  }
+  return w;
+}
+
+/** where a band's axis points while `by` drops have gone by */
+const axisX = (i: number, by: number) => (dice(i, by) * 2 - 1) * 1.5;
+const axisZ = (i: number, by: number) => (dice(i + 9, by) * 2 - 1) * 1.3;
+/** asleep: folded flat and standing on edge, a column of shut eyes down the front */
+const PLATE = new THREE.Quaternion().setFromEuler(new THREE.Euler(0, 0.36, Math.PI / 2 - 0.1, 'YXZ'));
+/** lined up under a build */
+const LINED = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.05, 0, 0));
+const ACROSS = new THREE.Vector3(1, 0, 0);
+/** at the end: one ring, face on */
+const RING = new THREE.Quaternion().setFromEuler(new THREE.Euler(Math.PI / 2 - 0.12, 0, 0));
+
+/**
+ * How the bands leave the fold and go back into it. A band only tumbles as far as it is awake, so `tumbled`
+ * is added up ahead with that in it. There are two ways round between any two poses, and taking the shorter one
+ * frame by frame would flip a half unfolded band over, so the way each band goes is settled once, from
+ * how it stands halfway: `out` for leaving the fold, `back` for closing, `lined` for lining up before each drop.
+ */
+interface Folding {
+  burst: number;
+  turn: number;
+  tumbled: Float32Array[];
+  out: number[];
+  back: number[];
+  /** [drop][band] */
+  lined: number[][];
+}
+const foldings = new WeakMap<TrackAnalysis, Folding>();
+function foldingOf(a: TrackAnalysis, burst: number, turn: number): Folding {
+  const had = foldings.get(a);
+  if (had && had.burst === burst && had.turn === turn) return had;
+  const c = clockwork(a);
+  const fold: Folding = { burst, turn, tumbled: [], out: [], back: [], lined: a.drops.map(() => []) };
+  const stories: StoryNow[] = [];
+  const wound: number[] = [];
+  for (let k = 0; k <= STEPS; k++) {
+    const t = (k / STEPS) * a.duration;
+    stories.push(storyAt(a, t));
+    wound.push(woundAt(c, a, t, burst));
+  }
+  const q = new THREE.Quaternion();
+  const e = new THREE.Euler();
+  for (let i = 0; i < MAX_RINGS; i++) {
+    const roll = new Float32Array(STEPS + 1);
+    let mid = -1;
+    let shut = -1;
+    for (let k = 1; k <= STEPS; k++) {
+      const up = wakeOf(i, comeOf(stories[k]), stories[k].fall);
+      roll[k] = roll[k - 1] + ((wound[k] - wound[k - 1]) * turn * up) / (4 * TUMBLE_BARS[i]);
+      if (mid < 0 && up >= 0.5) mid = k;
+      if (shut < 0 && mid >= 0 && stories[k].fall > 0 && up < 0.5) shut = k;
+    }
+    const pose = (k: number) => {
+      const t = (k / STEPS) * a.duration;
+      const by = a.drops.filter((d) => d <= t).length;
+      return q.setFromEuler(e.set(axisX(i, by), 0, axisZ(i, by))).multiply(new THREE.Quaternion().setFromAxisAngle(ACROSS, tumbleAngle(i, roll[k])));
+    };
+    const side = (k: number, home: THREE.Quaternion) => (k >= 0 && pose(k).dot(home) < 0 ? -1 : 1);
+    fold.tumbled.push(roll);
+    fold.out.push(side(mid, PLATE));
+    fold.back.push(side(shut, RING));
+    a.drops.forEach((d, j) => {
+      const k = Math.round(clamp01((d - 3) / a.duration) * STEPS);
+      const { fall } = stories[k];
+      const up = wakeOf(i, comeOf(stories[k]), fall);
+      turnTo(pose(k), fall > 0 ? RING : PLATE, 1 - up * up * (3 - 2 * up), fall > 0 ? fold.back[i] : fold.out[i]);
+      fold.lined[j].push(q.dot(LINED) < 0 ? -1 : 1);
+    });
+  }
+  foldings.set(a, fold);
+  return fold;
+}
+/** the tumble in radians, from turns wound */
+const tumbleAngle = (i: number, turns: number) => (dice(i, 47) + turns * (i % 3 ? 1 : -1)) * Math.PI * 2;
+/** turn q towards `to` by k, going the way round that `side` says even when it is the longer one */
+function turnTo(q: THREE.Quaternion, to: THREE.Quaternion, k: number, side: number) {
+  const cos = THREE.MathUtils.clamp(q.dot(to) * side, -1, 1);
+  const angle = Math.acos(cos);
+  const sin = Math.sin(angle);
+  const far = sin < 1e-3 ? k : Math.sin(angle * k) / sin;
+  const near = sin < 1e-3 ? 1 - k : Math.sin(angle * (1 - k)) / sin;
+  q.set(q.x * near + to.x * far * side, q.y * near + to.y * far * side, q.z * near + to.z * far * side, q.w * near + to.w * far * side).normalize();
+}
+/** how many of a sorted list of times have gone by */
+function countBefore(list: number[], t: number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] <= t) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
 export const orrery = defineThreeScene({
   id: 'orrery',
   name: 'Orrery',
@@ -682,6 +852,7 @@ export const orrery = defineThreeScene({
     const ringM = Array.from({ length: MAX_RINGS }, () => new THREE.Matrix4());
     const ripT = new Array<number>(MAX_RINGS).fill(99);
     const ripA = new Array<number>(MAX_RINGS).fill(0);
+    const ringWake = new Array<number>(MAX_RINGS).fill(1);
     const eyeMat = makeMaterial({
       params,
       shared: init.shared,
@@ -699,6 +870,7 @@ export const orrery = defineThreeScene({
         uIdleT: { value: 0 },
         uSmallOpen: { value: 0.5 },
         uCenter: { value: new THREE.Vector3() },
+        uAwake: { value: ringWake },
       },
     });
     const eyes = new THREE.Mesh(eyeGeo, eyeMat);
@@ -827,6 +999,9 @@ export const orrery = defineThreeScene({
     let wind = 0;
     let darkS = 0;
     let first = true;
+    const story = new Story();
+    let told = false;
+    let dropsBy = -1;
 
     const qBase = new THREE.Quaternion();
     const qT = new THREE.Quaternion();
@@ -835,6 +1010,11 @@ export const orrery = defineThreeScene({
     const qFree = new THREE.Quaternion();
     const qHalo = new THREE.Quaternion();
     const qHaloBase = new THREE.Quaternion().setFromEuler(new THREE.Euler(1.05, 0, 0));
+    /** which way round each band is going between the fold and its own turning, when there is no song to ask */
+    const liveSide = new Array<number>(MAX_RINGS).fill(1);
+    const liveLined = new Array<number>(MAX_RINGS).fill(1);
+    const hour = new THREE.Color();
+    const c2 = new THREE.Color();
     const eul = new THREE.Euler();
     const X = new THREE.Vector3(1, 0, 0);
     const Y = new THREE.Vector3(0, 1, 0);
@@ -864,6 +1044,23 @@ export const orrery = defineThreeScene({
         syncMaterial(bgMat, frame, params);
         syncMaterial(frontMat, frame, params);
 
+        /* the story: how far it has woken, and how far it has closed and gone again */
+        if (told !== bool(p, 'story')) {
+          told = !told;
+          if (told) eyeMat.defines.STORY = '';
+          else delete eyeMat.defines.STORY;
+          eyeMat.needsUpdate = true;
+          dropsBy = -1;
+        }
+        const now = told ? story.at(frame) : null;
+        const song = told && frame.analysis?.sections.length ? frame.analysis : null;
+        const come = now ? comeOf(now) : 1;
+        const fall = now ? now.fall : 0;
+        const away = ease(fall, 0.5, 1);
+        for (let i = 0; i < MAX_RINGS; i++) ringWake[i] = now ? wakeOf(i, come, fall) : 1;
+        // (what only drifts keeps the song's own time, so it is the same wherever the song is picked up)
+        const time = song ? a.time : frame.time;
+
         /* big state from the shared feel */
         awake = first ? f.intensity : approach(awake, f.intensity, 1.1, dt);
         const tension = f.tension * num(p, 'halo', 0.85);
@@ -883,10 +1080,12 @@ export const orrery = defineThreeScene({
         const k = THREE.MathUtils.clamp(0.08 + (1.2 - asp) * 0.4, 0.08, 0.24);
         const dist = R_EXT / (tanH * fit);
         const hh = dist * tanH;
-        const sway = Math.sin(frame.time * 0.05) * 0.12;
-        const sink = (1 - Math.min(1, awake * 1.4)) * 0.42 + halo * -0.08;
-        group.position.set(0, k * hh - sink + Math.sin(frame.time * 0.31) * 0.03, 0);
-        group.scale.setScalar(size);
+        const sway = Math.sin(time * 0.05) * 0.12;
+        // (asleep it lies low in the cloud; going, it rises out of it)
+        const sink = ((1 - Math.min(1, awake * 1.4)) * 0.42 + (now ? 0.3 * (1 - ease(come, 0, 0.45)) : 0)) * (1 - away) + halo * -0.08 - 0.45 * away;
+        group.position.set(0, k * hh - sink + Math.sin(time * 0.31) * 0.03, 0);
+        const span = size * (1 - 0.66 * away);
+        group.scale.setScalar(span);
         const seaTop = asp >= 1 ? -0.27 : -0.27 - (1 - asp) * 0.12;
         const ledgeX = asp >= 1 ? 0.26 * asp : 0.14 * asp;
         const ledgeY = seaTop + LEDGE_UP;
@@ -898,6 +1097,12 @@ export const orrery = defineThreeScene({
         camera.up.set(0, 1, 0);
         if (bool(p, 'shots')) {
           const c = shots.at(frame).pose;
+          if (fall > 0) {
+            // whatever the edit was looking at, the end is the witness watching it go
+            const home = ease(fall, 0.3, 0.85);
+            const end: typeof c = { near: 1, fov: 32, el: 0, az: 0, roll: 0, ox: 0, oy: 0.08, fx: 0, fy: -0.3, fs: 2.6, sky: 0, sink: 1 };
+            for (const key of Object.keys(end) as (keyof typeof end)[]) c[key] += (end[key] - c[key]) * home;
+          }
           const tan = Math.tan(THREE.MathUtils.degToRad(c.fov / 2));
           halfH = (R_EXT / fit) * c.near;
           const D = halfH / tan;
@@ -933,17 +1138,56 @@ export const orrery = defineThreeScene({
         const m = (0.04 + 0.96 * Math.pow(awake, 1.4) + tension * 1.4 + spinBoost) * turn;
         if (a.kickHit) tickTarget += 1;
         tickS.step(tickTarget, dt);
+        const work = song ? clockwork(song) : null;
+        if (song && work) {
+          tickTarget = countBefore(work.kicks, a.time);
+          if (Math.abs(tickS.value - tickTarget) > 3) {
+            tickS.value = tickTarget;
+            tickS.vel = 0;
+          }
+        }
         const tick = tickS.value * num(p, 'tick', 0.6);
         bassS.step(a.bass + a.sub * 0.5, dt);
         precess += dt * (0.3 + 0.4 * awake);
         const ringCount = Math.round(num(p, 'rings', 5));
+        const fold = song ? foldingOf(song, burst, turn) : null;
+        // the drop the bands are lining up for (it stays that one until they have let go of it)
+        const nextDrop = song ? song.drops.findIndex((d) => d > a.time - 1) : -1;
+        if (song && work && fold) {
+          precess = a.time * 0.55;
+          // the axes belong to the number of drops gone by, not to when this began
+          const by = song.drops.filter((d) => d <= a.time).length;
+          if (by !== dropsBy) {
+            for (let i = 0; i < MAX_RINGS; i++) {
+              tgtX[i] = axisX(i, by);
+              tgtZ[i] = axisZ(i, by);
+              if (dropsBy < 0 || !dropHit) {
+                axX[i].value = tgtX[i];
+                axZ[i].value = tgtZ[i];
+                axX[i].vel = axZ[i].vel = 0;
+              }
+            }
+            dropsBy = by;
+          }
+          const w = woundAt(work, song, a.time, burst) * turn;
+          const x = clamp01(a.time / Math.max(0.01, song.duration)) * STEPS;
+          const at = Math.min(STEPS - 1, Math.floor(x));
+          for (let i = 0; i < MAX_RINGS; i++) {
+            spin[i] = dice(i, 31) + (w / (4 * SPIN_BARS[i])) * (i % 2 ? -1 : 1);
+            const roll = fold.tumbled[i];
+            tumble[i] = roll[at] + (roll[at + 1] - roll[at]) * (x - at);
+          }
+        }
 
         if (dropHit) {
           for (let i = 0; i < MAX_RINGS; i++) {
-            tgtX[i] = (rnd() * 2 - 1) * 1.6;
-            tgtZ[i] = (rnd() * 2 - 1) * 1.4;
-            axX[i].vel += (rnd() * 2 - 1) * 6 * burst;
-            axZ[i].vel += (rnd() * 2 - 1) * 6 * burst;
+            if (!song) {
+              tgtX[i] = (rnd() * 2 - 1) * 1.6;
+              tgtZ[i] = (rnd() * 2 - 1) * 1.4;
+            }
+            // (the same throw at the same drop, when there is a song to tell them apart)
+            axX[i].vel += ((song ? dice(i + 20, dropsBy) : rnd()) * 2 - 1) * 6 * burst;
+            axZ[i].vel += ((song ? dice(i + 30, dropsBy) : rnd()) * 2 - 1) * 6 * burst;
           }
           scaleS.vel += 1.6 * burst;
           burstT = 0;
@@ -955,10 +1199,12 @@ export const orrery = defineThreeScene({
           const ring = rings[i];
           ring.visible = i < ringCount;
           const dir = i % 2 ? -1 : 1;
-          spin[i] += (dt * bps * m) / (4 * SPIN_BARS[i]) * dir;
-          tumble[i] += (dt * bps * m) / (4 * TUMBLE_BARS[i]) * (i % 3 ? 1 : -1);
+          if (!song) {
+            spin[i] += (dt * bps * m) / (4 * SPIN_BARS[i]) * dir;
+            tumble[i] += (dt * bps * m) / (4 * TUMBLE_BARS[i]) * (i % 3 ? 1 : -1);
+          }
           const sAng = (spin[i] + (tick / 60) * dir) * Math.PI * 2;
-          const tAng = (tumble[i] + tick / 110) * Math.PI * 2;
+          const tAng = song ? tumbleAngle(i, tumble[i]) : (tumble[i] + tick / 110) * Math.PI * 2;
           axX[i].step(tgtX[i], dt);
           axZ[i].step(tgtZ[i], dt);
           eul.set(axX[i].value, 0, axZ[i].value);
@@ -967,9 +1213,21 @@ export const orrery = defineThreeScene({
           qS.setFromAxisAngle(Y, sAng);
           wobAxis.set(Math.cos(precess + i * 1.3), 0, Math.sin(precess + i * 1.3));
           qW.setFromAxisAngle(wobAxis, Math.max(0, bassS.value) * 0.16 * Math.sin(precess * 1.7 + i));
-          qFree.copy(qW).multiply(qBase).multiply(qT).multiply(qS);
-          qHalo.copy(qHaloBase).multiply(qS);
-          ring.quaternion.copy(qFree).slerp(qHalo, halo);
+          if (now) {
+            // out of the fold, or into it again
+            const up = ringWake[i];
+            const home = fall > 0 ? RING : PLATE;
+            qFree.copy(qW).multiply(qBase).multiply(qT);
+            if (!fold && (up < 0.001 || up > 0.999)) liveSide[i] = qFree.dot(home) < 0 ? -1 : 1;
+            turnTo(qFree, home, 1 - up * up * (3 - 2 * up), fold ? (fall > 0 ? fold.back[i] : fold.out[i]) : liveSide[i]);
+            if (halo < 0.01) liveLined[i] = qFree.dot(LINED) < 0 ? -1 : 1;
+            turnTo(qFree, LINED, halo, fold && nextDrop >= 0 ? fold.lined[nextDrop][i] : liveLined[i]);
+            ring.quaternion.copy(qFree).multiply(qS);
+          } else {
+            qFree.copy(qW).multiply(qBase).multiply(qT).multiply(qS);
+            qHalo.copy(qHaloBase).multiply(qS);
+            ring.quaternion.copy(qFree).slerp(qHalo, halo);
+          }
           ring.scale.setScalar(scaleS.value * (1 + halo * 0.025 * (MAX_RINGS - i)));
         }
         group.updateMatrixWorld(true);
@@ -994,8 +1252,10 @@ export const orrery = defineThreeScene({
         eu.uRings.value = ringCount;
         eu.uInward.value = inward;
         eu.uBlinkAmt.value = num(p, 'blink', 0.8);
-        eu.uIdleT.value = frame.time;
+        eu.uIdleT.value = time;
         eu.uSmallOpen.value = THREE.MathUtils.clamp(0.08 + awake * 1.1 + rel * 0.3 + tension * 0.3, 0, 1);
+        // an eye that has woken stays open, the quiet only makes it heavy
+        if (now) eu.uSmallOpen.value += (1 - eu.uSmallOpen.value) * 0.45;
         (eu.uCenter.value as THREE.Vector3).copy(group.position);
 
         /* the great eye: gaze drifts in saccades; at each phrase (and section) it looks straight at you */
@@ -1009,6 +1269,11 @@ export const orrery = defineThreeScene({
         if (lookAtYou > 0 || tension > 0.5) {
           tmpV.copy(camera.position).sub(group.position).normalize();
           gazeT.copy(tmpV);
+        } else if (song) {
+          // (the same glances at the same moments)
+          const slot = Math.floor(a.time / 1.7 + 0.5 * dice(Math.floor(a.time / 1.7), 3));
+          if (dice(slot, 5) < 0.3) gazeT.set(0.15, -0.75, 0.65);
+          else gazeT.set((dice(slot, 7) * 2 - 1) * 0.6, (dice(slot, 11) * 2 - 1) * 0.35 - 0.05, 1);
         } else if (nextSaccade <= 0) {
           nextSaccade = 0.8 + rnd() * 2.4;
           // wander, and now and then look down at the witness
@@ -1017,7 +1282,7 @@ export const orrery = defineThreeScene({
         }
         gazeT.normalize();
         gaze.lerp(gazeT, 1 - Math.exp(-dt * 14)).normalize();
-        great.rotation.z = Math.sin(frame.time * 0.11) * 0.06;
+        great.rotation.z = Math.sin(time * 0.11) * 0.06;
         (greatMat.uniforms.uGaze.value as THREE.Vector3).copy(gaze).applyQuaternion(qW.copy(great.quaternion).invert());
         nextBlink -= dt;
         if (nextBlink <= 0) {
@@ -1028,12 +1293,20 @@ export const orrery = defineThreeScene({
         let openT = 0.1 + 0.68 * Math.pow(awake, 1.2);
         openT = THREE.MathUtils.lerp(openT, 0.36, Math.min(1, tension) * 0.75);
         openT += rel * 0.45;
+        if (now) {
+          // shut until the first drop (or until the song is well on, if it has none); a crack of it shows as that nears
+          const woken = now.turnsInAll ? clamp01(now.turns) : Math.max(ease(come, 0.45, 0.95), 0.7 * clamp01(now.turns));
+          const shut = 0.2 * ease(tension, 0.3, 0.8) - 0.07;
+          openT = shut + (openT + (1 - openT) * 0.25 * come - shut) * woken * (0.7 + 0.3 * come);
+          openT += (-0.07 - openT) * ease(fall, 0.5, 0.68);
+        }
         openT *= 1 - Math.min(1, greatBlink * 1.6) * 0.9;
         openS.step(openT, dt);
-        const op = Math.max(0, openS.value);
+        const op = Math.max(now ? -0.1 : 0, openS.value);
         const gu = greatMat.uniforms;
         gu.uOpen.value = op;
         gu.uLowOpen.value = Math.min(1, op * 0.85 + 0.04);
+        if (now && op < 0.05) gu.uLowOpen.value = -0.12;
         pupilS.step(0.1 + a.bass * 0.07 + a.sub * 0.06 + rel * 0.07 - tension * 0.035 + (1 - awake) * 0.03, dt);
         gu.uPupil.value = THREE.MathUtils.clamp(pupilS.value, 0.06, 0.3);
         shim += dt * (0.2 + a.mid * 2.2 + a.highMid * 0.8);
@@ -1100,16 +1373,48 @@ export const orrery = defineThreeScene({
         (gu.uPaper.value as THREE.Color).copy(light ? pal.bg : pal.muted).lerp(pal.muted, light ? 0.3 : 0).lerp(pal.accent, 0.14);
         (gu.uPaperShade.value as THREE.Color).copy(gu.uPaper.value as THREE.Color).lerp(pal.muted, 0.45).multiplyScalar(0.85);
 
+        if (now) {
+          /* the hour: slate before dawn, white day at the peak, rose evening as it goes. One light over everything */
+          const night = 1 - ease(come, 0.02, 0.85);
+          const late = ease(fall, 0.15, 1);
+          hour.setRGB(1, 1, 1).lerp(light ? c2.setRGB(0.31, 0.36, 0.5) : c2.setRGB(0.5, 0.55, 0.72), night);
+          hour.multiply(c2.setRGB(1 - 0.2 * late, 1 - 0.38 * late, 1 - 0.42 * late));
+          // metal: dull and grey asleep, polished when it is all awake
+          mc.lerp(c2.copy(pal.muted).multiplyScalar(0.8), 0.55 * night);
+          metalU.uMetalShade.value.copy(mc).multiplyScalar(light ? 0.5 : 0.35).lerp(pal.fg, 0.08);
+          metalU.uSheen.value = clamp01(metalU.uSheen.value + 0.4 * come * (1 - night) - 0.3 * night);
+          for (const c of [skyTop, cShade, cLit, mc, metalU.uMetalShade.value, metalU.uMetalHi.value, metalU.uSkyCol.value, metalU.uGroundCol.value, eyeCols.uSclera.value, eyeCols.uIrisA.value, eyeCols.uIrisB.value, gu.uPaper.value as THREE.Color, gu.uPaperShade.value as THREE.Color]) c.multiply(hour);
+          // the horizon keeps a warmth the rest of the sky has not got yet, or still has
+          const ember = Math.max(night * ease(come, -0.3, 0.3), late * 0.8);
+          // a bluer sky at the height of the day, violet overhead once the evening comes
+          skyTop.lerp(c2.copy(pal.accent2).multiply(hour), light ? 0.24 * come * (1 - fall) : 0).multiply(c2.setRGB(1 - 0.3 * late, 1 - 0.3 * late, 1 - 0.02 * late));
+          cShade.multiply(c2.setRGB(1 - 0.22 * late, 1 - 0.22 * late, 1));
+          // (and the height of the day is warm, not blank white)
+          const noon = light ? come * (1 - night) * (1 - fall) : 0;
+          skyLow.lerp(c2.copy(pal.accent).lerp(WHITE, 0.45), 0.3 * noon);
+          cShade.lerp(c2.copy(pal.accent2).lerp(pal.muted, 0.5), 0.25 * noon);
+          // that light catches every edge turned to it
+          metalU.uSkyCol.value.lerp(c2.copy(pal.accent).lerp(WHITE, 0.25), 0.7 * night);
+          metalU.uMetalHi.value.lerp(c2.copy(pal.accent).lerp(WHITE, 0.4), 0.6 * night);
+          skyLow.multiply(hour).lerp(c2.copy(pal.accent).multiplyScalar(light ? 0.95 : 0.6), 0.55 * ember);
+          cLit.lerp(c2.copy(pal.accent), 0.22 * ember);
+          glow.lerp(c2.copy(pal.accent).multiplyScalar(0.7), ember);
+          dark.multiply(hour);
+          // as it goes it turns to light itself
+          metalU.uHazeCol.value.copy(cLit).lerp(skyLow, 0.5).lerp(c2.copy(pal.accent).lerp(WHITE, 0.82), away);
+          metalU.uHaze.value = clamp01(metalU.uHaze.value + 0.06 * night + 0.8 * away);
+        }
+
         // object on screen (aspect units) for the rays, the parting and the burst
         tmpV.copy(group.position).project(camera);
         const ox = tmpV.x * 0.5 * asp;
         const oy = tmpV.y * 0.5;
-        const orad = ((R_EXT * size) / halfH) * 0.5;
+        const orad = ((R_EXT * span) / halfH) * 0.5;
         (bu.uObj.value as THREE.Vector3).set(ox, oy + skyUp, orad);
         bu.uSkyUp.value = skyUp;
         (bu.uSun.value as THREE.Vector2).set(lx * 0.75 * Math.max(asp, 0.8), 0.32 + ly * 0.3);
         (bu.uLdir.value as THREE.Vector2).set(lx, ly).normalize();
-        (bu.uPar.value as THREE.Vector2).set(-sway * 0.4, Math.sin(frame.time * 0.07) * 0.02);
+        (bu.uPar.value as THREE.Vector2).set(-sway * 0.4, Math.sin(time * 0.07) * 0.02);
         const cloudP = num(p, 'cloud', 0.55);
         bu.uCover.value = cloudP * (0.75 + (1 - awake) * 0.35) + tens * 0.12;
         bu.uOpenSky.value = Math.pow(awake, 1.5) * 0.32 + rel * 0.3;
@@ -1120,9 +1425,17 @@ export const orrery = defineThreeScene({
         bu.uRel.value = rel;
         bu.uBurstT.value = burstT;
         bu.uBurstA.value = burst * Math.exp(-burstT * 0.9) * Math.min(1, burstT * 20);
-        wind = f.windPhase;
+        wind = song ? a.time * 0.8 : f.windPhase;
         bu.uWind.value = wind;
-        bu.uT.value = frame.time % 1000;
+        bu.uT.value = time % 1000;
+        if (now) {
+          // overcast before it wakes, the cloud thrown open at the peak; the sun comes up from the sea and goes back
+          const high = ease(come, 0.1, 1) * (1 - ease(fall, 0, 0.9));
+          bu.uCover.value += 0.14 * (1 - come) + 0.05 * come;
+          bu.uOpenSky.value += 0.06 * come * (1 - fall);
+          bu.uRays.value = bu.uRays.value * (0.35 + 0.85 * come) + 0.9 * away;
+          (bu.uSun.value as THREE.Vector2).y = -0.16 + 0.62 * high;
+        }
 
         // front: sea, veils, ledge, witness
         const fu = frontMat.uniforms;
@@ -1133,6 +1446,7 @@ export const orrery = defineThreeScene({
         (fu.uLedge.value as THREE.Vector2).set(ledgeX, ledgeY);
         fu.uFig.value = asp >= 1 ? 0.032 : 0.032 - (1 - asp) * 0.02;
         fu.uArms.value = THREE.MathUtils.clamp(rel * 1.6 - 0.2, 0, 1);
+        if (now) fu.uArms.value *= 1 - ease(fall, 0, 0.2);
         // the witness is a dark silhouette in the white world, a figure caught in the glow at night
         if (light) {
           (fu.uRock.value as THREE.Color).copy(pal.muted).lerp(pal.fg, 0.62);
@@ -1142,6 +1456,10 @@ export const orrery = defineThreeScene({
           (fu.uRock.value as THREE.Color).copy(pal.bg).lerp(pal.fg, 0.4);
           (fu.uRockLit.value as THREE.Color).copy(pal.bg).lerp(pal.muted, 0.6).lerp(pal.accent, 0.12);
           (fu.uFigure.value as THREE.Color).copy(pal.accent).lerp(WHITE, 0.25);
+        }
+        if (now) {
+          (fu.uRock.value as THREE.Color).multiply(hour);
+          (fu.uRockLit.value as THREE.Color).multiply(hour);
         }
       },
       dispose() {

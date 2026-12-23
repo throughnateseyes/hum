@@ -17,6 +17,11 @@
  * night take. The camera holds still and straight in the quiet (lens shift, parallel verticals), tilts up
  * through the build (verticals converge) and rushes low and close on the drop, then eases back.
  *
+ * Story (a switch): over the song the building gets built. It starts as a podium, the stump of a core and a
+ * tower crane on an empty plot; the crane lowers the blocks in one at a time, each landing on a beat, and
+ * every strong drop slams several home at once; the core climbs ahead of them. Once the crown is on, the
+ * crane comes down, evening falls and the windows light, and it ends whole and still, doubled in the pool.
+ *
  * Rendering: instanced boxes with one concrete shader (board-formed planks, tie holes, panel joints, rain
  * streaks), window and void openings drawn as real recesses by interior mapping (with the sun traced
  * through each opening, so reveals throw crisp shadows), a sun shadow map, a top-down height map for the
@@ -28,10 +33,11 @@
  */
 import * as THREE from 'three';
 import { bool, num, str } from '../../core/uniforms';
-import type { FrameContext, ParamDef, SceneDef, SceneInstance } from '../../core/types';
+import type { FrameContext, ParamDef, SceneDef, SceneInstance, TrackAnalysis } from '../../core/types';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
-import { Coverage, type Setup } from '../three/coverage';
+import { Coverage, type Pose, type Setup } from '../three/coverage';
+import { Journey, Telling, lastTake, mix, smooth01, sofarAt } from '../three/telling';
 
 /* ───────────────────────── params ───────────────────────── */
 
@@ -112,6 +118,12 @@ const SETUPS: Setup<Cam>[] = [
   },
 ];
 
+/** the story's last shot: back across the pool, the finished building and its lights standing on themselves */
+const FAREWELL = {
+  from: { az: -0.14, near: 1.2, fov: 40, y: 0, aim: 0.38, tilt: 0, x: 0.05, roll: 0 },
+  to: { az: 0.03, near: 1.5, fov: 40, y: 0, aim: 0.23, tilt: 0, x: 0, roll: 0 },
+};
+
 const params: ParamDef[] = [
   {
     id: 'form',
@@ -131,6 +143,7 @@ const params: ParamDef[] = [
   { id: 'weight', label: 'Weight', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How hard blocks slam into place (camera jolt)' },
   { id: 'camera', label: 'Camera drama', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How far the camera tilts and rushes in on the build and the drop' },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: across the pool in the quiet, a climb up the face in a build, flat on the ground for the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'The building gets built over the song: a crane sets the blocks one by one, several slam in on each drop, and it ends whole, its windows lit in the evening' },
   { id: 'sun', label: 'Sun', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 1, hint: '1 hard sunlight and crisp shadows, 0 overcast' },
   { id: 'night', label: 'Night', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'Night: dark sky, one harsh floodlight from below' },
   { id: 'glow', label: 'Lit windows', group: 'Light', type: 'number', min: 0, max: 1, step: 0.01, default: 0.05 },
@@ -183,6 +196,11 @@ interface Unit {
   fy: number;
   fv: number;
   fAt: number;
+  /** the story: when it lands in its place (s of the song; -1 there from the start), and how it comes: lowered by the crane, or slammed in on a drop */
+  lands: number;
+  slam: boolean;
+  /** how long before that it leaves the yard (s) */
+  lead: number;
 }
 
 interface Bush {
@@ -246,6 +264,9 @@ function unit(o: Partial<Unit> & { base: Box }): Unit {
     fy: 0,
     fv: 0,
     fAt: -1,
+    lands: -1,
+    slam: false,
+    lead: 0,
     ...o,
   };
 }
@@ -533,6 +554,151 @@ function buildModel(form: number, seed: number, fins: number): Model {
   return form === 1 ? buildSlab(seed, fins, rand) : form === 2 ? buildTerraces(seed, fins, rand) : buildTower(seed, fins, rand);
 }
 
+/* ───────────────────────── building it (the story) ───────────────────────── */
+
+/** how long the crane takes over a block, from the yard to its place, and how long one falls that lands on a drop (s) */
+const CARRY = 6;
+const PLUNGE = 0.42;
+/** the share of the story in which the building goes up (the evening has the rest) */
+const TOPPED = 0.8;
+
+/** what stands on the plot from the first bar, what grows (the shafts), and what is set in place, in order */
+function plotOf(m: Model, form: number) {
+  const grows: Unit[] = [];
+  const sets: Unit[] = [];
+  let kept = 0;
+  for (const u of m.units) {
+    if (u.kind !== 0) continue;
+    if (u.row === 0 && u.base[4] > 4) grows.push(u);
+    else if (form === 2 ? kept < 2 : u.row === 0) kept++;
+    else sets.push(u);
+  }
+  return { grows, sets };
+}
+
+/** the story time each block is due at */
+const dueAt = (k: number, n: number) => 0.03 + (TOPPED - 0.03) * Math.pow((k + 0.35) / n, 0.9);
+
+/** when each block lands, for a song known from start to end: on a beat, or one after another on a strong drop */
+function schedule(sets: Unit[], a: TrackAnalysis) {
+  const beat = 60 / Math.max(50, Math.min(200, a.bpm || 120));
+  const drops = a.drops;
+  let t = 0;
+  let last = -1;
+  let inDrop = 0;
+  sets.forEach((u, k) => {
+    const due = dueAt(k, sets.length);
+    while (t < a.duration && sofarAt(a, t, 0.4) < due) t += 0.05;
+    const early = k === 0 && drops[0] > 12;
+    const drop = early ? undefined : drops.find((d) => t >= d - 0.05 && t < d + 2.2);
+    if (drop !== undefined) {
+      u.slam = true;
+      u.lands = Math.max(drop + 0.14 + 0.1 * inDrop++, last + 0.08);
+    } else {
+      inDrop = 0;
+      u.slam = false;
+      // never two at once, and never in the last beats before a drop: those are held for it
+      u.lands = Math.max(Math.ceil(t / beat) * beat, last + beat);
+      // the first one always lands during the opening, however late the first drop is
+      if (early) u.lands = Math.min(u.lands, Math.round((drops[0] * 0.5) / beat) * beat);
+      const next = drops.find((d) => d > u.lands - 0.01 && d < u.lands + beat * 2);
+      if (next !== undefined) {
+        u.slam = true;
+        u.lands = next + 0.14 + 0.1 * inDrop++;
+      }
+    }
+    u.lead = u.slam ? PLUNGE : Math.min(CARRY, u.lands - last - 0.3);
+    // no time to fetch it: it comes straight down
+    if (!u.slam && u.lead < 2.4) {
+      u.slam = true;
+      u.lead = PLUNGE;
+    }
+    last = u.lands;
+  });
+}
+
+/** a tower crane in steel bars: the mast hangs down from y 0 (it climbs out of the ground), the jib lies along +x */
+function craneGeometry(part: 'mast' | 'jib' | 'rebar') {
+  const pos: number[] = [];
+  const nor: number[] = [];
+  const box = new THREE.BoxGeometry(1, 1, 1).toNonIndexed();
+  const m = new THREE.Matrix4();
+  const q = new THREE.Quaternion();
+  const a = new THREE.Vector3();
+  const b = new THREE.Vector3();
+  const d = new THREE.Vector3();
+  const v = new THREE.Vector3();
+  const X = new THREE.Vector3(1, 0, 0);
+  const bar = (x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, w: number) => {
+    a.set(x0, y0, z0);
+    b.set(x1, y1, z1);
+    d.subVectors(b, a);
+    const len = d.length();
+    q.setFromUnitVectors(X, d.divideScalar(len));
+    m.compose(a.add(b).multiplyScalar(0.5), q, v.set(len, w, w));
+    const p = box.getAttribute('position');
+    const n = box.getAttribute('normal');
+    for (let i = 0; i < p.count; i++) {
+      v.fromBufferAttribute(p, i).applyMatrix4(m);
+      pos.push(v.x, v.y, v.z);
+      v.fromBufferAttribute(n, i).applyQuaternion(q);
+      nor.push(v.x, v.y, v.z);
+    }
+  };
+  if (part === 'mast') {
+    const w = 0.5;
+    const H = 1.25;
+    const C = [[-w, -w], [w, -w], [w, w], [-w, w]];
+    for (const [x, z] of C) bar(x, 0, z, x, -36, z, 0.12);
+    for (let k = 0; k < 29; k++) {
+      const y = -k * H;
+      for (let s = 0; s < 4; s++) {
+        const [x0, z0] = C[s];
+        const [x1, z1] = C[(s + 1) % 4];
+        bar(x0, y, z0, x1, y, z1, 0.06);
+        if ((k + s) % 2) bar(x0, y, z0, x1, y - H, z1, 0.055);
+        else bar(x1, y, z1, x0, y - H, z0, 0.055);
+      }
+    }
+  } else if (part === 'jib') {
+    const L = 13;
+    const T = 2.9;
+    // the long arm: two rails and a ridge, laced
+    for (const z of [-0.4, 0.4]) bar(-4.6, 0.5, z, L, 0.5, z, 0.09);
+    bar(0.4, 1.15, 0, L - 0.6, 1.05, 0, 0.09);
+    for (let k = 0; k < 13; k++) {
+      const x = 0.4 + k * 0.96;
+      for (const z of [-0.4, 0.4]) {
+        bar(x, 0.5, z, x + 0.48, 1.12, 0, 0.05);
+        bar(x + 0.48, 1.12, 0, x + 0.96, 0.5, z, 0.05);
+      }
+      bar(x, 0.5, -0.4, x, 0.5, 0.4, 0.05);
+    }
+    // the head and its ties, the cab, the counterweight
+    for (const [x, z] of [[-0.45, -0.4], [0.45, -0.4], [0.45, 0.4], [-0.45, 0.4]]) bar(x, 0, z, 0, T + 0.4, 0, 0.09);
+    bar(0, T + 0.4, 0, L * 0.72, 1.1, 0, 0.05);
+    bar(0, T + 0.4, 0, L * 0.34, 1.12, 0, 0.05);
+    bar(0, T + 0.4, 0, -4.4, 0.55, 0, 0.05);
+    bar(0.75, 0.05, 0.75, 1.65, 0.05, 0.75, 0.85);
+    bar(-4.7, 0.1, 0, -3.3, 0.1, 0, 1.0);
+  } else {
+    // starter bars standing out of the top of the core, waiting for the next pour
+    for (let k = 0; k < 28; k++) {
+      const e = Math.floor(k / 7);
+      const u = ((k % 7) + 0.5) / 7 - 0.5;
+      const x = e === 0 ? u : e === 1 ? 0.46 : e === 2 ? -u : -0.46;
+      const z = e === 0 ? -0.46 : e === 1 ? u : e === 2 ? 0.46 : -u;
+      const h = 0.75 + 0.5 * Math.abs(Math.sin(k * 12.9898) * 43758.5453 % 1);
+      bar(x * 3, -0.2, z * 3, x * 3, h, z * 3, 0.05);
+    }
+  }
+  box.dispose();
+  const geo = new THREE.BufferGeometry();
+  geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+  geo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+  return geo;
+}
+
 /* ───────────────────────── shaders ───────────────────────── */
 
 const BOX_VERT_COMMON = /* glsl */ `
@@ -711,6 +877,12 @@ const BOX_FRAG = /* glsl */ `
 ${LIGHT_GLSL}
 varying vec3 vW, vN, vLN, vLP;
 varying vec4 vSize, vFace, vLook, vDyn;
+#ifdef STORY
+uniform vec3 uLamp; // the light in the rooms, warmer as evening comes
+uniform float uHome; // how many of the rooms have their light on
+#else
+#define uLamp uMuted
+#endif
 
 /* board-formed concrete: horizontal planks, panel joints, tie holes, mottling; returns a value offset */
 float boardTex(vec2 p, float seed, float dist) {
@@ -768,6 +940,9 @@ void main() {
   // saw-tooth panels: each column a slanted facet with a narrow dark return
   vec3 nS = n;
   float crease = 0.0;
+#ifdef STORY
+  float slit = 0.0;
+#endif
   if (side && style > 3.5 && kind < 0.5) {
     float cw = fw / max(1.0, floor(fw / vFace.y + 0.3));
     float x = fract((u + fw * 0.5) / cw);
@@ -776,6 +951,12 @@ void main() {
       float a = x < 0.78 ? 0.5 : -1.05;
       nS = normalize(n * cos(a) + tW * sin(a));
       crease = 1.0 - smoothstep(0.0, fwidth(x) * 1.5 + 0.01, abs(x - 0.78));
+#ifdef STORY
+      // the narrow returns are glazed: in the evening light stands in them, floor by floor
+      vec2 at = vec2(floor((u + fw * 0.5) / cw), floor((v + fh * 0.5) / max(vFace.z, 0.5) + 0.5));
+      float room = 0.65 * hash21(vec2(at.y, seed * 31.0 + faceId)) + 0.35 * hash21(at + seed * 43.0);
+      slit = smoothstep(0.76, 0.8, x) * smoothstep(room, room + 0.05, uHome * 0.85);
+#endif
     }
   }
 
@@ -825,11 +1006,16 @@ void main() {
       // at night whole floors are lit or dark, with a few odd rooms
       float cellH = mix(hash21(cell + vec2(seed * 37.0, faceId * 11.0)), hash21(vec2(cell.y, seed * 37.0)), uNight * 0.8);
       float glowOn = step(cellH, vLook.z * (0.08 + 0.92 * clamp(uSunAmt < 0.5 ? 1.0 : 0.6, 0.0, 1.0)) + vDyn.y);
+#ifdef STORY
+      // evening: the rooms come on one by one, each its own
+      float room = hash21(cell + vec2(seed * 53.0, faceId * 17.0));
+      glowOn = max(glowOn, smoothstep(room, room + 0.03, uHome * 0.78));
+#endif
       float glowAmt = glowOn * (0.85 + 0.15 * sin(uTime * 1.3 + cellH * 40.0));
       if (t == tz) {
         if (style > 1.5 && style < 2.5) {
           // a void: black, or glowing from deep inside
-          col = mix(uFg, uMuted, vDyn.z * (0.55 + 0.45 * occ));
+          col = mix(uFg, uLamp, vDyn.z * (0.55 + 0.45 * occ));
           col = mix(col, wallC, 0.25 * occ * (1.0 - vDyn.z));
         } else {
           // glass: dark, a little of the sky in it, or a warm lit room
@@ -837,14 +1023,14 @@ void main() {
           vec3 glass = mix(uFg, mix(uAccent2, uBg, 0.6), 0.12 + 0.35 * fres);
           glass = mix(glass, uAccent, 0.5 * sunLit);
           // lit rooms: the extra ink by day (amber), the floodlit cream at night (the extra ink is the ember then)
-          vec3 glowC = mix(uMuted, mix(uAccent, vec3(1.0), 0.1), uNight);
+          vec3 glowC = mix(uLamp, mix(uAccent, vec3(1.0), 0.1), uNight);
           col = mix(glass, glowC * (1.0 + 0.15 * glowAmt), glowAmt);
         }
       } else {
         col = wallC;
         // warm spill from a lit room onto the reveal
-        col = mix(col, mix(uMuted, uAccent, uNight), glowAmt * 0.45 * smoothstep(0.0, D, depthIn));
-        if (style > 1.5 && style < 2.5) col = mix(col, uMuted, vDyn.z * smoothstep(0.2, D, depthIn) * 0.7);
+        col = mix(col, mix(uLamp, uAccent, uNight), glowAmt * 0.45 * smoothstep(0.0, D, depthIn));
+        if (style > 1.5 && style < 2.5) col = mix(col, uLamp, vDyn.z * smoothstep(0.2, D, depthIn) * 0.7);
       }
     }
   }
@@ -880,12 +1066,27 @@ void main() {
     col = concrete(val);
     // the distant city: flat hazy silhouettes, lit side a touch lighter
     if (kind > 1.5) col = mix(uBg, uAccent2, 0.3 - 0.12 * sun);
+#ifdef STORY
+    // and the city's own windows, small and few
+    if (kind > 1.5 && side) {
+      vec2 g = vec2(u, v) / vec2(1.1, 1.3);
+      vec2 gw = fwidth(g);
+      vec2 gf = abs(fract(g) - 0.5);
+      float on = step(hash21(floor(g) + seed * 71.0), 0.16 * uHome);
+      float pane = (1.0 - smoothstep(0.24 - gw.x, 0.24 + gw.x, gf.x)) * (1.0 - smoothstep(0.2 - gw.y, 0.2 + gw.y, gf.y));
+      col = mix(col, uLamp, on * pane * 0.75);
+    }
+#endif
     // shade takes a breath of the sky
     col = mix(col, uBg, 0.08 * (1.0 - sun) * (0.5 + 0.5 * n.y) * (1.0 - uNight));
     // a hairline catches the light on the arrises
     vec2 e2 = vec2(fw * 0.5 - abs(u), fh * 0.5 - abs(v));
     float arris = 1.0 - smoothstep(0.0, 0.02 + fwidth(u) * 1.2, min(e2.x, e2.y));
     col = mix(col, side ? concrete(val + 0.18) : col, arris * 0.5 * sun);
+
+#ifdef STORY
+    col = mix(col, uLamp, slit * 0.92);
+#endif
 
     // overgrowth: moss on the roofs, vines hanging down the walls
     float plants = vLook.w * uPlantAmt;
@@ -924,6 +1125,30 @@ void main() {
 }
 `;
 
+/** the crane: dark steel, its lit side a step up, so it draws itself on the sky */
+const STEEL_VERT = /* glsl */ `
+varying vec3 vW, vN;
+void main() {
+  vec4 w = modelMatrix * vec4(position, 1.0);
+  vW = w.xyz;
+  vN = mat3(modelMatrix) * normal;
+  gl_Position = projectionMatrix * viewMatrix * w;
+}
+`;
+
+const STEEL_FRAG = /* glsl */ `
+${LIGHT_GLSL}
+uniform float uFoot;
+varying vec3 vW, vN;
+void main() {
+  if (vW.y < uFoot) discard; // (the mast goes on down into the ground)
+  vec3 n = normalize(vN);
+  float sun = max(dot(n, uSunDir), 0.0);
+  vec3 col = mix(uFg, uAccent2, 0.12 + 0.6 * sun * uSunAmt + 0.1 * n.y);
+  gl_FragColor = vec4(fogged(col, vW), 1.0);
+}
+`;
+
 const SKY_VERT = /* glsl */ `
 varying vec3 vW;
 void main() {
@@ -937,12 +1162,19 @@ const SKY_FRAG = /* glsl */ `
 varying vec3 vW;
 uniform vec3 uHorizon, uSunDir;
 uniform float uClouds, uNight, uCloudT, uFlash;
+#ifdef STORY
+uniform float uDusk;
+uniform vec3 uAfter; // the afterglow along the horizon
+#endif
 void main() {
   vec3 d = normalize(vW - cameraPosition);
   float h = d.y;
   vec3 zenith = mix(uBg, uFg, 0.1 + 0.25 * uNight);
   vec3 col = mix(uHorizon, uBg, smoothstep(-0.02, 0.32, h));
   col = mix(col, zenith, smoothstep(0.35, 0.95, h));
+#ifdef STORY
+  col = mix(col, uAfter, uDusk * exp(-max(h, 0.0) * 7.5) * (0.62 + 0.38 * dot(normalize(d.xz), normalize(uSunDir.xz))));
+#endif
   if (h > 0.0 && uClouds > 0.01) {
     vec2 p = d.xz / (h + 0.12) * 0.55 + vec2(uCloudT, uCloudT * 0.3);
     float c = tfbm(p * 0.9, 5);
@@ -1135,7 +1367,7 @@ export const massing: SceneDef = {
     const aDyn = attr('aDyn');
     geo.instanceCount = 0;
 
-    const boxMat = makeMaterial({ params, shared, vertex: BOX_VERT, fragment: BOX_FRAG, extra: { ...U } });
+    const boxMat = makeMaterial({ params, shared, vertex: BOX_VERT, fragment: BOX_FRAG, extra: { ...U, uLamp: { value: new THREE.Color() }, uHome: { value: 0 } } });
     const boxDepth = makeMaterial({ params, shared, vertex: DEPTH_VERT, fragment: DEPTH_FRAG });
     const boxes = new THREE.Mesh(geo, boxMat);
     boxes.frustumCulled = false;
@@ -1198,29 +1430,63 @@ export const massing: SceneDef = {
     const dust = new THREE.Points(dgeo, dustMat);
     dust.frustumCulled = false;
     scene.add(dust);
+    /** chance: with the story on it comes from the song's time, so the same moment throws the same dust */
+    let dice = 0;
+    let rolled = false;
+    const roll = () => {
+      if (!rolled) return Math.random();
+      dice = (Math.imul(dice ^ (dice >>> 15), 0x2c1b3c6d) + 0x6d2b79f5) | 0;
+      return ((dice ^ (dice >>> 13)) >>> 0) / 4294967296;
+    };
     const spawnDust = (x: number, y: number, z: number, sx: number, sz: number, amt: number) => {
       const count = Math.min(26, Math.round(7 + amt * 12));
       for (let k = 0; k < count; k++) {
         const i = dHead;
         dHead = (dHead + 1) % MAXD;
         // round the block's foot: along its edges, blowing outward
-        const t = Math.random();
-        const edge = Math.floor(Math.random() * 4);
+        const t = roll();
+        const edge = Math.floor(roll() * 4);
         const ex = edge < 2 ? (t - 0.5) * sx : (edge === 2 ? 0.5 : -0.5) * sx;
         const ez = edge < 2 ? (edge === 0 ? 0.5 : -0.5) * sz : (t - 0.5) * sz;
         const len = Math.hypot(ex, ez) || 1;
         dPos[i * 3] = x + ex;
-        dPos[i * 3 + 1] = y + (Math.random() - 0.3) * 0.3;
+        dPos[i * 3 + 1] = y + (roll() - 0.3) * 0.3;
         dPos[i * 3 + 2] = z + ez;
-        const sp = (1.5 + Math.random() * 3.5) * (0.6 + 0.6 * amt);
-        dVel[i * 3] = (ex / len) * sp + (Math.random() - 0.5);
-        dVel[i * 3 + 1] = (Math.random() - 0.25) * 1.6;
-        dVel[i * 3 + 2] = (ez / len) * sp + (Math.random() - 0.5);
+        const sp = (1.5 + roll() * 3.5) * (0.6 + 0.6 * amt);
+        dVel[i * 3] = (ex / len) * sp + (roll() - 0.5);
+        dVel[i * 3 + 1] = (roll() - 0.25) * 1.6;
+        dVel[i * 3 + 2] = (ez / len) * sp + (roll() - 0.5);
         dAge[i] = 0;
-        dLife[i] = 1.4 + Math.random() * 1.6;
-        dSize[i] = 1.1 + Math.random() * 1.8 * (0.7 + 0.5 * amt);
+        dLife[i] = 1.4 + roll() * 1.6;
+        dSize[i] = 1.1 + roll() * 1.8 * (0.7 + 0.5 * amt);
       }
     };
+
+    /* the crane (the story), and the steel standing out of the core: only made once the story is wanted */
+    const raiseCrane = () => {
+      const steelMat = makeMaterial({ params, shared, vertex: STEEL_VERT, fragment: STEEL_FRAG, extra: { ...U, uFoot: { value: 0 } } });
+      const steelDepth = makeMaterial({ params, shared, vertex: STEEL_VERT, fragment: DEPTH_FRAG });
+      const mastGeo = craneGeometry('mast');
+      const jibGeo = craneGeometry('jib');
+      const rebarGeo = craneGeometry('rebar');
+      const lineGeo = new THREE.BoxGeometry(1, 1, 1);
+      const parts = [scene, refScene, casterScene].map((into) => {
+        const mat = into === casterScene ? steelDepth : steelMat;
+        const g = new THREE.Group();
+        const mast = new THREE.Mesh(mastGeo, mat);
+        const jib = new THREE.Mesh(jibGeo, mat);
+        const line = new THREE.Mesh(lineGeo, mat);
+        const hook = new THREE.Mesh(lineGeo, mat);
+        const rebar = new THREE.Mesh(rebarGeo, mat);
+        const all = [mast, jib, line, hook, rebar];
+        for (const o of all) o.frustumCulled = false;
+        g.add(...all);
+        into.add(g);
+        return { g, mast, jib, line, hook, rebar };
+      });
+      return { parts, steelMat, steelDepth, geos: [mastGeo, jibGeo, rebarGeo, lineGeo] };
+    };
+    let crane: ReturnType<typeof raiseCrane> | null = null;
 
     /* sky dome */
     const skyMat = makeMaterial({
@@ -1228,7 +1494,7 @@ export const massing: SceneDef = {
       shared,
       vertex: SKY_VERT,
       fragment: SKY_FRAG,
-      extra: { uHorizon: U.uHorizon, uSunDir: U.uSunDir, uNight: U.uNight, uFlash: U.uFlash, uClouds: { value: 0.4 }, uCloudT: { value: 0 } },
+      extra: { uHorizon: U.uHorizon, uSunDir: U.uSunDir, uNight: U.uNight, uFlash: U.uFlash, uClouds: { value: 0.4 }, uCloudT: { value: 0 }, uDusk: { value: 0 }, uAfter: { value: new THREE.Color() } },
       side: THREE.BackSide,
       depthWrite: false,
     });
@@ -1282,6 +1548,24 @@ export const massing: SceneDef = {
 
     const materials = [boxMat, boxDepth, bushMat, bushDepth, skyMat, groundMat, dustMat];
 
+    /* the story */
+    const telling = new Telling(1.2);
+    /** how far the clouds have drifted, for a song known from start to end */
+    const drift = new Journey([0], (s, now, dt) => {
+      s[0] += dt * (0.012 + 0.03 * now.gust);
+    });
+    let toldWas = false;
+    let plot: ReturnType<typeof plotOf> | null = null;
+    let planned: TrackAnalysis | null = null;
+    /** when the crown is on (s of the song), and when the last shot begins */
+    let topped = 1e9;
+    let ending = 1e9;
+    let tWas = -1;
+    const dusk = new THREE.Color();
+    const DUSK_SKY = new THREE.Color(0.1, 0.13, 0.3);
+    const AFTER = new THREE.Color(1, 0.55, 0.3);
+    const LAMP = new THREE.Color(1, 0.76, 0.42);
+
     /* model state */
     let model: Model | null = null;
     let modelKey = '';
@@ -1333,6 +1617,8 @@ export const massing: SceneDef = {
       if (key === modelKey && model) return model;
       modelKey = key;
       model = buildModel(Math.min(FORMS.length - 1, Math.max(0, form)), seed, fins);
+      plot = null;
+      planned = null;
       const R = model.rows;
       push = new Array(R).fill(0);
       pushV = new Array(R).fill(0);
@@ -1366,8 +1652,26 @@ export const massing: SceneDef = {
 
     const coverage = new Coverage(SETUPS);
     /** the directed camera: the shot the song asks for, in place of the plain framing */
-    function direct(frame: FrameContext, m: Model, height: number, cx: number, cz: number, depthHalf: number) {
-      const c = coverage.at(frame).pose;
+    function direct(frame: FrameContext, m: Model, tall: number, cx: number, cz: number, depthHalf: number, song: TrackAnalysis | null) {
+      const shot = coverage.at(frame);
+      let c: Pose<Cam> = shot.pose;
+      let height = tall;
+      if (toldWas) {
+        // a close shot frames what is there, not the air the rest will stand in
+        if ((SETUPS.find((x) => x.id === shot.id)?.size ?? 1) >= 4) {
+          height = Math.max(6, bMax.y + 0.8);
+          // while it is going up, the work is at the top
+          c = { ...c, aim: c.aim + 0.34 * (1 - Math.min(1, bMax.y / plotTop(m))) };
+        }
+        // from the air there is only paving under the evening: come down until the lit city stands behind it
+        if (shot.id === 'above') c = { ...c, y: c.y * 0.66, aim: 0.6, near: c.near * 1.12 };
+        if (song && frame.audio.time >= ending - 1e-3) {
+          const u = smooth01((frame.audio.time - ending) / Math.max(1, song.duration - ending));
+          const { from, to } = FAREWELL;
+          height = bMax.y;
+          c = { az: mix(from.az, to.az, u), near: mix(from.near, to.near, u), fov: mix(from.fov, to.fov, u), y: 0, aim: mix(from.aim, to.aim, u), tilt: 0, x: mix(from.x, to.x, u), roll: 0 };
+        }
+      }
       const asp = frame.aspect;
       const az = m.az + c.az;
       const sin = Math.sin(az);
@@ -1397,6 +1701,134 @@ export const massing: SceneDef = {
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
     }
 
+    /* the crane: where it stands, where it fetches from, and how it is turned now */
+    const rig = { x: 0, z: 0, top: 12, yard: 0, reach: 9, yaw: 0, r: 8, hook: 6, load: false };
+    /** how far each block is above its place on the crane (so it doesn't count as the building's height) */
+    const lifted = new Float32Array(MAXU);
+    const polar = (x: number, z: number) => [Math.atan2(-(z - rig.z), x - rig.x), Math.hypot(x - rig.x, z - rig.z)];
+    const turn = (from: number, to: number, u: number) => from + Math.atan2(Math.sin(to - from), Math.cos(to - from)) * u;
+    let topOf: Model | null = null;
+    let topY = 0;
+    /** how high the finished building stands, and how far out it reaches */
+    const plotTop = (m: Model) => {
+      if (topOf !== m) {
+        topOf = m;
+        topY = 0;
+        for (const u of m.units) if (u.kind === 0) topY = Math.max(topY, u.base[1] + u.base[4] / 2);
+      }
+      return topY;
+    };
+
+    /** the crane at this moment: back to the yard after each block, out with the next, all from the plan */
+    function setCrane(m: Model, t: number, struck: number) {
+      let ext = 0;
+      for (const u of m.units) if (u.kind === 0 && u.row > 0) ext = Math.max(ext, Math.abs(u.base[0]) + u.base[3] / 2, Math.abs(u.base[2]) + u.base[5] / 2);
+      const sin = Math.sin(m.az);
+      const cos = Math.cos(m.az);
+      // behind the building and to its right, clear of the blocks
+      const side = Math.min(8, ext * 0.6 + 2.6);
+      rig.x = cos * side - sin * (ext * 0.45 + 2.6);
+      rig.z = -sin * side - cos * (ext * 0.45 + 2.6);
+      rig.top = mix((bInit ? bMax.y : 4) + 5.5, -6, struck);
+      // the yard lies further back still
+      [rig.yard, rig.reach] = polar(rig.x - sin * 8.5 + cos * 3, rig.z - cos * 8.5 - sin * 3);
+      rig.yaw = rig.yard;
+      rig.r = rig.reach;
+      rig.hook = rig.top - 3.2;
+      rig.load = false;
+      lifted.fill(0);
+      // resting, the jib stands across the picture, over the plot
+      const rest = polar(rig.x - cos * 9 + sin * 1.5, rig.z + sin * 9 + cos * 1.5);
+      let before: Unit | null = null;
+      for (const u of plot?.sets ?? []) {
+        if (u.slam) continue;
+        const goes = u.lands - u.lead;
+        if (t < goes || t < u.lands) {
+          if (t < goes) {
+            const since = before ? before.lands : -4;
+            const [a0, r0] = before ? polar(before.cur[0], before.cur[2]) : rest;
+            // it waits across the plot, and swings back in time for the next one
+            const out = smooth01((t - since - 0.4) / 3);
+            const back = smooth01((t - goes + 3) / 3);
+            const a1 = turn(a0, rest[0], out);
+            rig.yaw = turn(a1, rig.yard, back);
+            rig.r = mix(mix(r0, rest[1], out), rig.reach, back);
+            if (before) rig.hook = mix(before.cur[1] + before.cur[4] / 2, rig.top - 3.2, out);
+          }
+          return;
+        }
+        before = u;
+      }
+      if (!before) {
+        [rig.yaw, rig.r] = rest;
+        return;
+      }
+      const out = smooth01((t - before.lands - 0.4) / 3);
+      const [a0, r0] = polar(before.cur[0], before.cur[2]);
+      rig.yaw = turn(a0, rest[0], out);
+      rig.r = mix(r0, rest[1], out);
+      rig.hook = mix(before.cur[1] + before.cur[4] / 2, rig.top - 3.2, out);
+    }
+
+    /** a block on its way in: moves `c` to where it is now; false while it is not in the picture yet */
+    function bring(u: Unit, c: Box, t: number): boolean {
+      const i = model!.units.indexOf(u);
+      const x = (t - u.lands + u.lead) / u.lead;
+      if (x <= 0) {
+        c[1] = -60;
+        c[3] = c[4] = c[5] = 0;
+        return false;
+      }
+      const home = c[1];
+      if (u.slam) {
+        c[1] += 15 * (1 - x * x);
+        lifted[i] = c[1] - home;
+        return true;
+      }
+      // up out of the yard, round on the jib, down on the hook; held a hand's breadth off, then let go on the beat
+      const [aT, rT] = polar(c[0], c[2]);
+      const swing = smooth01((x - 0.24) / 0.36);
+      rig.yaw = turn(rig.yard, aT, swing);
+      rig.r = mix(rig.reach, rT, swing);
+      const high = Math.max(home + 2, rig.top - 4.2 - c[4] / 2);
+      const down = Math.min(1, Math.max(0, (x - 0.56) / 0.38));
+      if (x < 0.24) c[1] = mix(-c[4] / 2 - 0.2, high, smooth01(x / 0.24));
+      else if (x < 0.94) c[1] = mix(high, home + 0.4, smooth01(down));
+      else c[1] = home + 0.4 * (1 - ((x - 0.94) / 0.06) ** 2);
+      c[0] = mix(rig.x + Math.cos(rig.yaw) * rig.r, c[0], swing);
+      c[2] = mix(rig.z - Math.sin(rig.yaw) * rig.r, c[2], swing);
+      rig.hook = c[1] + c[4] / 2;
+      lifted[i] = c[1] - home;
+      return x > 0.56;
+    }
+
+    /** put the crane's parts where `rig` says */
+    function hangCrane(struck: number) {
+      const shafts = plot?.grows[0]?.cur;
+      for (const k of crane?.parts ?? []) {
+        k.g.visible = true;
+        const up = struck < 1;
+        k.mast.visible = k.jib.visible = k.line.visible = k.hook.visible = up;
+        k.mast.position.set(rig.x, rig.top, rig.z);
+        k.jib.position.set(rig.x, rig.top, rig.z);
+        k.jib.rotation.set(0, rig.yaw, 0);
+        const hx = rig.x + Math.cos(rig.yaw) * rig.r;
+        const hz = rig.z - Math.sin(rig.yaw) * rig.r;
+        const y1 = rig.top + 0.5;
+        const y0 = Math.min(y1 - 0.5, rig.hook + 0.35);
+        k.line.position.set(hx, (y0 + y1) / 2, hz);
+        k.line.scale.set(0.06, y1 - y0, 0.06);
+        k.hook.position.set(hx, y0 - 0.1, hz);
+        k.hook.scale.set(0.34, 0.5, 0.34);
+        k.rebar.visible = !!shafts && struck <= 0;
+        if (shafts) {
+          k.rebar.position.set(shafts[0], shafts[1] + shafts[4] / 2, shafts[2]);
+          k.rebar.scale.set(shafts[3] / 3.2, 1, shafts[5] / 3.2);
+        }
+        k.g.updateMatrixWorld();
+      }
+    }
+
     function update(frame: FrameContext) {
       const dt = stepDt(frame);
       const a = frame.audio;
@@ -1409,10 +1841,103 @@ export const massing: SceneDef = {
       const camAmt = num(p, 'camera', 1);
       const night = num(p, 'night', 0);
       const sunP = num(p, 'sun', 1);
-      const glowP = num(p, 'glow', 0.05);
+      let glowP = num(p, 'glow', 0.05);
       const emberP = num(p, 'ember', 0);
       const plantsP = num(p, 'plants', 0.1);
       const R = m.rows;
+
+      /* the story: what has been built by now, and how near evening is */
+      const told = bool(p, 'story');
+      const now = told ? telling.at(frame, dt) : null;
+      const song = now?.song ?? null;
+      const sofar = now?.sofar ?? 0;
+      const t = song ? a.time : clock;
+      if (told !== toldWas) {
+        // the story's part of the shaders is only compiled in with the switch on, so off is the scene as it was
+        toldWas = told;
+        plot = null;
+        planned = null;
+        for (const mat of [boxMat, skyMat]) {
+          if (told) mat.defines = { ...mat.defines, STORY: 1 };
+          else delete mat.defines?.STORY;
+          mat.needsUpdate = true;
+        }
+        for (const u of m.units) u.lands = -1;
+        if (told && !crane) {
+          crane = raiseCrane();
+          materials.push(crane.steelMat, crane.steelDepth);
+        }
+        for (const k of crane?.parts ?? []) k.g.visible = told;
+      }
+      if (told && !plot) {
+        plot = plotOf(m, Math.max(0, FORMS.indexOf(str(p, 'form', 'tower') as (typeof FORMS)[number])));
+        for (const u of plot.sets) u.lands = 1e9;
+      }
+      if (plot && song && planned !== song) {
+        schedule(plot.sets, song);
+        planned = song;
+        topped = plot.sets[plot.sets.length - 1]?.lands ?? 0;
+        ending = lastTake(song, SETUPS);
+      } else if (plot && !song) {
+        // no song to plan by: fetch the next block when its turn comes, or slam it in on a drop
+        const k = plot.sets.findIndex((u) => u.lands > 1e8);
+        const u = plot.sets[k];
+        if (u && sofar >= dueAt(k, plot.sets.length) && (k === 0 || t > plot.sets[k - 1].lands - (f.sinceDrop < 2 ? 0.3 : -0.4))) {
+          u.slam = f.sinceDrop < 2;
+          u.lead = u.slam ? PLUNGE : CARRY;
+          u.lands = t + u.lead;
+          topped = k === plot.sets.length - 1 ? u.lands : 1e9;
+        }
+      }
+      const evening = smooth01((sofar - 0.76) / 0.2) * (1 - night);
+      // over the last bars the sun slips off the walls and leaves the picture to the windows
+      const down = song ? smooth01(1 - ((now?.left ?? 99) - 2) / Math.min(9, song.duration * 0.14)) * (1 - night) : 0;
+      const lit = told ? smooth01((sofar - 0.8) / 0.16) : 0;
+      glowP = mix(glowP, Math.max(glowP, 0.85), lit);
+      /** the first bars after the crown is on, the crane comes down and is gone */
+      const struck = told ? smooth01((t - topped - 1.5) / 9) : 1;
+      let grown = 1;
+      let shafts = 1e3;
+      if (plot) {
+        // the shafts are always poured a little ahead of the block that is coming
+        let from = 0;
+        let h0 = 4.4;
+        shafts = h0;
+        for (const u of plot.sets) {
+          const top = u.base[1] + u.base[4] / 2 + 1.2;
+          const by = u.lands - (u.slam ? 0 : u.lead * 0.4);
+          const h1 = Math.max(h0, top);
+          if (t < by) {
+            // (a drop throws them up with the blocks)
+            const start = u.slam ? Math.max(from, by - 0.6) : from;
+            shafts = mix(h0, h1, smooth01((t - start) / Math.max(0.1, by - start)));
+            break;
+          }
+          h0 = shafts = h1;
+          from = by;
+        }
+        if (t >= topped) grown = 0;
+      }
+      const jump = tWas < 0 || Math.abs(t - tWas) > 0.5;
+      rolled = told;
+      dice = Math.round(t * 30) * 7919 + 1;
+      if (jump && song) {
+        // arriving in the middle: stand as the drops so far have left it
+        clock = t;
+        pending.length = 0;
+        snareTimes.length = 0;
+        // (one that is only just happening is left to happen; one long past must not go off again)
+        drops = song.drops.filter((d) => t - d >= 0.25).length;
+        lastSince = f.sinceDrop < 0.25 ? 99 : f.sinceDrop;
+        cfg = drops % 2;
+        histInit = false;
+        for (const u of m.units) {
+          u.m = cfg;
+          u.mv = u.fy = u.fv = 0;
+          u.fAt = -1;
+        }
+      }
+      const justLanded = (u: Unit) => told && !jump && tWas < u.lands && t >= u.lands;
 
       /* the song → how open the building is */
       const since = f.sinceDrop;
@@ -1437,6 +1962,8 @@ export const massing: SceneDef = {
       // the building draws in for the last second before a known drop
       if (f.toDrop < 1.2) target -= 0.32 * smooth(0, 1, 1 - f.toDrop / 1.2);
       if (peak) target = 1;
+      // (it comes to rest before the last frame)
+      if (now) target = mix(0.05, target, smooth01((now.left - 1) / 5));
       target = Math.max(0, Math.min(1, target)) * Math.min(1, move);
       // record it (with the configuration) so each row can follow a little later
       if (!histInit) {
@@ -1468,7 +1995,7 @@ export const massing: SceneDef = {
         if (peak) {
           // a wave up through the whole building
           for (let r = 0; r < R; r++) pending.push({ row: r, at: clock + r * 0.035, amt: amt * 0.9 });
-          ripples[rippleI].set(poolC[0] + (Math.random() - 0.5) * m.pool[2], poolC[1] + (Math.random() - 0.5) * m.pool[2], 0, 0.5 * a.kick);
+          ripples[rippleI].set(poolC[0] + (roll() - 0.5) * m.pool[2], poolC[1] + (roll() - 0.5) * m.pool[2], 0, 0.5 * a.kick);
           rippleI = (rippleI + 1) % 3;
         } else if (f.intensity > 0.25) {
           // one row at a time, climbing the facade
@@ -1543,12 +2070,23 @@ export const massing: SceneDef = {
       if (dropNow) {
         for (let i = 0; i < n; i++) {
           const u = units[i];
-          if (u.kind === 0 && u.row > 0) u.fAt = clock + 0.02 + u.row * 0.055;
+          if (u.kind === 0 && u.row > 0 && (!told || t > u.lands + 0.3)) u.fAt = clock + 0.02 + u.row * 0.055;
         }
       }
       landN = 0;
       for (let i = 0; i < n; i++) {
         const u = units[i];
+        if (justLanded(u) && landN < landI.length) {
+          const hit = u.slam ? 1.7 : 0.75;
+          impact = Math.max(impact, hit);
+          landI[landN] = i;
+          landA[landN++] = hit;
+        }
+        if (told && t < u.lands) {
+          u.fy = u.fv = 0;
+          u.fAt = -1;
+          continue;
+        }
         if (u.kind !== 0 || u.row === 0) continue;
         const H = (1.7 + 0.6 * u.row) * Math.min(1.2, move);
         if (u.fAt === -1) {
@@ -1585,9 +2123,11 @@ export const massing: SceneDef = {
       const bmax = tmpMax.set(-1e9, -1e9, -1e9);
       const DX = [1, 0, -1, 0];
       const DZ = [0, 1, 0, -1];
+      if (told) setCrane(m, t, struck);
       for (let i = 0; i < n; i++) {
         const u = units[i];
         const c = u.cur;
+        let there = true;
         if (u.kind === 1 && u.parent !== undefined) {
           const pu = units[u.parent].cur;
           const s = u.side ?? 1;
@@ -1614,7 +2154,9 @@ export const massing: SceneDef = {
           u.rot = approach(u.rot, tgt, 10, dt);
           // a plate standing out of the face: deep along the face's normal, thin across it
           aPos.setXYZW(i, c[0], c[1], c[2], u.rot);
-          if (s % 2 === 0) aSize.setXYZW(i, c[5], c[4], c[3], 1);
+          there = pu[3] > 0;
+          if (!there) aSize.setXYZW(i, 0, 0, 0, 1);
+          else if (s % 2 === 0) aSize.setXYZW(i, c[5], c[4], c[3], 1);
           else aSize.setXYZW(i, c[3], c[4], c[5], 1);
         } else {
           const b = u.base;
@@ -1635,6 +2177,14 @@ export const massing: SceneDef = {
             c[1] += tr * Math.sin(clock * 37 + u.seed * 61);
             c[0] += tr * 0.6 * Math.sin(clock * 29 + u.seed * 23);
           }
+          if (plot && u.kind === 0) {
+            if (u.row === 0 && u.lands < 0 && u.base[4] > 4 && grown) {
+              // a shaft, as high as it has been poured
+              const h = Math.min(c[4], shafts + (c[4] - b[4]) * Math.min(1, shafts / b[4]));
+              c[1] += (h - c[4]) / 2;
+              c[4] = h;
+            } else if (t < u.lands) there = bring(u, c, t);
+          }
           aPos.setXYZW(i, c[0], c[1], c[2], 0);
           aSize.setXYZW(i, c[3], c[4], c[5], u.kind);
         }
@@ -1642,10 +2192,10 @@ export const massing: SceneDef = {
         const pr = push[u.row] ?? 0;
         const openK = u.face[0] === VOID ? 0.82 + 0.18 * u.e + 0.5 * pr : 1 + 0.25 * pr;
         aLook.setXYZW(i, Math.min(0.92, u.look[0] * openK), Math.min(0.9, u.look[1] * openK), u.look[2] * glowP, u.look[3]);
-        aDyn.setXYZW(i, u.seed, (rowGlow[u.row] ?? 0) * (u.look[2] > 0 ? 1 : 0), ember * emberP, 0);
-        if (u.kind !== 2) {
+        aDyn.setXYZW(i, u.seed, (rowGlow[u.row] ?? 0) * (u.look[2] > 0 ? 1 : 0), Math.max(ember * emberP, 0.6 * lit), 0);
+        if (u.kind !== 2 && there) {
           // frame the building where it will rest, not where a flung block is in the air
-          const fy = u.kind === 0 ? u.fy : u.parent !== undefined ? units[u.parent].fy : 0;
+          const fy = (u.kind === 0 ? u.fy : u.parent !== undefined ? units[u.parent].fy : 0) + (told ? lifted[u.parent ?? i] : 0);
           bmin.set(Math.min(bmin.x, c[0] - c[3] / 2), Math.min(bmin.y, c[1] - fy - c[4] / 2), Math.min(bmin.z, c[2] - c[5] / 2));
           bmax.set(Math.max(bmax.x, c[0] + c[3] / 2), Math.max(bmax.y, c[1] - fy + c[4] / 2), Math.max(bmax.z, c[2] + c[5] / 2));
         }
@@ -1686,7 +2236,7 @@ export const massing: SceneDef = {
       for (let i = 0; i < nb; i++) {
         const bsh = m.bushes[i];
         const pu = units[bsh.parent].cur;
-        const r = bsh.r * (0.6 + 0.6 * plantsP);
+        const r = told && pu[3] <= 0 ? 0 : bsh.r * (0.6 + 0.6 * plantsP);
         aBush.setXYZW(i, pu[0] + bsh.fx * pu[3], pu[1] + pu[4] / 2 + r * 0.35, pu[2] + bsh.fz * pu[5], r);
       }
       aBush.needsUpdate = true;
@@ -1696,7 +2246,7 @@ export const massing: SceneDef = {
       const ang = f.light;
       // the sun stays on the camera's side of the front face, so the front reads lit and the flank in shade;
       // it swings round from a low raking morning light to a higher, flatter afternoon one
-      const elev = 0.3 + 0.42 * Math.sin(ang);
+      const elev = mix(0.3 + 0.42 * Math.sin(ang), 0.1, evening);
       const sideSign = Math.round(num(p, 'seed', 3)) % 2 ? -1 : 1;
       const az = m.az + 1.0 - 0.3 * Math.cos(ang);
       const sunDir = U.uSunDir.value;
@@ -1709,6 +2259,9 @@ export const massing: SceneDef = {
       const chorusStrobe = night * (peak ? 0.25 * a.kick : 0);
       U.uSunAmt.value = (0.1 + 0.72 * sunP) * (1 - night) + night * (1.25 + chorusStrobe);
       U.uAmb.value = (0.72 - 0.24 * sunP) * (1 - night) + night * 0.1;
+      // evening: the sun almost down, raking and warm, the sky still holding light
+      U.uSunAmt.value *= (1 + 0.05 * evening) * (1 - 0.8 * down);
+      U.uAmb.value *= 1 - 0.3 * evening;
       U.uNight.value = night;
       U.uFloodFall.value = 0.045;
       U.uFlash.value = flash * (0.25 + 0.5 * night) * weight * 0.6;
@@ -1716,8 +2269,10 @@ export const massing: SceneDef = {
       U.uPlantAmt.value = plantsP;
       const pal = frame.palette.c;
       U.uHorizon.value.copy(pal.bg).lerp(pal.accent, night > 0.5 ? 0.1 : 0.22);
+      if (evening > 0) U.uHorizon.value.lerp(dusk.copy(DUSK_SKY).lerp(AFTER, 0.42), 0.9 * evening);
       skyMat.uniforms.uClouds.value = num(p, 'clouds', 0.45);
       cloudT += dt * (0.012 + 0.03 * f.gust) * (frame.audio.playing ? 1 : 0.4);
+      if (song) cloudT = drift.at(song, a.time)[0];
       skyMat.uniforms.uCloudT.value = cloudT;
 
       /* bounds, eased so the camera reframes slowly as the building grows */
@@ -1753,14 +2308,17 @@ export const massing: SceneDef = {
         wMin = Math.min(wMin, d);
         wMax = Math.max(wMax, d);
       }
-      const height = bMax.y;
+      // (the story keeps the place its building will take in the frame, and room for the crane)
+      const full = told ? plotTop(m) : 0;
+      const height = told ? Math.max(bMax.y + 4.5 * (1 - struck), 0.62 * full) : bMax.y;
       const cx = (bMin.x + bMax.x) / 2;
       const cz = (bMin.z + bMax.z) / 2;
       const depthHalf = Math.max(bMax.x - bMin.x, bMax.z - bMin.z) / 2;
       // monumental framing: the building fills most of the frame height, its foot a strip of pool above
       // the bottom edge; at the peak it grows past the top edge (the crown cropped)
       const footB = 0.11;
-      const fill = m.fill + 0.12 * drama;
+      // (in the story's evening the camera stands back and the crown has sky above it)
+      const fill = m.fill + 0.12 * drama - 0.16 * evening;
       const frameH = height / fill;
       const needH = frameH / 2;
       const needW = (wMax - wMin) * 0.5 * (aspect < 1 ? 0.8 : 1.02);
@@ -1797,11 +2355,13 @@ export const massing: SceneDef = {
       const shift = Math.tan(pitchFull - pitchBase) / tanV;
       camera.projectionMatrix.elements[9] = shift * 0.92;
       camera.projectionMatrixInverse.copy(camera.projectionMatrix).invert();
-      if (bool(p, 'shots')) direct(frame, m, height, cx, cz, depthHalf);
+      if (bool(p, 'shots')) direct(frame, m, height, cx, cz, depthHalf, song);
+      if (told) hangCrane(struck);
+      tWas = t;
 
       /* sun shadow camera round the building */
-      const ctr = new THREE.Vector3((bMin.x + bMax.x) / 2, bMax.y / 2, (bMin.z + bMax.z) / 2);
-      const rad = Math.max(bMax.x - bMin.x, bMax.y, bMax.z - bMin.z) * 0.62 + 4;
+      const ctr = new THREE.Vector3((bMin.x + bMax.x) / 2, height / 2, (bMin.z + bMax.z) / 2);
+      const rad = Math.max(bMax.x - bMin.x, height, bMax.z - bMin.z) * 0.62 + 4;
       sunCam.left = -rad;
       sunCam.right = rad;
       sunCam.top = rad;
@@ -1847,6 +2407,20 @@ export const massing: SceneDef = {
       skyRef.updateMatrixWorld();
 
       for (const mat of materials) syncMaterial(mat, frame, params);
+      if (told) {
+        // evening over the palette: the sky goes to dusk, what the sun still reaches turns warm
+        for (const mat of materials) {
+          (mat.uniforms.uBg.value as THREE.Color).lerp(DUSK_SKY, 0.86 * evening);
+          (mat.uniforms.uAccent.value as THREE.Color).lerp(dusk.copy(pal.accent).multiply(AFTER).multiplyScalar(1.12), 0.55 * evening);
+          (mat.uniforms.uAccent2.value as THREE.Color).lerp(dusk.copy(pal.accent2).lerp(DUSK_SKY, 0.45), 0.7 * evening);
+          // (the planting goes dark with the evening; the lamps have a colour of their own)
+          (mat.uniforms.uMuted.value as THREE.Color).lerp(dusk.copy(pal.muted).multiplyScalar(0.3).lerp(DUSK_SKY, 0.3), 0.85 * evening);
+        }
+        skyMat.uniforms.uDusk.value = evening;
+        (skyMat.uniforms.uAfter.value as THREE.Color).copy(AFTER).lerp(pal.accent, 0.15);
+        boxMat.uniforms.uHome.value = lit;
+        (boxMat.uniforms.uLamp.value as THREE.Color).copy(pal.muted).lerp(LAMP, smooth01(lit * 12) * (1 - night) * 0.85);
+      }
     }
 
     return {
@@ -1866,7 +2440,12 @@ export const massing: SceneDef = {
         r.setRenderTarget(shadowRT);
         r.render(casterScene, sunCam);
         r.setRenderTarget(topRT);
+        // (the crane shades nothing from the sky)
+        const cast = crane?.parts[2].g;
+        const craneOn = cast?.visible ?? false;
+        if (cast) cast.visible = false;
         r.render(casterScene, topCam);
+        if (cast) cast.visible = craneOn;
         // the reflection: the same view mirrored in the water, at reduced size
         const poolOn = (groundMat.uniforms.uPoolOn.value as number) > 0.5;
         if (poolOn) {
@@ -1880,6 +2459,7 @@ export const massing: SceneDef = {
           mirrorCam.matrixWorldInverse.copy(mirrorCam.matrixWorld).invert();
           boxMat.side = THREE.BackSide;
           bushMat.side = THREE.BackSide;
+          if (crane) crane.steelMat.side = THREE.BackSide;
           skyMat.side = THREE.FrontSide;
           r.setRenderTarget(reflRT);
           U.uCheap.value = 1;
@@ -1887,6 +2467,7 @@ export const massing: SceneDef = {
           U.uCheap.value = 0;
           boxMat.side = THREE.FrontSide;
           bushMat.side = THREE.FrontSide;
+          if (crane) crane.steelMat.side = THREE.FrontSide;
           skyMat.side = THREE.BackSide;
         }
         groundMat.uniforms.uReflSize.value.set(frame.width, frame.height);
@@ -1904,6 +2485,7 @@ export const massing: SceneDef = {
         dgeo.dispose();
         skyGeo.dispose();
         groundGeo.dispose();
+        for (const g of crane?.geos ?? []) g.dispose();
         for (const mat of materials) mat.dispose();
       },
     };

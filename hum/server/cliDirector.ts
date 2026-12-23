@@ -6,16 +6,17 @@
  *
  * Env:
  *   HUM_CLAUDE_BIN    path to the claude binary (default: found on PATH or in the usual install dirs)
- *   HUM_CLI_MODEL     model alias or id for the CLI (default 'sonnet')
+ *   HUM_CLI_MODEL     model alias or id for the big jobs: videos, looks, new scenes (default claude-opus-5-6)
  *   HUM_CLI_EDIT_MODEL  model for small edits to a plan or a look (default 'haiku'; 'main' = HUM_CLI_MODEL)
- *   HUM_CLI_BEST_MODEL  model for drawing (default 'opus')
- *   HUM_TIMEOUT_MS    per-request timeout (default 180000)
+ *   HUM_CLI_BEST_MODEL  model for drawing (default claude-opus-5-6)
+ *   HUM_TIMEOUT_MS    per-request timeout (default 180000; writing or redrawing a scene gets 420000)
  */
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { DirectorEnv, LocalBackend, LocalRequest, LocalResult } from './director';
+import { DEFAULT_CLI_MODEL } from './models';
 
 export function findClaudeBin(env: DirectorEnv): string | null {
   if (env.HUM_CLAUDE_BIN?.trim()) return env.HUM_CLAUDE_BIN.trim();
@@ -62,24 +63,26 @@ function whyAgain(out: string): string {
 }
 
 /** what one call used, for the dev server's log. One answer is two turns (the answer, and the CLI taking it); more means it didn't fit its form and was written again */
-function usageLine(mode: string, model: string, effort: string, d: CliJson, out: string): string {
+function usageLine(mode: string, model: string, effort: string, d: CliJson, out: string, ms: number): string {
   const u = d.usage ?? {};
   const n = (v: number | undefined) => String(v ?? 0);
   const again = (d.num_turns ?? 2) - 2;
-  return `[hum-director] ${mode} on ${model} (${effort}): in ${n(u.input_tokens)} new, ${n(u.cache_creation_input_tokens)} written to cache, ${n(u.cache_read_input_tokens)} from cache; out ${n(u.output_tokens)} (${n(u.output_tokens_details?.thinking_tokens)} thinking)${again > 0 ? `; written ${again + 1} times (${whyAgain(out)})` : ''}`;
+  return `[hum-director] ${mode} on ${model} (${effort}) took ${Math.round(ms / 1000)} s: in ${n(u.input_tokens)} new, ${n(u.cache_creation_input_tokens)} written to cache, ${n(u.cache_read_input_tokens)} from cache; out ${n(u.output_tokens)} (${n(u.output_tokens_details?.thinking_tokens)} thinking)${again > 0 ? `; written ${again + 1} times (${whyAgain(out)})` : ''}`;
 }
 
 export function cliBackend(env: DirectorEnv): LocalBackend | null {
   const bin = findClaudeBin(env);
   if (!bin) return null;
-  const mainModel = env.HUM_CLI_MODEL?.trim() || 'sonnet';
+  const mainModel = env.HUM_CLI_MODEL?.trim() || DEFAULT_CLI_MODEL;
   // small edits ("make the chorus calmer") run on the small model, like the API path (server/models.ts)
   const editModel = env.HUM_CLI_EDIT_MODEL?.trim() || 'haiku';
-  const bestModel = env.HUM_CLI_BEST_MODEL?.trim() || 'opus';
-  const timeoutMs = Number(env.HUM_TIMEOUT_MS) || 180_000;
+  const bestModel = env.HUM_CLI_BEST_MODEL?.trim() || DEFAULT_CLI_MODEL;
+  const ownTimeout = Number(env.HUM_TIMEOUT_MS) || 0;
 
   return (req: LocalRequest) =>
     new Promise<LocalResult>((resolve) => {
+      const timeoutMs = ownTimeout || req.patienceMs || 180_000;
+      const began = Date.now();
       const model = req.tier === 'best' ? bestModel : req.tier === 'small' ? (editModel === 'main' ? mainModel : editModel) : mainModel;
       const pictures = req.images ?? [];
       const args = [
@@ -139,7 +142,7 @@ export function cliBackend(env: DirectorEnv): LocalBackend | null {
         } catch {
           data = null;
         }
-        if (data?.usage && !done) console.info(usageLine(req.mode, model, req.effort, data, out));
+        if (data?.usage && !done) console.info(usageLine(req.mode, model, req.effort, data, out, Date.now() - began));
         const text = `${data?.result ?? ''} ${err}`.toLowerCase();
         if (!data || data.is_error || data.subtype !== 'success') {
           if (/log ?in|logged out|not authenticated|invalid api key|oauth/.test(text)) {

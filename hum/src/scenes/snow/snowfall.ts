@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { ParamDef, SceneDef } from '../../core/types';
+import type { ParamDef, SceneDef, TrackAnalysis } from '../../core/types';
 import { bool, num, str } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { DropTimer } from '../nature/volume';
 import { BACKDROP_VERT, approach, makeBackdrop, makeMaterial, stepDt, syncMaterial } from '../three/common';
-import { Coverage, type Setup } from '../three/coverage';
+import { Coverage, type Pose, type Setup } from '../three/coverage';
+import { Journey, Telling, lastTake, mix, smooth01 } from '../three/telling';
 import { isCoarse } from './common';
 
 /**
@@ -20,6 +21,11 @@ import { isCoarse } from './common';
  *     lamps come on one per beat down the street as the verse starts; a build picks up the wind and
  *     the snow streams sideways; the drop is a gust, a white-out and every lamp flaring; a breakdown
  *     goes still, the flakes hang in the air. The walk quickens with the song
+ *
+ * Story (a switch): over the song one night goes by and the street is snowed in. It starts with a dusting on
+ * a wet black road and lights in the windows; the snow takes the verges, the branches and then the road,
+ * most of all on the strong drops, while the windows go dark one by one; somebody has walked home through
+ * the deep of it. It ends at first light: the snow stops, the lamps go out, and one window comes on.
  *
  * Palette roles: bg = night sky, muted = fog and the glow on the horizon, fg = snow, accent = lamp
  * light, accent2 = the cold sky light on the snow (and the dusk glow in the woods).
@@ -93,6 +99,12 @@ const SETUPS: Setup<Cam>[] = [
   },
 ];
 
+/** the story's last shot: over the footprints, rising to look down the white road at the morning */
+const FAREWELL = {
+  from: { x: 0.1, y: 1.25, yaw: 0.01, pitch: -0.03, fov: 46, roll: 0 },
+  to: { x: 0.3, y: 2.9, yaw: 0, pitch: -0.1, fov: 42, roll: 0 },
+};
+
 const params: ParamDef[] = [
   {
     id: 'setting',
@@ -110,6 +122,7 @@ const params: ParamDef[] = [
   { id: 'wind', label: 'Wind', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Gusts on the builds, stillness in the breaks' },
   { id: 'walk', label: 'Walk', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: under a lamp in the quiet, a long lens down the road through a build, down in the tyre tracks for the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'One night goes by over the song: a dusting on a wet road, the snow deepening with every drop, then first light and the lamps going out' },
   { id: 'lamps', label: 'Lamp light', group: 'Color', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'fog', label: 'Fog', group: 'Color', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'focus', label: 'Bokeh', group: 'Color', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Flakes close to the lens soften into discs of light' },
@@ -122,10 +135,49 @@ const TREE_LEN = 96; // trees repeat every this many metres
 /** a number as a GLSL float literal */
 const F = (v: number) => v.toFixed(3);
 
+/** houses behind the trees (the story): how far apart, and how many a side */
+const HOUSE_SP = 12;
+const HOUSES = TREE_LEN / HOUSE_SP;
+
+/**
+ * How far the walk, the wind and the falling snow have come, and which lamps are lit, for a whole song at once
+ * (the story). State: walk, wind drift, fall, flutter, lamp reach; then the walk's, wind's and fall's speeds.
+ */
+const night = () =>
+  new Journey([0, 0, 0, 0, 14, 0.5, 0, 0.5], (s, m, dt) => {
+    const still = Math.max(m.hush * (1 - m.energy), 1 - THREE.MathUtils.smoothstep(m.energy, 0.08, 0.3)) * (1 - m.build);
+    const stand = smooth01((m.left - 0.5) / 7);
+    s[5] = approach(s[5], (0.35 + 1.1 * m.energy + 0.8 * m.gust) * stand, 0.8, dt);
+    s[6] = approach(s[6], 0.15 + 0.7 * m.energy * (1 - still) + 3.5 * m.build * m.build + 4 * m.gust, 1.6, dt);
+    s[7] = approach(s[7], (0.35 + 0.6 * m.energy) * (1 - 0.65 * still * m.hush) + 1.2 * m.gust, 1.5, dt);
+    s[0] += s[5] * dt;
+    s[1] += s[6] * dt;
+    s[2] += s[7] * dt;
+    s[3] += (0.5 + 0.8 * m.energy + 1.2 * m.build) * dt;
+    // a lamp a beat down the street, up to as many as this part asks for; a drop lights them all
+    const want = 14 + 110 * THREE.MathUtils.smoothstep(m.energy, 0.2, 0.7);
+    if (m.since < 0.1) s[4] = 130;
+    else if (s[4] < want) s[4] = Math.min(want, s[4] + ((LAMP_SP / 2) * dt) / m.beat);
+    else s[4] = approach(s[4], want, 0.15, dt);
+  });
+
 /** lamps, light and fog, shared by every part of the world */
 const WORLD_LIB = /* glsl */ `
 uniform float uWalk, uLampReach, uLampK, uLampsOn, uFogK, uFlare;
 uniform vec3 cLamp, cFog, cSky, cSnow, cCold, cWood;
+#ifdef STORY
+uniform float uCover; // 0 a dusting .. 1 snowed in
+uniform float uDawn;  // 0 night .. 1 first light
+uniform float uPrints; // where on the road somebody's footprints begin (metres along the walk)
+uniform vec3 cMorning; // the warm of the coming sun
+// how deep the snow lies: over the verges first, the road last
+float sfDeep(vec2 g) {
+  float ax = abs(g.x);
+  float verge = smoothstep(2.5, 3.7, ax);
+  float roll = 0.65 + 0.22 * sin(g.y * 0.63 + g.x * 0.8) + 0.13 * sin(g.y * 1.71 - g.x * 1.3);
+  return uCover * (0.05 + verge * 0.36 * roll * (0.75 + 0.35 * smoothstep(5.0, 9.0, ax)));
+}
+#endif
 float sfLampOn(float ahead) {
   return uLampsOn * smoothstep(uLampReach + 1.0, uLampReach - 1.0, ahead);
 }
@@ -180,8 +232,14 @@ void main() {
 
 const GROUND_VERT = /* glsl */ `
 varying vec3 vWp;
+#ifdef STORY
+${WORLD_LIB}
+#endif
 void main() {
   vec4 w = modelMatrix * vec4(position, 1.0);
+#ifdef STORY
+  w.y += sfDeep(vec2(w.x, w.z - uWalk));
+#endif
   vWp = w.xyz;
   gl_Position = projectionMatrix * viewMatrix * w;
 }
@@ -215,6 +273,70 @@ void main() {
   vec2 gc = floor(vec2(wp.x, zr) * 40.0);
   float gl = step(0.996, hash21(gc + floor(uTime * 3.0 + hash21(gc) * 3.0)));
   col += cSnow * gl * (0.25 + 1.2 * uSparkle) * (0.15 + length(sfLampLight(wp, 0.0))) * smoothstep(30.0, 4.0, -wp.z);
+#ifdef STORY
+  {
+    vec2 g = vec2(wp.x, zr);
+    float verge = smoothstep(2.6, 3.5, ax);
+    // where it has settled: patches that join up, the verges long before the road, the wheel tracks last
+    float grain = tnoise(g * vec2(1.3, 0.6) + 5.0) * 0.5 + tnoise(g * vec2(5.0, 3.0)) * 0.3 + tnoise(g * 17.0) * 0.2;
+    float need = 0.1 + 0.5 * grain + 0.2 * (1.0 - verge);
+    float traffic = smoothstep(0.12, 0.3, uCover) * (1.0 - smoothstep(0.55, 0.85, uCover));
+    float groove = 0.0;
+    for (int i = 0; i < 2; i++) {
+      float cx = (i == 0 ? -0.75 : 0.75) + wob;
+      groove = max(groove, 1.0 - smoothstep(0.1, 0.24, abs(wp.x - cx)));
+    }
+    need += 0.75 * groove * traffic * (1.0 - verge);
+    float set = smoothstep(need - 0.1, need + 0.08, uCover * 1.25 + 0.06);
+    // wet asphalt under it: near black, with the lamps and the sky lying in it
+    vec3 lampHere = sfLampLight(wp, 0.0);
+    float wet = 0.55 + 0.45 * tnoise(g * vec2(2.2, 0.5) + 9.0);
+    vec3 dirn = normalize(wp - cameraPosition);
+    vec3 away = reflect(dirn, normalize(vec3((tnoise(g * 9.0) - 0.5) * 0.1, 1.0, (tnoise(g * 9.0 + 40.0) - 0.5) * 0.1)));
+    vec3 shine = vec3(0.0);
+    for (int s = 0; s < 2; s++) {
+      float side = s == 0 ? 1.0 : -1.0;
+      float zo = sfLampZ0(side);
+      for (int j = 0; j < 4; j++) {
+        vec3 L = vec3(side > 0.0 ? 3.45 : -3.75, ${F(LAMP_H)}, zo - float(j) * ${F(LAMP_SP)});
+        vec3 v = L - wp;
+        vec3 vd = normalize(v);
+        float a2 = (vd.x - away.x) * (vd.x - away.x) * 60.0 + (vd.y - away.y) * (vd.y - away.y) * 9.0;
+        shine += cLamp * exp(-a2) * step(0.0, -v.z) * sfLampOn(-L.z) / (1.0 + dot(v, v) * 0.004);
+      }
+    }
+    vec3 road = cWood * 0.9 + cSky * 0.1 + cSnow * lampHere * 0.14 + shine * 0.8 * wet * uLampK * (1.0 + uFlare) * (1.0 - verge);
+    // in the woods, a dirt track: puddles in the ruts, holding the light at the end of it
+    float ruts = 0.0;
+    for (int i = 0; i < 2; i++) ruts = max(ruts, 1.0 - smoothstep(0.12, 0.42, abs(wp.x - (i == 0 ? -0.75 : 0.75) - wob) + 0.3 * tnoise(g * vec2(3.0, 1.1))));
+    float pud = uWoods * ruts * smoothstep(0.42, 0.56, tnoise(g * vec2(1.1, 0.42) + 20.0));
+    road = mix(road + cSky * 0.16 * uWoods * (0.6 + 0.8 * tnoise(g * vec2(6.0, 2.5))), cCold * (0.25 + 0.75 * exp(-away.x * away.x * 18.0)), pud * 0.85);
+    road = mix(road, cWood * 0.7 + cSnow * (cSky * 0.12 + lampHere * 0.2), verge);
+    // fresh snow: smooth, rounded by the light it faces
+    vec2 ee = vec2(0.12, 0.0);
+    vec3 nn = normalize(vec3(sfDeep(g - ee.xy) - sfDeep(g + ee.xy), 2.0 * ee.x, sfDeep(g - ee.yx) - sfDeep(g + ee.yx)));
+    float face = 1.0 + 1.6 * nn.z * -uDawn - 0.5 * abs(nn.x) * (1.0 - uDawn);
+    vec3 sn = cSnow * (0.76 + 0.12 * n) * (cSky * (0.32 + 0.25 * uWoods + (0.42 - 0.3 * uWoods) * uDawn) + cCold * 0.08 + lampHere * 1.7) * clamp(face, 0.4, 1.4);
+    // first light lies along the road
+    sn += cMorning * uDawn * (0.1 + 0.42 * pow(max(-dirn.z, 0.0), 10.0) * smoothstep(-2.0, -40.0, wp.z)) * (0.8 + 0.4 * tnoise(g * vec2(0.6, 0.18)));
+    sn += cSnow * gl * (0.25 + 1.2 * uSparkle) * (0.12 + length(lampHere) + 0.5 * uDawn) * smoothstep(30.0, 4.0, -wp.z);
+    // somebody's way home: off the verge, across, and on down the road
+    float on = -zr - uPrints;
+    if (on > 0.0) {
+      float line = mix(3.4, 0.55, smoothstep(0.0, 11.0, on)) + 0.16 * sin(on * 0.33) + 0.07 * sin(on * 0.9);
+      float stp = floor(on / 0.36);
+      float foot = mod(stp, 2.0) * 2.0 - 1.0;
+      vec2 q = vec2(wp.x - line - foot * 0.12, on - (stp + 0.5) * 0.36);
+      q.x += (hash11(stp) - 0.5) * 0.05;
+      float d = length(q * vec2(9.5, 4.2) + vec2(0.0, 0.25 * sign(q.y)));
+      float hole = (1.0 - smoothstep(0.55, 0.85, d)) * smoothstep(0.0, 0.5, on);
+      float rim = smoothstep(0.75, 1.0, d) * (1.0 - smoothstep(1.0, 1.5, d));
+      sn = mix(sn, sn * mix(vec3(0.42), cCold * 0.75, 0.5), hole * 0.9);
+      sn *= 1.0 + 0.08 * rim;
+    }
+    col = mix(road, sn, set);
+  }
+#endif
   float depth = length(wp - cameraPosition);
   gl_FragColor = vec4(sfFog(col, depth), 1.0);
 }
@@ -257,15 +379,104 @@ void main() {
   // canvas row 0 (cells 0–3) is the top of the texture
   vec2 cell = vec2(mod(vCell, 4.0), 1.0 - floor(vCell / 4.0));
   vec4 t = texture2D(tCards, (cell + vUv2) / vec2(4.0, 2.0));
+#ifdef STORY
+  // snow heaps up on what it lands on: the line along each branch thickens, upward
+  float heap = 0.0;
+  for (int i = 1; i <= 7; i++) heap = max(heap, texture2D(tCards, (cell + clamp(vUv2 - vec2(0.0, 0.0017 * float(i) * uCover), 0.002, 0.998)) / vec2(4.0, 2.0)).g);
+  float lies = smoothstep(0.0, 0.3, uCover * 1.3 + 0.12 - tnoise(vWp.xy * 3.1 + vWp.z) * 0.9);
+  t.r = max(t.r, t.g);
+  t.g = max(t.g, heap * smoothstep(0.1, 0.4, uCover)) * lies;
+#endif
   float a = max(t.r, t.g);
   if (a < 0.45) discard;
   vec3 light = cSky * 0.6 + cCold * 0.1 + sfLampLight(vWp + vec3(0.0, 0.0, 0.0), 0.35) * 1.6;
   float snow = smoothstep(0.2, 0.8, t.g);
   vec3 col = mix(cWood * (0.6 + 0.6 * length(light)), cSnow * light * 0.95, snow);
+#ifdef STORY
+  // first light through the branches
+  col += (snow * 0.34 + 0.05) * cMorning * uDawn * smoothstep(2.0, 30.0, -vWp.z);
+#endif
   // the lantern glass glows (lamp card, blue channel)
   col += cLamp * t.b * 3.0 * (1.0 + uFlare) * sfLampOn(-vWp.z);
   float depth = length(vWp - cameraPosition);
   gl_FragColor = vec4(sfFog(col, depth), 1.0);
+}
+`;
+
+/** the houses (the story): plain gabled fronts behind the trees, windows lit in the evening, roofs that whiten */
+const HOUSE_VERT = /* glsl */ `
+${WORLD_LIB}
+attribute vec4 aHouse; // x of its front, z (0..1 along the repeat), width along the road, height of its walls
+attribute float aHouseSeed;
+varying vec3 vWp, vN, vIn;
+varying vec4 vHouse;
+void main() {
+  float side = sign(aHouse.x);
+  float z = mod(aHouse.y * ${F(TREE_LEN)} + uWalk, ${F(TREE_LEN)}) - ${F(TREE_LEN)} + 14.0;
+  float deep = 6.0;
+  // position: x 0 the front .. 1 the back, y 0 the ground .. 1 the eaves .. 2 the ridge, z -0.5..0.5
+  float up = min(position.y, 1.0) * aHouse.w + max(position.y - 1.0, 0.0) * 2.7;
+  vec3 wp = vec3(aHouse.x + side * position.x * deep, up, z + position.z * aHouse.z);
+  vWp = wp;
+  vN = vec3(normal.x * side, normal.y, normal.z);
+  vIn = vec3(position.x * deep, up, position.z * aHouse.z);
+  vHouse = vec4(aHouseSeed, aHouse.w, aHouse.z, position.y);
+  gl_Position = projectionMatrix * viewMatrix * vec4(wp, 1.0);
+}
+`;
+
+const HOUSE_FRAG = /* glsl */ `
+${WORLD_LIB}
+uniform float uLate, uWake; // how many windows have gone dark, and the first one of the morning
+varying vec3 vWp, vN, vIn;
+varying vec4 vHouse;
+void main() {
+  float seed = vHouse.x;
+  float shines = 0.0;
+  float depth = length(vWp - cameraPosition);
+  vec3 lampHere = sfLampLight(vWp, 0.6);
+  vec3 light = cSky * 0.55 + cCold * 0.06 + lampHere * 0.9;
+  bool roof = vHouse.w > 1.001 && abs(vN.y) > 0.2;
+  vec3 wall = cWood * (1.1 + 0.8 * hash11(seed * 9.0)) + cSky * 0.16;
+  vec3 col = wall * (0.5 + 1.2 * length(light));
+  if (roof) {
+    float course = smoothstep(0.75, 1.0, abs(fract(vIn.y * 3.2) * 2.0 - 1.0));
+    float lies = smoothstep(-0.1, 0.2, uCover * 1.35 + 0.04 - tnoise(vec2(vIn.z * 0.9, vIn.y * 2.0) + seed * 20.0) * 0.7 - course * 0.12);
+    col = mix(col * 0.8, cSnow * light * 1.05 + cMorning * uDawn * 0.22, lies);
+  } else {
+    // windows: on the front along the road, and in the gable that faces us
+    float along = abs(vN.x) > 0.5 ? vIn.z + vHouse.z * 0.5 : vIn.x;
+    float span = abs(vN.x) > 0.5 ? vHouse.z : 6.0;
+    float cols = floor(span / 2.1);
+    float cw = span / cols;
+    vec2 cell = vec2(floor(along / cw), floor((vIn.y - 0.5) / 2.7));
+    vec2 q = vec2((fract(along / cw) - 0.5) * cw, (fract((vIn.y - 0.5) / 2.7) - 0.52) * 2.7);
+    vec2 half2 = vec2(0.46, 0.66);
+    vec2 d = abs(q) - half2;
+    float box = max(d.x, d.y);
+    float aa = max(fwidth(along) + fwidth(vIn.y), 0.01);
+    bool there = cell.y >= 0.0 && vIn.y < vHouse.y - 0.25;
+    if (there) {
+      float id = hash21(cell + seed * 71.0 + (abs(vN.x) > 0.5 ? 0.0 : 31.0));
+      // they go dark one by one through the night; one comes on in the morning
+      float on = step(uLate, id * 0.999) * step(0.35, fract(id * 17.3));
+      on = max(on, uWake * step(0.93, fract(id * 41.7)));
+      float in_ = 1.0 - smoothstep(-aa, aa, box);
+      float frame = smoothstep(0.05 + aa, 0.05 - aa, abs(q.x)) + smoothstep(0.04 + aa, 0.04 - aa, abs(q.y - 0.16));
+      // a room behind: brighter toward the lamp in it, curtains at the sides
+      float room = 0.62 + 0.38 * smoothstep(0.7, -0.4, length(q - vec2((fract(id * 7.7) - 0.5) * 0.5, 0.2)));
+      room *= 1.0 - 0.45 * smoothstep(0.2, 0.4, abs(q.x)) * step(0.4, fract(id * 5.3));
+      vec3 lit = mix(cLamp, cLamp * vec3(1.0, 0.82, 0.62), fract(id * 3.1)) * (0.95 + 0.5 * fract(id * 11.0)) * room;
+      vec3 dark = cSky * 0.5 + cWood * 0.3 + cMorning * uDawn * 0.18;
+      col = mix(col, mix(dark, lit, on), in_ * (1.0 - 0.75 * clamp(frame, 0.0, 1.0)));
+      shines = on * in_;
+      // light on the wall round it, and snow along the sill
+      col += cLamp * on * 0.16 * exp(-max(box, 0.0) * 3.2) * (1.0 - in_);
+      float sill = (1.0 - smoothstep(0.0, aa * 1.5, abs(q.y + half2.y + 0.07) - 0.035 - 0.05 * uCover)) * step(abs(q.x), half2.x + 0.1);
+      col = mix(col, cSnow * light * 1.1, sill * smoothstep(0.1, 0.3, uCover));
+    }
+  }
+  gl_FragColor = vec4(sfFog(col, depth * mix(0.85, 0.4, shines)), 1.0);
 }
 `;
 
@@ -346,8 +557,15 @@ void main() {
   // lit by the sky and the lamps it is passing
   vec3 light = cSky * 0.28 + cCold * 0.1 + sfLampLight(p, 0.1) * 2.2;
   float energy = min(1.0, (px * px + 1.0) / (ps * ps));
+#ifdef STORY
+  light += cMorning * uDawn * 0.35;
+#endif
   vCol = cSnow * light * energy * vis * 1.6;
   vCol = sfFog(vCol, depth) * smoothstep(0.15, 0.6, depth);
+#ifdef STORY
+  // (a flake that has stopped falling is gone, fog and all: in the bright morning air it would still show)
+  vCol *= mix(1.0, vis, uDawn);
+#endif
   // the fog itself doesn't add light to a flake
   vCol = max(vCol - cFog * (1.0 - exp(-depth * uFogK)) * 0.0, 0.0);
   vSoft = smoothstep(2.0, 12.0, coc);
@@ -569,6 +787,10 @@ export const snowfall: SceneDef = {
       cSnow: { value: new THREE.Vector3(1, 1, 1) },
       cCold: { value: new THREE.Vector3(0.5, 0.6, 0.9) },
       cWood: { value: new THREE.Vector3(0.05, 0.05, 0.06) },
+      uCover: { value: 0 },
+      uDawn: { value: 0 },
+      uPrints: { value: 1e5 },
+      cMorning: { value: new THREE.Vector3() },
     };
 
     // sky
@@ -583,7 +805,17 @@ export const snowfall: SceneDef = {
 
     // ground
     const groundMat = makeMaterial({ params, shared, vertex: GROUND_VERT, fragment: GROUND_FRAG, extra: { ...world, uSparkle: { value: 0 }, uWoods: { value: 0 } } });
-    const ground = new THREE.Mesh(new THREE.PlaneGeometry(120, 160), groundMat);
+    const flatGeo = new THREE.PlaneGeometry(120, 160);
+    // the story's ground has depth, so it is cut finer near the road and near the camera
+    const deepGeo = new THREE.PlaneGeometry(2, 1, 120, 150);
+    const dg = deepGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < dg.count; i++) {
+      const u = dg.getX(i);
+      const v = dg.getY(i) + 0.5; // 0 behind the camera .. 1 far off
+      dg.setX(i, Math.abs(u) < 0.8 ? u * 12 : Math.sign(u) * (9.6 + ((Math.abs(u) - 0.8) / 0.2) ** 2 * 50));
+      dg.setY(i, -80 + (v < 0.8 ? v * 45 : 36 + ((v - 0.8) / 0.2) ** 2 * 124));
+    }
+    const ground = new THREE.Mesh(flatGeo, groundMat);
     ground.rotation.x = -Math.PI / 2;
     ground.position.set(0, 0, -70);
     ground.frustumCulled = false;
@@ -664,6 +896,48 @@ export const snowfall: SceneDef = {
     halos.renderOrder = 4;
     scene.add(cones, halos);
 
+    // houses (the story): a front, a back, two gable ends and two slopes of roof
+    const houseGeo = new THREE.InstancedBufferGeometry();
+    {
+      const pos: number[] = [];
+      const nor: number[] = [];
+      const face = (n: number[], ...v: number[][]) => {
+        for (let k = 1; k < v.length - 1; k++) for (const q of [v[0], v[k], v[k + 1]]) {
+          pos.push(...q);
+          nor.push(...n);
+        }
+      };
+      const e = 0.06; // the eaves stand out a little
+      face([-1, 0, 0], [0, 0, -0.5], [0, 1, -0.5], [0, 1, 0.5], [0, 0, 0.5]);
+      face([0, 0, 1], [0, 0, 0.5], [0, 1, 0.5], [0.5, 2, 0.5], [1, 1, 0.5], [1, 0, 0.5]);
+      face([0, 0, -1], [0, 0, -0.5], [0, 1, -0.5], [0.5, 2, -0.5], [1, 1, -0.5], [1, 0, -0.5]);
+      face([-0.6, 0.8, 0], [-e, 1.002, -0.53], [0.5, 2.03, -0.53], [0.5, 2.03, 0.53], [-e, 1.002, 0.53]);
+      face([0.6, 0.8, 0], [1 + e, 1.002, -0.53], [0.5, 2.03, -0.53], [0.5, 2.03, 0.53], [1 + e, 1.002, 0.53]);
+      houseGeo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+      houseGeo.setAttribute('normal', new THREE.Float32BufferAttribute(nor, 3));
+      const at = new Float32Array(HOUSES * 2 * 4);
+      const own = new Float32Array(HOUSES * 2);
+      const h = (i: number, k: number) => {
+        const x = Math.sin(i * 127.1 + k * 311.7 + 3.3) * 43758.5453;
+        return x - Math.floor(x);
+      };
+      for (let i = 0; i < HOUSES * 2; i++) {
+        const side = i % 2 ? 1 : -1;
+        const k = Math.floor(i / 2);
+        at.set([side * (10.5 + 2.6 * h(i, 1)), (k + (side > 0 ? 0.5 : 0) + 0.2 * h(i, 2)) / HOUSES, HOUSE_SP * (0.62 + 0.22 * h(i, 3)), h(i, 4) > 0.45 ? 6.1 : 3.5], i * 4);
+        own[i] = h(i, 5);
+      }
+      houseGeo.setAttribute('aHouse', new THREE.InstancedBufferAttribute(at, 4));
+      houseGeo.setAttribute('aHouseSeed', new THREE.InstancedBufferAttribute(own, 1));
+      houseGeo.instanceCount = HOUSES * 2;
+    }
+    const houseMat = makeMaterial({ params, shared, vertex: HOUSE_VERT, fragment: HOUSE_FRAG, extra: { ...world, uLate: { value: 0 }, uWake: { value: 0 } }, side: THREE.DoubleSide });
+    houseMat.defines = { STORY: 1 };
+    const houses = new THREE.Mesh(houseGeo, houseMat);
+    houses.frustumCulled = false;
+    houses.visible = false;
+    scene.add(houses);
+
     // snow
     const seedArr = new Float32Array(NSNOW * 4);
     for (let i = 0; i < seedArr.length; i++) seedArr[i] = rnd();
@@ -696,10 +970,14 @@ export const snowfall: SceneDef = {
     snow.renderOrder = 5;
     scene.add(snow);
 
-    const mats = [skyMat, groundMat, treeMat, lampMat, coneMat, haloMat, snowMat];
+    const mats = [skyMat, groundMat, treeMat, lampMat, coneMat, haloMat, snowMat, houseMat];
     const drop = new DropTimer();
     const shots = new Coverage(SETUPS);
     let directed = false;
+    const telling = new Telling(3);
+    const journey = night();
+    const ending = { of: null as TrackAnalysis | null, from: 0, prints: 1e5 };
+    let toldWas = false;
     const drift = snowMat.uniforms.uDrift.value as THREE.Vector3;
     let walk = 0;
     let walkV = 0.6;
@@ -737,6 +1015,41 @@ export const snowfall: SceneDef = {
           lamps.visible = cones.visible = halos.visible = !woods;
         }
 
+        // the story: how far the night has gone, how deep the snow is, how near morning
+        const told = bool(p, 'story');
+        const now = told ? telling.at(frame, dt) : null;
+        const song = now?.song ?? null;
+        const cover = now ? smooth01(now.sofar / 0.86) * 0.7 + 0.3 * Math.min(1, now.sofar / 0.86) : 0;
+        const dawn = now ? smooth01((now.sofar - 0.86) / 0.14) : 0;
+        const way = song ? journey.at(song, a.time) : journey.now;
+        if (told !== toldWas) {
+          // the story's part of the shaders is only compiled in with the switch on, so off is the scene as it was
+          toldWas = told;
+          for (const m of mats) {
+            if (m === houseMat || m === skyMat) continue;
+            if (told) m.defines = { ...m.defines, STORY: 1 };
+            else delete m.defines?.STORY;
+            m.needsUpdate = true;
+          }
+          ground.geometry = told ? deepGeo : flatGeo;
+        }
+        if (song && ending.of !== song) {
+          ending.of = song;
+          ending.from = lastTake(song, SETUPS);
+          // the footprints start a little way ahead of where the last shot begins
+          ending.prints = journey.at(song, ending.from)[0] * num(p, 'walk', 1) + 5;
+          journey.at(song, a.time);
+        }
+        world.uCover.value = cover;
+        world.uDawn.value = dawn;
+        world.uPrints.value = song ? ending.prints : 1e5;
+        houses.visible = told && !woods;
+        if (told) {
+          // the lights go out house by house from late evening on; one is up before the sun
+          houseMat.uniforms.uLate.value = mix(0.3, 1, smooth01(((now?.sofar ?? 0) - 0.12) / 0.66));
+          houseMat.uniforms.uWake.value = smooth01((dawn - 0.45) / 0.1);
+        }
+
         // weather: the quiet is still air, a build picks up the wind, the drop gusts, a break hangs
         const breakdown = f.section === 'break' ? 1 : 0;
         const still = Math.max(breakdown * (1 - I), 1 - THREE.MathUtils.smoothstep(I, 0.08, 0.3)) * (1 - T);
@@ -749,12 +1062,18 @@ export const snowfall: SceneDef = {
         flutter += dt * (0.5 + 0.8 * I + 1.2 * T);
         walkV = approach(walkV, num(p, 'walk', 1) * (0.35 + 1.1 * I + 0.8 * drop.env) * (a.playing ? 1 : 0.3), 0.8, dt);
         walk += walkV * dt;
+        if (song) {
+          walk = way[0] * num(p, 'walk', 1);
+          drift.x = way[1] * windK;
+          drift.y = way[2];
+          flutter = way[3];
+        }
         drift.z = walk;
         const su = snowMat.uniforms;
         su.uFlutter.value = flutter;
         dens = approach(dens, Math.min(1, num(p, 'snow', 1) * (0.18 + 0.7 * I + 0.25 * T + 0.5 * drop.env)), 1.2, dt);
         const rung = quality.current();
-        su.uDensity.value = dens * (rung.sceneScale < 0.7 ? 0.6 : 1);
+        su.uDensity.value = dens * (rung.sceneScale < 0.7 ? 0.6 : 1) * (1 - 0.985 * smooth01((dawn - 0.1) / 0.75)); // (by morning it has all but stopped)
         su.uSizeK.value = num(p, 'flake', 1) * (1.25 - 0.35 * I);
         su.uPointK.value = frame.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
         su.uFocus.value = 3 + 4 * I;
@@ -765,6 +1084,7 @@ export const snowfall: SceneDef = {
         if (a.beat && reach < want) reach = Math.min(want, Math.ceil((reach + 0.01) / (LAMP_SP / 2)) * (LAMP_SP / 2) + 0.5);
         if (reach > want + 8) reach = approach(reach, want, 0.15, dt);
         if (drop.since === 0) reach = 200;
+        if (song) reach = way[4];
         flare = Math.max(flare * Math.exp(-dt * 1.2), drop.since < 0.05 ? 1.2 : 0, a.kick * 0.12 * I);
         // fog thickens with the snow, white-out on the drop
         fog = approach(fog, (0.022 + 0.03 * dens + 0.12 * drop.env * drop.env) * num(p, 'fog', 1), 2, dt);
@@ -777,7 +1097,13 @@ export const snowfall: SceneDef = {
         const view = skyMat.uniforms.uView.value as THREE.Vector3;
         if (directed) {
           // carried on the walk: its sway stays, smaller on a long lens
-          const c = shots.at(frame).pose;
+          let c: Pose<Cam> = shots.at(frame).pose;
+          if (song && a.time >= ending.from - 1e-3) {
+            // the last shot of the song is always the same one: the road in the morning
+            const u = smooth01((a.time - ending.from) / Math.max(1, song.duration - ending.from));
+            const { from, to } = FAREWELL;
+            c = { x: mix(from.x, to.x, u), y: mix(from.y, to.y, u), yaw: mix(from.yaw, to.yaw, u), pitch: mix(from.pitch, to.pitch, u), fov: mix(from.fov, to.fov, u), roll: 0 };
+          }
           const steady = Math.min(1, c.fov / 50);
           camera.position.set(camera.position.x * steady + c.x, c.y + (camera.position.y - 1.6) * steady, 0);
           camera.rotation.set(c.pitch + 0.008 * steady * Math.sin(flutter * 0.4), c.yaw + 0.01 * steady * Math.sin(flutter * 0.3), c.roll, 'YXZ');
@@ -801,6 +1127,10 @@ export const snowfall: SceneDef = {
         }
 
         // colours (display values straight through)
+        const morning = (u: THREE.IUniform, c: THREE.Color, k = 1) => {
+          const v = u.value as THREE.Vector3;
+          v.set(mix(v.x, c.r * k, dawn), mix(v.y, c.g * k, dawn), mix(v.z, c.b * k, dawn));
+        };
         const lampK = num(p, 'lamps', 1);
         for (const m of mats) {
           syncMaterial(m, frame, params);
@@ -821,6 +1151,20 @@ export const snowfall: SceneDef = {
           setV(u.cCold, pal.accent2);
           tc.copy(pal.bg).multiplyScalar(0.45);
           setV(u.cWood, tc);
+          if (dawn > 0) {
+            // first light: the air and the snow lift from night to a cold blue, warm where the sun will be
+            tc.copy(pal.muted).lerp(pal.accent2, 0.62).lerp(pal.fg, 0.24);
+            morning(u.cFog, tc);
+            tc.copy(pal.accent2).lerp(pal.fg, 0.45);
+            morning(u.cSky, tc, woods ? 1.15 : 1.75);
+            tc.copy(pal.bg).lerp(pal.muted, 0.7);
+            morning(u.cWood, tc, 0.75);
+            u.uFogK.value = fog * (1 - 0.35 * dawn);
+            u.uLampK.value *= 1 - 0.75 * dawn;
+            // the lamps go out, the far ones first
+            u.uLampReach.value = reach * (1 - smooth01((dawn - 0.35) / 0.5)) + 4 * (1 - smooth01((dawn - 0.9) / 0.1)) - 3;
+          }
+          setV(u.cMorning, pal.accent, woods ? 0.7 : 1);
         }
         const sk = skyMat.uniforms;
         sk.uMelt.value = directed ? 1 : 0;
@@ -833,8 +1177,18 @@ export const snowfall: SceneDef = {
         setV(sk.cHor, tc);
         tc.copy(woods ? pal.accent2 : pal.accent).lerp(pal.muted, 0.4);
         setV(sk.cGlow, tc);
+        if (dawn > 0) {
+          tc.copy(pal.muted).lerp(pal.accent2, 0.62).lerp(pal.fg, 0.24);
+          morning(sk.cMist, tc);
+          tc.copy(pal.accent2).lerp(pal.bg, 0.3);
+          morning(sk.cTop, tc);
+          tc.copy(pal.accent2).lerp(pal.accent, 0.5).lerp(pal.fg, 0.2);
+          morning(sk.cHor, tc);
+          morning(sk.cGlow, pal.accent, woods ? 0.55 : 1);
+        }
         sk.uWoods.value = woods ? 1 : 0;
         sk.uGlowK.value = woods ? 0.8 : 0.35 + 0.3 * flare;
+        if (dawn > 0) sk.uGlowK.value = mix(sk.uGlowK.value, 0.62, dawn);
         sk.uHaze.value = dens;
         groundMat.uniforms.uSparkle.value = a.hat;
         groundMat.uniforms.uWoods.value = woods ? 1 : 0;
@@ -846,6 +1200,8 @@ export const snowfall: SceneDef = {
       dispose() {
         cardTex.dispose();
         quad.dispose();
+        flatGeo.dispose();
+        deepGeo.dispose();
         for (const m of mats) m.dispose();
         scene.traverse((o) => (o as THREE.Mesh).geometry?.dispose?.());
       },

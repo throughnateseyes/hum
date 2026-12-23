@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { direct } from '../director/client';
+import { makeScene, showVersion, useSceneMaking } from '../director/sceneLoop';
 import { lookToPreset } from '../presets/apply';
 import { getScene } from '../scenes';
 import { familyForNew } from '../presets/fit';
@@ -24,7 +25,7 @@ export const MODE_HELP: Record<Mode, { label: string; tip: string }> = {
   },
   shader: {
     label: 'New scene',
-    tip: 'Claude draws a brand-new visual from scratch, one that didn’t exist before. Slower and sometimes misses, but it can make something truly new. It’s saved under Scenes.',
+    tip: 'Claude draws a brand-new visual from scratch, one that didn’t exist before. It then looks at its own drawing through your song and improves it while it plays, which can take a few minutes. It’s saved under Scenes.',
   },
 };
 
@@ -56,7 +57,12 @@ export function DirectorPanel() {
   // "Video" only makes sense while there's a video plan to change
   const mode: Mode = picked === 'plan' && !hasPlan ? 'preset' : picked;
   const modes: Mode[] = hasPlan ? ['preset', 'shader', 'plan'] : ['preset', 'shader'];
-  const [busy, setBusy] = useState<Mode | null>(null);
+  const [asking, setBusy] = useState<Mode | null>(null);
+  // a scene goes on being worked on whether or not this panel is there
+  const making = useSceneMaking((s) => s.line);
+  const showing = useSceneMaking((s) => s.showing);
+  const stopMaking = useSceneMaking((s) => s.stop);
+  const busy: Mode | null = asking ?? (making ? 'shader' : null);
   const [open, setOpen] = useState(false);
   const log = useRef<HTMLDivElement>(null);
   const input = useRef<HTMLTextAreaElement>(null);
@@ -115,6 +121,13 @@ export function DirectorPanel() {
       setBusy(null);
       return;
     }
+    if (mode === 'shader') {
+      // drawn, looked at and improved on stage (director/sceneLoop.ts)
+      const r = await makeScene(p);
+      useStudio.getState().pushChat({ role: 'director', text: r.note, mode, source: r.source, via: r.via, ...(r.sceneId ? { shaderId: r.sceneId, title: r.name } : { error: true }) });
+      setBusy(null);
+      return;
+    }
     try {
       // the saved code is sent by the client; a missing or wrong one opens the access gate
       const res = await direct({
@@ -124,11 +137,7 @@ export function DirectorPanel() {
         current: s.sceneId ? lookToPreset(s, { id: s.presetId ?? 'current', name: 'Current look', description: '', tags: [] }) : null,
       });
       const st = useStudio.getState();
-      if (res.shader) {
-        st.addCustomShader(res.shader);
-        pickScene(res.shader.id);
-        st.pushChat({ role: 'director', text: res.note, mode, shaderId: res.shader.id, title: res.shader.name, source: res.source, via: res.via });
-      } else if (res.preset) {
+      if (res.preset) {
         // a look the director made on the scene of an existing look family becomes a take of it
         const fam = familyForNew(res.preset.sceneId, s.presetId ? findLook(s.presetId) : undefined);
         const preset = { ...res.preset, custom: true, ...(fam ? { family: fam, variant: res.preset.name } : {}) };
@@ -195,7 +204,12 @@ export function DirectorPanel() {
                   <i />
                   <i />
                 </span>
-                {busy === 'shader' ? 'Drawing a new scene… this one takes a bit' : busy === 'plan' ? 'Changing the video…' : 'Building a look…'}
+                <span aria-live="polite">{busy === 'shader' ? `${making ?? 'Drawing a first version'}…` : busy === 'plan' ? 'Changing the video…' : 'Building a look…'}</span>
+                {busy === 'shader' && stopMaking && (
+                  <button type="button" className="btn sm ghost" onClick={stopMaking} data-tip={showing ? 'Stop here and keep the version on screen' : 'Stop drawing it'}>
+                    {showing ? 'Keep this one' : 'Stop'}
+                  </button>
+                )}
               </div>
             </div>
           )}
@@ -281,6 +295,7 @@ function BotMsg({ m, without = '' }: { m: ChatMsg; without?: string }) {
         </div>
       )}
       {text && <div className="msg-text">{text}</div>}
+      {m.shaderId && <Versions id={m.shaderId} />}
       <div className="msg-meta">
         {sourceLabel(m)}
         {canApply && (
@@ -289,6 +304,24 @@ function BotMsg({ m, without = '' }: { m: ChatMsg; without?: string }) {
           </button>
         )}
       </div>
+    </div>
+  );
+}
+
+const NTH = ['First', 'Second', 'Third', 'Fourth'];
+
+/** the versions of a scene that was improved, to compare or to go back to one (until the page is closed) */
+function Versions({ id }: { id: string }) {
+  const v = useSceneMaking((s) => s.versions[id]);
+  const working = useSceneMaking((s) => s.line !== null);
+  if (!v || v.list.length < 2 || working) return null;
+  return (
+    <div className="seg" role="radiogroup" aria-label="Version of this scene">
+      {v.list.map((x, i) => (
+        <button key={i} type="button" role="radio" aria-checked={v.at === i} className={v.at === i ? 'on' : ''} onClick={() => showVersion(id, i)} data-tip={x.changed || 'As it was first drawn'}>
+          {NTH[i] ?? i + 1}
+        </button>
+      ))}
     </div>
   );
 }

@@ -23,6 +23,8 @@ import type {
   TrackCharacter,
 } from '../core/types';
 import { LAYERS, PALETTES } from '../core/palettes';
+// (the shaders asked for here may read where in its story the song is; this is loaded with every page that draws)
+import '../scenes/shader/story';
 import { directorScenes } from './footage';
 import { allEffects } from '../fx';
 import { buildCatalog } from './catalog';
@@ -279,6 +281,11 @@ const HEADER_NAMES = [
   'uAccent',
   'uAccent2',
   'uMuted',
+  'uStory',
+  'uRise',
+  'uPeak',
+  'uFall',
+  'uTurns',
   'uImage',
   'uImageSize',
   'uImage2',
@@ -418,12 +425,17 @@ function fallback(req: DirectorRequest, reason: string): DirectorResponse {
   return { ...local, note: `${reason} ${local.note}`.trim(), source: 'local' };
 }
 
+export interface DirectReply extends DirectorResponse {
+  /** a new scene: how many times it may be looked at and redrawn here (server/models.ts, sceneRounds) */
+  rounds?: number;
+}
+
 /**
  * Ask the director for a preset or a new shader. Never throws for server/network trouble:
  * falls back to the offline director and explains why in `note`.
  * For shader mode, compile the returned spec with `makeCustomShaderScene(spec)`.
  */
-export async function direct(req: DirectorRequest, opts: DirectOptions = {}): Promise<DirectorResponse> {
+export async function direct(req: DirectorRequest, opts: DirectOptions = {}): Promise<DirectReply> {
   // cost: a small change to the look on screen ("warmer") goes to the small model with a shorter catalog
   const edit = req.mode === 'preset' && isTweak(req.prompt, !!req.current);
   const body = {
@@ -467,7 +479,7 @@ export async function direct(req: DirectorRequest, opts: DirectOptions = {}): Pr
   if (req.mode === 'shader') {
     const shader = validateShader(json.shader, warnings);
     if (!shader) return fallback(req, 'Claude’s shader didn’t pass validation.');
-    return { shader, note, source: 'claude', via };
+    return { shader, note, source: 'claude', via, rounds: clamp(Math.floor(toNum(json.rounds) ?? 0), 0, 2) };
   }
   const preset = validatePreset(json.preset, warnings, { fallbackSceneId: req.current?.sceneId });
   if (!preset) return fallback(req, 'Claude’s preset didn’t pass validation.');

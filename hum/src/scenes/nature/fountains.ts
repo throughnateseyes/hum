@@ -6,6 +6,7 @@ import { bool, num } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
 import { Coverage, type Setup } from '../three/coverage';
+import { Story, storyAt } from '../three/story';
 import { TONEMAP_LIB } from './volume';
 
 /**
@@ -49,6 +50,12 @@ import { TONEMAP_LIB } from './volume';
  *     a key lift adds height and light.
  *   - every part of the song gets its own formation and lighting scheme (sections that sound alike get
  *     the same one), and section changes cut on the downbeat.
+ *
+ * The evening (the Story setting, see eveningAt below): the song opens at dusk with one plume awake on the
+ * lake; the last light goes, the city and the lamps come on, the long row wakes from the middle outwards and
+ * colour comes into the water, until the whole lake runs at night in the part the song was building to. After it
+ * the jets go down one at a time from the ends in, the plume last, and the water lies still under the moon.
+ * By day it is an afternoon: the plume grows through the song while the light turns to gold and goes.
  *
  * Palette roles (night): bg = night sky and deep water, fg = white water light, accent and accent2 =
  * the two underwater light colours, muted = the city glow and haze. By day: bg = sky, fg = sunlight
@@ -182,6 +189,7 @@ const params: ParamDef[] = [
   { id: 'sway', label: 'Oarsmen sway', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'How far the long jets lean as they wave in tempo' },
   { id: 'wind', label: 'Wind', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 0.6 },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: low beside the crown in the quiet, in over the lake through a build, down on the water for the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'One evening across the song: a single plume at dusk, the whole lake awake at the peak, then the jets go down one by one and the water stills' },
   { id: 'handheld', label: 'Handheld camera', group: 'Motion', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1 },
   { id: 'colour', label: 'Light colour', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.75, hint: '0 = white water, 1 = the full colour of the underwater lights' },
   { id: 'dapple', label: 'Dappled light', group: 'Color', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Projected spots of coloured light on the water round each nozzle' },
@@ -646,6 +654,11 @@ uniform vec2 uTanHalf;
 uniform sampler2D tRefl;
 uniform float uDay, uCity, uChop, uWaveT, uPix, uReflGain, uShore;
 uniform vec3 uSkyLo, uSkyHi, uCityGlow, uSunDir, uSunCol, uFoliage, uWaterCol, uShowGlow, uLampCol;
+#ifdef STORY
+// the evening: how much of the last light is left, its colours, how still the lake is, and the moon (bearing, height, how bright)
+uniform float uDusk, uStill;
+uniform vec3 uDuskLo, uDuskHi, uMoon, uMoonCol;
+#endif
 
 float fsShoreE() { return -atan(uCamPos.y / uShore); }
 
@@ -680,10 +693,17 @@ vec3 fsCity(float az, float e, out float cov) {
       // windows: lit at random, a few warm, a few cool
       vec2 wq = vec2(cell.y * 7.0, (e - base) / 0.0011);
       vec2 wid = floor(wq) + cell.x * 11.0;
-      float lit = step(0.72, hash21(wid + floor(uTime * 0.02 + hash11(cell.x) * 5.0)));
+      float dark = 0.72;
+      #ifdef STORY
+      dark += 0.24 * uDusk * (1.0 - uDay); // the windows come on as the evening goes
+      #endif
+      float lit = step(dark, hash21(wid + floor(uTime * 0.02 + hash11(cell.x) * 5.0)));
       vec2 wf = fract(wq);
       float win = smoothstep(0.15, 0.3, wf.x) * smoothstep(0.85, 0.7, wf.x) * smoothstep(0.2, 0.35, wf.y) * smoothstep(0.8, 0.65, wf.y);
       vec3 wc = mix(vec3(1.0, 0.72, 0.42), vec3(0.75, 0.85, 1.0), step(0.75, hash21(wid * 1.7)));
+      #ifdef STORY
+      win *= 1.0 + 1.6 * uStill;
+      #endif
       c += wc * lit * win * (L == 0 ? 0.35 : 0.6) * uCity;
       // red warning lights on the tallest, blinking
       float tall = step(0.03, top - base);
@@ -771,6 +791,9 @@ vec3 fsShore(float az, float e, inout float cov) {
   float li = floor(lx);
   float lf = fract(lx) - 0.5;
   float lamp = exp(-(lf * lf) / 0.0006 - fsSq((e - base - 0.0012) / 0.00045)) * step(0.35, hash11(li * 2.3));
+  #ifdef STORY
+  lamp *= smoothstep(0.0, 0.12, 1.0 - uDusk - 0.7 * hash11(li * 5.7)); // the lamps come on one by one
+  #endif
   col += uLampCol * lamp * 6.0 * (1.0 - uDay);
   cov = max(cov, min(lamp * 4.0, 1.0) * (1.0 - uDay));
   return col;
@@ -786,12 +809,37 @@ vec3 fsSky(vec3 rd, float eShore) {
   col += uCityGlow * (0.3 + cityMask) * exp(-max(e, 0.0) * 10.0) * uCity * (1.0 - uDay);
   float sd = max(dot(rd, uSunDir), 0.0);
   col += uSunCol * (pow(sd, 8.0) * 0.12 + pow(sd, 900.0) * 4.0) * uDay;
+  #ifdef STORY
+  if (uDusk > 0.001) {
+    // the last light: a warm band along the horizon, deepest where the sun went down, blue above it
+    float up = max(e, 0.0);
+    float west = exp(-fsSq((az - 0.12) / 0.75));
+    vec3 last = uDuskHi * exp(-up * 1.7) + uDuskLo * (0.22 + 0.78 * west) * (0.55 * exp(-up * mix(30.0, 19.0, west)) + 0.32 * exp(-up * mix(9.0, 5.0, west)));
+    // long flat clouds, lit from below
+    float cd = tfbm(vec2(az * 2.1 + 3.0, e * 17.0) + vec2(uTime * 0.002, 0.0), 4);
+    float lit = smoothstep(0.02, 0.45, cd) * smoothstep(0.015, 0.1, e) * exp(-up * 3.0);
+    last = mix(last, last * 0.4 + uDuskLo * (0.05 + 0.6 * west) * exp(-up * 7.0), lit * 0.8);
+    col = mix(col, last, uDusk);
+  }
+  if (uMoon.z > 0.001) {
+    vec2 md = vec2((az - uMoon.x) * cos(e), e - uMoon.y);
+    float mr = length(md) / 0.0145;
+    // the grey seas, a darker limb, and a glow in the damp air
+    float face = 1.0 - 0.6 * smoothstep(0.42, 0.72, tnoise(md * 95.0 + 3.7) * 0.7 + tnoise(md * 260.0) * 0.3);
+    face *= 1.0 - 0.35 * mr * mr;
+    col += uMoonCol * uMoon.z * (smoothstep(1.06, 0.94, mr) * 0.95 * face + 0.045 * exp(-mr * 0.45) + 0.03 * exp(-mr * 0.1));
+  }
+  #endif
   // a few stars where the city glow lets them through
   vec2 sq = vec2(az * 260.0, e * 260.0);
   vec2 si = floor(sq);
   float sh = hash21(si);
   float star = step(0.997, sh) * exp(-dot(fract(sq) - 0.5, fract(sq) - 0.5) * 30.0) * smoothstep(0.05, 0.3, e);
-  col += vec3(0.9, 0.95, 1.0) * star * (0.6 + 0.4 * sin(uTime * 3.0 + sh * 60.0)) * 0.22 * (1.0 - uDay) * (1.0 - cityMask * 0.8);
+  col += vec3(0.9, 0.95, 1.0) * star * (0.6 + 0.4 * sin(uTime * 3.0 + sh * 60.0)) * 0.22 * (1.0 - uDay) * (1.0 - cityMask * 0.8)
+  #ifdef STORY
+    * (1.0 - uDusk) * (1.0 + 1.5 * uStill)
+  #endif
+  ;
   // faint thin cloud by day
   float cl = tfbm(vec2(az * 3.0, e * 9.0) + vec2(uTime * 0.004, 0.0), 4);
   col = mix(col, uSunCol * 0.42, smoothstep(0.1, 0.6, cl) * 0.5 * uDay * smoothstep(0.02, 0.2, e));
@@ -823,6 +871,9 @@ vec3 fsWaterN(vec2 p, float foot, float chop) {
   }
   float nf = 1.0 - smoothstep(0.2, 1.2, foot / 0.8);
   g += (vec2(tnoise(p * 1.3 + uWaveT * 0.4), tnoise(p * 1.3 + 37.0 - uWaveT * 0.35)) - 0.5) * 0.12 * nf * (1.0 + chop * 2.0);
+  #ifdef STORY
+  g *= 1.0 - 0.82 * uStill;
+  #endif
   return normalize(vec3(-g.x, 1.0, -g.y));
 }
 
@@ -849,6 +900,10 @@ void main() {
     // the bounced ray climbs from this spot on the water: the height it reaches at the far bank, seen from the eye
     float hitH = max(uShore - t, 0.0) * rn.y / max(length(rn.xz), 1e-3);
     vec3 refl = fsSky(rn, fsShoreE() + atan(hitH / uShore));
+    #ifdef STORY
+    // the moon's path on the water, drawn out toward the eye
+    refl += uMoonCol * uMoon.z * (0.1 + 0.5 * uStill) * exp(-fsSq((atan(rn.x, -rn.z) - uMoon.x) / 0.018) - fsSq((asin(rn.y) - uMoon.y) / 0.045));
+    #endif
     // the jets mirrored: sampled through the ripples and smeared down a little, like light on a lake
     vec2 dist = vec2(n.x, n.z) * vec2(0.35, 0.9) * clamp(30.0 / t, 0.15, 1.5) * 0.12;
     vec3 jets = vec3(0.0);
@@ -985,6 +1040,33 @@ function planFor(frame: FrameContext, a: TrackAnalysis | null): Plan {
   const shot: ShotMode = form === 'rest' || form === 'build' ? 'off' : form === 'drop' || form === 'fan' ? (r2 < 0.5 ? 'pairs' : 'kick') : e > 0.4 ? (r2 < 0.5 ? 'alt' : 'kick') : 'off';
   return { form, mini, shot, pattern: Math.floor(r2 * 4), scheme: Math.floor(hsh(seed + 4.1) * 5), frame: Math.floor(hsh(seed + 9.3) * 4), seed };
 }
+
+/* ───────────────────────── the evening (the Story setting) ───────────────────────── */
+
+/** how far the evening has come: everything the story changes on the lake */
+interface Evening {
+  /** 0..1, from the first bar to the whole lake running */
+  come: number;
+  /** last light left in the sky, 1 the opening */
+  dusk: number;
+  /** how far out from the middle the long row is awake, and the small jets (0 none .. 1 to the ends) */
+  span: number;
+  miniSpan: number;
+  /** 0..1 as the row goes down again, one jet at a time */
+  down: number;
+  /** the plume in the middle: the first up and the last to go */
+  crown: number;
+  /** the lake lying still */
+  still: number;
+  /** the moon, up over the far shore once the show is over */
+  moon: number;
+}
+
+/** the show as it is with the story off: a full night with everything awake */
+const FULL_NIGHT: Evening = { come: 1, dusk: 0, span: 2, miniSpan: 2, down: 0, crown: 1, still: 0, moon: 0 };
+
+/** where each jet of the row comes in the order they go down: from the two ends in, left and right in turn */
+const DOWN_AT = Array.from({ length: ROW_N }, (_, i) => (i < ROW_N / 2 ? 2 * i : 2 * (ROW_N - 1 - i) + 1) / ROW_N);
 
 /* ───────────────────────── scene ───────────────────────── */
 
@@ -1200,6 +1282,12 @@ export const fountainShow: SceneDef = {
         uWaterCol: { value: new THREE.Vector3() },
         uShowGlow: { value: new THREE.Vector3() },
         uLampCol: { value: new THREE.Vector3() },
+        uDusk: { value: 0 },
+        uStill: { value: 0 },
+        uDuskLo: { value: new THREE.Vector3() },
+        uDuskHi: { value: new THREE.Vector3() },
+        uMoon: { value: new THREE.Vector3() },
+        uMoonCol: { value: new THREE.Vector3() },
       },
       depthTest: false,
       depthWrite: false,
@@ -1303,6 +1391,28 @@ export const fountainShow: SceneDef = {
     let camYaw = 0;
     let camFov = 0;
     let camPitch = 0;
+    const story = new Story();
+    /** the evening now. The long changes step on the bar, so a jet wakes on a downbeat; the drops land at once */
+    const eveningAt = (frame: FrameContext, bar: number, park: boolean): Evening => {
+      const now = story.at(frame);
+      const a = frame.analysis;
+      const held = a?.sections.length ? storyAt(a, Math.max(0, frame.audio.time - (bar - Math.floor(bar)) * (240 / Math.max(50, frame.audio.bpm || 120)))) : now;
+      const part = (rise: number) => (now.turnsInAll ? Math.max(0.68 * rise + 0.32 * (now.turns / now.turnsInAll), smooth(0, 0.25, now.peak)) : 1 - (1 - rise) * Math.pow(0.7, now.turns));
+      const come = part(now.rise);
+      const woken = part(held.rise);
+      const f = now.fall;
+      return {
+        come,
+        // the park's afternoon runs the other way: clear light first, gold at the end
+        dusk: park ? 0.55 * smooth(0.35, 1, come) + 0.45 * smooth(0, 0.7, f) : 1 - smooth(0.04, 0.78, come),
+        span: woken < 0.05 ? 0 : 0.02 + 1.05 * ((woken - 0.05) / 0.95),
+        miniSpan: (woken - 0.16) / 0.7,
+        down: held.fall,
+        crown: 1 - smooth(0.74, 0.86, f),
+        still: smooth(0.45, 0.97, f),
+        moon: park ? 0 : smooth(0.02, 0.75, f),
+      };
+    };
     const shots = new Coverage(SETUPS);
     const parkShots = new Coverage(PARK);
     // 0 = up at the rail, 1 = down on the water's edge close to the jets (quiet parts)
@@ -1313,6 +1423,7 @@ export const fountainShow: SceneDef = {
     let glowG = 0;
     let glowB = 0;
     const tmpC = new THREE.Color();
+    const tmpV = new THREE.Vector3();
     const lin = (c: THREE.Color) => [Math.pow(c.r, 2.2), Math.pow(c.g, 2.2), Math.pow(c.b, 2.2)];
 
     // fixed places. Night: the long show on the lake. Park (by day): one aerator in a pond, the small
@@ -1405,7 +1516,7 @@ export const fountainShow: SceneDef = {
         const pal = frame.palette.c;
         const ana = frame.analysis;
         t = frame.time;
-        const hK = num(p, 'height', 1) * (1 + 0.12 * f.lift) * (1 + 0.18 * f.harmony);
+        const hK0 = num(p, 'height', 1) * (1 + 0.12 * f.lift) * (1 + 0.18 * f.harmony);
         const smoothK = num(p, 'smoothness', 0.6);
         const wildK = 1 - smoothK;
         const swayK = num(p, 'sway', 1);
@@ -1419,6 +1530,10 @@ export const fountainShow: SceneDef = {
         else beats += dt * 0.6;
 
         const plan = planFor(frame, ana);
+        const told = bool(p, 'story');
+        const eve = told ? eveningAt(frame, beats / 4, park) : FULL_NIGHT;
+        // the water climbs higher as the evening comes on
+        const hK = told ? hK0 * (0.78 + 0.27 * eve.come) : hK0;
 
         /* envelopes */
         kickEnv = au.kickHit ? 1 : kickEnv * Math.exp(-dt * 7);
@@ -1473,7 +1588,7 @@ export const fountainShow: SceneDef = {
               const ph = pat === 0 ? 0 : pat === 1 ? (u < 0 ? Math.PI : 0) : pat === 2 ? (i % 2) * Math.PI : u * Math.PI;
               h = (10 + 16 * e) * (1 + 0.18 * kickEnv) * hv;
               tilt = 0.24 * swayK * sway(ph, 8);
-              if (sparse && i % 2) rate = 0;
+              if (sparse && i % 2 && eve.span > 0.6) rate = 0;
               break;
             }
             case 'wave': {
@@ -1493,7 +1608,7 @@ export const fountainShow: SceneDef = {
             case 'cross': {
               h = (12 + 14 * e) * (1 + 0.2 * snareEnv) * hv;
               tilt = (i % 2 ? 1 : -1) * 0.36 * swayK * sway(0, 8);
-              if (sparse && i % 4 > 1) rate = 0;
+              if (sparse && i % 4 > 1 && eve.span > 0.6) rate = 0;
               break;
             }
             case 'swirl': {
@@ -1522,6 +1637,12 @@ export const fountainShow: SceneDef = {
             }
           }
           h *= hK * breath * settleK;
+          if (told) {
+            // awake or not: up from the middle outwards, down again one at a time from the ends
+            const awake = smooth(Math.abs(u) - 0.01, Math.abs(u) + 0.07, eve.span) * (1 - smooth(0.06 + 0.58 * DOWN_AT[i], 0.1 + 0.58 * DOWN_AT[i], eve.down));
+            h *= 0.25 + 0.75 * awake;
+            if (awake < 0.02) rate = 0;
+          }
           tilt *= 1 - 0.5 * settle;
           if (inhale || park) rate = 0;
           // the jets fade up over half a second after a change of formation (they're on valves)
@@ -1552,11 +1673,15 @@ export const fountainShow: SceneDef = {
               hatDir = -hatDir;
               hatPtr += 2 * hatDir;
             }
-            fireMini(hatPtr, t, hgt);
-            if (plan.pattern % 2) fireMini(MINI_N - 1 - hatPtr, t, hgt);
+            // (with only the middle of the row awake, the chase runs up and down that)
+            const at = told ? Math.round((MINI_N - 1) * (0.5 + (hatPtr / (MINI_N - 1) - 0.5) * Math.min(1, Math.max(0.12, eve.miniSpan)))) : hatPtr;
+            if (told && eve.down > 0.25) continue;
+            fireMini(at, t, hgt);
+            if (plan.pattern % 2) fireMini(MINI_N - 1 - at, t, hgt);
           }
         }
         if (plan.mini === 'machine' && au.snareHit) snareSide ^= 1;
+        const miniOn = (j: number) => smooth(0, 0.08, eve.miniSpan - Math.abs((j / (MINI_N - 1)) * 2 - 1)) * (1 - smooth(0.02, 0.3, eve.down));
         for (let j = 0; j < MINI_N; j++) {
           const n = MINI0 + j;
           const u = (j / (MINI_N - 1)) * 2 - 1;
@@ -1565,10 +1690,12 @@ export const fountainShow: SceneDef = {
             const a = (j / MINI_N) * Math.PI * 2;
             const lean = 0.5 + 0.08 * Math.sin(t * 0.7 + j * 1.3) * wildK;
             const hr = (2.4 + 2.6 * e + 1.2 * ten) * (1 + 0.4 * kickEnv) * hK * breath * (0.92 + 0.16 * hsh(j * 3.7));
-            miniH[j] = approach(miniH[j], inhale ? 0 : hr, 10, dt);
+            // (at the end of the afternoon the ring sinks first, then the plume)
+            const ring = told ? 1 - smooth(0.4, 0.62, eve.down) : 1;
+            miniH[j] = approach(miniH[j], inhale ? 0 : hr * ring, 10, dt);
             put(n, 0, get(n, 0, 0), 0, get(n, 0, 2), 0);
             put(n, 1, Math.sin(a) * Math.sin(lean), Math.cos(lean), Math.cos(a) * Math.sin(lean), speedFor(miniH[j]));
-            put(n, 2, inhale ? 0 : 1, 0.12 + 0.3 * wildK, 0.1 * num(p, 'mist', 1), 0);
+            put(n, 2, inhale || ring < 0.03 ? 0 : 1, 0.12 + 0.3 * wildK, 0.1 * num(p, 'mist', 1), 0);
             put(n, 3, 0, 0.18, 0, 1);
             put(n, 5, 0, 1, 0, 0.85);
             continue;
@@ -1576,7 +1703,8 @@ export const fountainShow: SceneDef = {
           if (plan.mini === 'chase') {
             miniH[j] *= Math.exp(-dt * 3);
             // the chasers keep their own fired state (burst); only spread and mist here
-            put(n, 2, get(n, 2, 0), 0.06 + 0.3 * wildK, 0.06, get(n, 2, 3));
+            // (in the evening one that has fired goes dark again, and its froth with it)
+            put(n, 2, told && t - get(n, 2, 3) > 1.2 ? 0 : get(n, 2, 0), 0.06 + 0.3 * wildK, 0.06, get(n, 2, 3));
             continue;
           }
           let h = 0;
@@ -1596,6 +1724,7 @@ export const fountainShow: SceneDef = {
             h = (7 + 3 * e) * (1 + 0.3 * kickEnv);
           }
           h *= hK * breath;
+          if (told) rate *= miniOn(j);
           if (inhale) rate = 0;
           miniH[j] = approach(miniH[j], h, h > miniH[j] ? 9 : 4, dt);
           miniRate[j] = approach(miniRate[j], rate, 25, dt);
@@ -1612,26 +1741,31 @@ export const fountainShow: SceneDef = {
         const crownWant = park
           ? (8 + 12 * e + 8 * ten + 10 * Math.exp(-f.sinceDrop * 0.4)) * (1 + 0.12 * kickEnv) * hK * breath
           : (plan.form === 'rest' ? 7 + 9 * e : plan.form === 'drop' ? 26 : plan.form === 'build' ? 8 + 20 * clamp01(Math.max(au.build, ten)) : 10 + 10 * e) * hK * breath;
-        crownH = approach(crownH, inhale ? 0 : crownWant, 3, dt);
+        // (alone at dusk it is the whole picture, so it stands taller; by day it grows with the song)
+        const crownK = !told ? 1 : eve.crown * (park ? 0.55 + 0.6 * eve.come : 1 + 0.12 * eve.dusk + 0.3 * smooth(0.3, 0.7, eve.down));
+        crownH = approach(crownH, inhale ? 0 : crownWant * crownK, 3, dt);
         put(CROWN, 1, 0, 1, 0, speedFor(crownH));
-        put(CROWN, 2, inhale ? 0 : 1, 0.25 + 0.6 * wildK, (park ? 0.3 : 0.15) * num(p, 'mist', 1), 0);
+        put(CROWN, 2, inhale || eve.crown < 0.03 ? 0 : 1, 0.25 + 0.6 * wildK, (park ? 0.3 : 0.15 * (1 - 0.7 * eve.dusk)) * num(p, 'mist', 1), 0);
         put(CROWN, 3, 0, park ? 0.16 : 0.1, park ? 0.42 : 0.75, 26);
         put(CROWN, 5, t * 0.05, park ? 0.62 + 0.1 * kickEnv : 0.55, 0, 0);
 
         /* ── shooters ── */
         const shootK = num(p, 'shooters', 1);
+        const shotOn = (s: number) => !told || park || (Math.abs((s / (SHOT_N - 1)) * 2 - 1) < eve.span && eve.down < 0.3);
         const dropNow = f.sinceDrop < 0.1 && prevSince >= 0.1;
         prevSince = f.sinceDrop;
         if (dropNow && shootK > 0) {
           // the money shot: every shooter at once, staggered out from the middle
           for (let s = 0; s < SHOT_N; s++) {
             const us = Math.abs((s / (SHOT_N - 1)) * 2 - 1);
+            // the ends of the row that are still asleep stay so, but a drop always wakes the middle six
+            if (told && !park && us > Math.max(0.6, eve.span + 0.3)) continue;
             fireShooter(s, t + us * 0.12 + hsh(s + t) * 0.03 * wildK, (park ? 26 + 8 * hsh(s * 1.7) : 78 + 12 * hsh(s * 1.7)) * hK * Math.min(shootK, 1.2), 1.1, smoothK);
           }
           shake = 1;
         } else if (au.kickHit && (park || plan.shot !== 'off') && shootK > 0 && e > 0.3 && !inhale) {
           const hgt = park ? crownH * (1.25 + 0.4 * Math.min(1, au.kick)) * shootK : (30 + 48 * Math.min(1, au.kick) * (0.4 + 0.6 * e)) * hK * shootK;
-          const ready = (s: number) => t - shotLast[s] > 1.9;
+          const ready = (s: number) => t - shotLast[s] > 1.9 && shotOn(s);
           if (plan.shot === 'pairs') {
             // pairs stepping out from the centre
             for (let k = 0; k < 5; k++) {
@@ -1689,7 +1823,8 @@ export const fountainShow: SceneDef = {
               c = out;
             }
           }
-          const w = colourK * (1 - 0.7 * flash);
+          // colour comes into the water as the light goes
+          const w = colourK * (1 - 0.7 * flash) * (told && !park ? 0.3 + 0.7 * smooth(0.1, 0.75, eve.come) : 1);
           out[0] = fg[0] + (c[0] - fg[0]) * w;
           out[1] = fg[1] + (c[1] - fg[1]) * w;
           out[2] = fg[2] + (c[2] - fg[2]) * w;
@@ -1721,7 +1856,7 @@ export const fountainShow: SceneDef = {
         schemeCol(0, 1, lc);
         {
           // the crown carries ten times a row jet's water: dim each droplet to match
-          const I = 1.2 * level * smooth(1, 6, crownH);
+          const I = 1.2 * level * smooth(1, 6, crownH) * (told && !park ? 1 + 1.6 * eve.dusk : 1);
           put(CROWN, 4, fg[0] * 0.3 * I + lc[0] * 0.7 * I, fg[1] * 0.3 * I + lc[1] * 0.7 * I, fg[2] * 0.3 * I + lc[2] * 0.7 * I, Math.max(3.5, crownH * 0.45));
         }
         for (let s = 0; s < SHOT_N; s++) {
@@ -1735,6 +1870,12 @@ export const fountainShow: SceneDef = {
           const g0 = (fg[1] * 0.5 + lc[1] * 0.5) * I;
           const b0 = (fg[2] * 0.5 + lc[2] * 0.5) * I;
           for (let j = 0; j < SLOTS; j++) put(slotIndex(s, j), 4, r0, g0, b0, 16 + 12 * shotPow[s]);
+          if (told) {
+            // the froth where one went up settles again, so a lake that has gone quiet is dark
+            const n = SHOT0 + s;
+            const ago = t - get(n, 2, 3);
+            if (ago > 1.5) put(n, 2, Math.max(0, 1 - (ago - 1.5) / 2.5), get(n, 2, 1), get(n, 2, 2), get(n, 2, 3));
+          }
           glowR += r0 * 2;
           glowG += g0 * 2;
           glowB += b0 * 2;
@@ -1815,14 +1956,23 @@ export const fountainShow: SceneDef = {
           const c = (park ? parkShots : shots).at(frame).pose;
           const steady = Math.min(1, c.fov / 40);
           // (from the air, a tall frame would be half black water)
-          const hor = aspect < 1 && c.hor > 0.5 ? 0.5 + (c.hor - 0.5) * 0.5 : c.hor;
-          const tan = Math.tan((c.fov * Math.PI) / 360) * (aspect < 1 ? Math.min(1.5, Math.pow(aspect, -0.7)) : 1);
+          let hor = aspect < 1 && c.hor > 0.5 ? 0.5 + (c.hor - 0.5) * 0.5 : c.hor;
+          let yaw = c.yaw;
+          let fov = c.fov;
+          if (told && !park) {
+            // as the water stills, whoever is watching looks up from it to the far shore and the moon
+            const up = smooth(0, 1, eve.still);
+            hor += (Math.min(hor, 0.42) - hor) * up;
+            yaw += (Math.max(-0.26, Math.min(-0.14, yaw)) - yaw) * up;
+            fov += (Math.min(fov, 30) - fov) * up;
+          }
+          const tan = Math.tan((fov * Math.PI) / 360) * (aspect < 1 ? Math.min(1.5, Math.pow(aspect, -0.7)) : 1);
           camera.fov = (Math.atan(tan) * 360) / Math.PI;
           camera.updateProjectionMatrix();
           camera.position.set(c.x + Math.sin(tt * 0.19) * 0.25 * hh * steady, c.y + Math.sin(tt * 0.37) * 0.05 * hh, c.z);
           camera.rotation.set(
             Math.atan(tan * (1 - 2 * hor)) + (ny + breathY + Math.sin(tt * 37) * 0.002 * sh) * steady,
-            c.yaw + (nx + Math.sin(tt * 31) * 0.002 * sh) * steady,
+            yaw + (nx + Math.sin(tt * 31) * 0.002 * sh) * steady,
             c.roll + roll * steady,
           );
         }
@@ -1843,10 +1993,22 @@ export const fountainShow: SceneDef = {
         pu.uAmb.value.set(glowR * 0.04 + 0.004, glowG * 0.04 + 0.004, glowB * 0.04 + 0.005);
         const sunC = lin(tmpC.copy(pal.fg).lerp(pal.accent2, 0.15));
         pu.uSunCol.value.set(sunC[0] * 2.2, sunC[1] * 2.2, sunC[2] * 2.2);
+        // the last light: the warmer of the two water lights along the horizon, the night's own blue opened up above
+        const warmer = pal.accent.r - pal.accent.b > pal.accent2.r - pal.accent2.b ? pal.accent : pal.accent2;
+        const lastLo = lin(tmpC.copy(warmer));
+        if (told) {
+          // white water catches what light is left in the sky behind it
+          pu.uAmb.value.x += (lastLo[0] * 0.16 + 0.05) * eve.dusk;
+          pu.uAmb.value.y += (lastLo[1] * 0.16 + 0.05) * eve.dusk;
+          pu.uAmb.value.z += (lastLo[2] * 0.16 + 0.07) * eve.dusk;
+          // by day the sun itself turns to gold and dims
+          const g = eve.dusk * day;
+          pu.uSunCol.value.set(pu.uSunCol.value.x * (1 - 0.25 * g), pu.uSunCol.value.y * (1 - 0.5 * g), pu.uSunCol.value.z * (1 - 0.74 * g));
+        }
         const skyC = lin(pal.bg);
         pu.uSkyAmb.value.set(skyC[0], skyC[1], skyC[2]);
         // a sun high on the right, a little behind the fountains
-        pu.uSunDir.value.set(0.42, 0.78, -0.46).normalize();
+        pu.uSunDir.value.set(0.42, 0.78 - 0.68 * (told ? eve.dusk * day : 0), -0.46).normalize();
 
         // sub-pixel quality: draw fewer droplets (each brighter) when the governor is easing off
         const qs = quality.current().sceneScale;
@@ -1878,6 +2040,11 @@ export const fountainShow: SceneDef = {
         renderer.render(reflScene, camera);
 
         /* background + lake */
+        if (told !== 'STORY' in bgMat.defines) {
+          if (told) bgMat.defines.STORY = '';
+          else delete bgMat.defines.STORY;
+          bgMat.needsUpdate = true;
+        }
         syncMaterial(bgMat, frame, params);
         const bu = bgMat.uniforms;
         (bu.uResolution.value as THREE.Vector2).set(W, Hh);
@@ -1916,6 +2083,24 @@ export const fountainShow: SceneDef = {
         (bu.uShowGlow.value as THREE.Vector3).set(glowR, glowG, glowB);
         const lamp = lin(tmpC.setRGB(1, 0.72, 0.42).lerp(pal.accent2, 0.25));
         (bu.uLampCol.value as THREE.Vector3).set(lamp[0], lamp[1], lamp[2]);
+        if (told) {
+          bu.uDusk.value = eve.dusk;
+          bu.uStill.value = eve.still;
+          (bu.uDuskLo.value as THREE.Vector3).set(lastLo[0] * 0.8 + 0.06, lastLo[1] * 0.62 + 0.02, lastLo[2] * 0.6 + 0.03);
+
+          const open = [bgLin[0] * 2.6 + mutedLin[0] * 0.8, bgLin[1] * 2.6 + mutedLin[1] * 0.8 + 0.012, bgLin[2] * 2.6 + mutedLin[2] * 0.8 + 0.03];
+          (bu.uDuskHi.value as THREE.Vector3).set(open[0], open[1], open[2]);
+          if (park) {
+            // the far hills and the trees go with the light
+            (bu.uSkyLo.value as THREE.Vector3).multiply(tmpV.set(1 - 0.2 * eve.dusk, 1 - 0.55 * eve.dusk, 1 - 0.5 * eve.dusk));
+            (bu.uFoliage.value as THREE.Vector3).multiplyScalar(1 - 0.45 * eve.dusk);
+            (bu.uDuskLo.value as THREE.Vector3).set(lastLo[0] * 1.5, lastLo[1] * 0.8, lastLo[2] * 0.45);
+            (bu.uDuskHi.value as THREE.Vector3).set(hi[0] * 0.62 + 0.05, hi[1] * 0.5, hi[2] * 0.55);
+          }
+          // low over the skyline, climbing a little and clear of it by the last bar
+          (bu.uMoon.value as THREE.Vector3).set(0.3 - 0.05 * eve.moon, -0.02 + 0.105 * eve.moon, smooth(0.2, 0.6, eve.moon));
+          (bu.uMoonCol.value as THREE.Vector3).set(fgLin[0], fgLin[1] * 0.8 + lastLo[1] * 0.1, fgLin[2] * 0.6);
+        }
         bgQuad.render(renderer, hdrRT);
 
         /* pools + streaks */

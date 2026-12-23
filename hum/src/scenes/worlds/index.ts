@@ -11,6 +11,7 @@ import { nightTrain } from './nightTrain';
 import { garden } from './garden';
 import { goldenAvenue } from './goldenAvenue';
 import { massing } from './massing';
+import { marbles } from './marbles';
 
 /** worlds: places and living things, drawn rather than photographed */
-export const scenes: SceneDef[] = [willow, nightWindows, signalForest, jellies, shoal, observer, retroDesktop, orrery, nightTrain, garden, goldenAvenue, massing];
+export const scenes: SceneDef[] = [willow, nightWindows, signalForest, jellies, shoal, observer, retroDesktop, orrery, nightTrain, garden, goldenAvenue, massing, marbles];

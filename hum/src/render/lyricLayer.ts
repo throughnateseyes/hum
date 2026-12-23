@@ -603,9 +603,10 @@ export class LyricLayer {
     r.autoClear = ac;
   }
 
-  /** a finish that works on the words takes some of their contrast with it, so they start with more */
+  /** a finish that works on the words takes some of their contrast with it, so they start with more
+   *  (Cinema doesn't: the words go over it, and it is too quiet to fight them) */
   private strictness(): number {
-    return this.finish === 'clean' ? 1 : 1.3;
+    return this.finish === 'clean' || this.finish === 'cinema' ? 1 : 1.3;
   }
 
   /** how faint unsung words may be under the finish: the drawn finish has no half tones for them, and film's halation eats thin dark strokes */

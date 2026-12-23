@@ -4,12 +4,15 @@ import type { FinishId } from '../core/direction';
 import { FULLSCREEN_VERT } from '../core/glsl';
 import { createFullscreenQuad } from '../core/sceneHelpers';
 import type { AudioFrame, ResolvedPalette } from '../core/types';
+import { CINEMA, CINEMA_VERT, CinemaRead } from './cinema';
 
 /**
  * Finishes: one shared surface over the finished picture (after the look, its effects, the transition
  * and the impact pass; before pop-ups, scene windows and lyrics). A video picks one in its Direction
  * (core/direction.ts), so every look in it is shot on the same stock.
  *
+ *   cinema the quiet one: a print curve, a little matching from shot to shot, soft glow, a real lens and
+ *          fine grain (cinema.ts). Meant not to be noticed
  *   film   16mm: grain that lives, a gate that weaves (more in gusts), red-orange halation round the
  *          highlights, a flicker on kicks, a print-stock tone curve, soft vignette, dust and the odd scratch
  *   riso   a risograph print: the picture separated into two or three palette inks, grain-dithered,
@@ -35,8 +38,8 @@ export interface FinishContext {
   height: number;
 }
 
-type GpuFinish = 'film' | 'riso' | 'ink' | 'tape';
-export const isGpuFinish = (id: FinishId): id is GpuFinish => id === 'film' || id === 'riso' || id === 'ink' || id === 'tape';
+type GpuFinish = 'cinema' | 'film' | 'riso' | 'ink' | 'tape';
+export const isGpuFinish = (id: FinishId): id is GpuFinish => id === 'cinema' || id === 'film' || id === 'riso' || id === 'ink' || id === 'tape';
 
 const HEAD = /* glsl */ `
 precision highp float;
@@ -307,7 +310,7 @@ vec3 finish(){
   return c;
 }`;
 
-const SRC: Record<GpuFinish, string> = { film: FILM, riso: RISO, ink: INK, tape: TAPE };
+const SRC: Record<GpuFinish, string> = { cinema: CINEMA, film: FILM, riso: RISO, ink: INK, tape: TAPE };
 const FRAG = (body: string) => `${HEAD}${body}
 uniform float uAmt;
 void main(){
@@ -342,6 +345,12 @@ function inky(c: THREE.Color, out: THREE.Color, k = 0.25) {
   out.b = Math.min(1, Math.max(0.02, out.b));
   return out;
 }
+/** which way a colour leans from grey, as something to add: `k` at most, less for a colour that is nearly grey */
+function leanOf(c: THREE.Color, out: THREE.Color, k: number) {
+  const l = lumOf(c);
+  const s = satOf(c);
+  return out.setRGB(c.r - l, c.g - l, c.b - l).multiplyScalar((k * Math.min(1, s * 5)) / Math.max(0.05, s));
+}
 const dist = (a: THREE.Color, b: THREE.Color) => Math.hypot(a.r - b.r, a.g - b.g, a.b - b.b);
 
 /* small deterministic random, so a render is the same every time */
@@ -359,6 +368,8 @@ export class FinishPass {
   private ink = { paper: new THREE.Color(), a: new THREE.Color(), b: new THREE.Color(), c: new THREE.Color() };
   private sepKey = '';
   private keyAbs = 3;
+  /** Cinema looks at the frame before it grades it; made the first time it is used */
+  private cinema: CinemaRead | null = null;
 
   constructor(private noise: THREE.Texture) {
     this.jump(0);
@@ -398,8 +409,12 @@ export class FinishPass {
         uRoll: { value: 0 },
         uRollY: { value: 2 },
         uKeyAbs: { value: 3 },
+        tGlow: { value: null },
+        tRead: { value: null },
+        uSong: { value: 0 },
+        uOwn: { value: [0, 1, 2, 3, 4].map(() => new THREE.Color()) },
       },
-      vertexShader: FULLSCREEN_VERT,
+      vertexShader: id === 'cinema' ? CINEMA_VERT : FULLSCREEN_VERT,
       fragmentShader: FRAG(SRC[id]),
       depthTest: false,
       depthWrite: false,
@@ -484,6 +499,12 @@ export class FinishPass {
       const t = this.st.rollT;
       u.uRoll.value = t > 2 ? 0 : Math.min(1, t / 0.12) * (1 - Math.min(1, Math.max(0, (t - 0.9) / 0.5)));
       u.uRollY.value = 1.12 - t * 0.85;
+    } else if (id === 'cinema') {
+      const seen = (this.cinema ??= new CinemaRead()).look(r, input, o.width, o.height);
+      u.tGlow.value = seen.glow;
+      u.tRead.value = seen.read;
+      u.uSong.value = a.time;
+      u.uOwn.value = palColors(o.palette);
     }
     this.quad.mesh.material = m;
     this.quad.render(r, target);
@@ -519,6 +540,14 @@ export class FinishPass {
       // the colour wash: the most vivid palette colour, lightened like a watercolour
       const viv = palColors(p).reduce((x, y) => (satOf(y) > satOf(x) ? y : x));
       b.copy(viv).lerp(paper, 0.25);
+    } else if (id === 'cinema') {
+      // the split: shadows a touch cool and leaning to the palette's darkest colour, highlights a touch
+      // warm and leaning to its warmest. These are added, so they are small and carry no brightness
+      leanOf(darkestOf(p), a, 0.012).add(tmp.setRGB(-0.008, 0.0005, 0.013));
+      leanOf(palColors(p).reduce((x, y) => (y.r - y.b > x.r - x.b ? y : x)), b, 0.007).add(tmp.setRGB(0.007, 0, -0.008));
+      // the black every scene sits on
+      c.setRGB(0.013, 0.013, 0.015);
+      paper.copy(paperOf(p, paper));
     } else {
       // tape: lifted blacks in the palette's darkest colour; dropouts in its lightest
       const dk = darkestOf(p);
@@ -586,6 +615,7 @@ export class FinishPass {
   dispose() {
     for (const m of this.mats.values()) m.dispose();
     this.mats.clear();
+    this.cinema?.dispose();
     this.quad.dispose();
   }
 }

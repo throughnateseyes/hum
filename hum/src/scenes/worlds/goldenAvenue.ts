@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { FULLSCREEN_VERT } from '../../core/glsl';
 import { createFullscreenQuad, makeRenderTarget } from '../../core/sceneHelpers';
-import type { ParamDef, SceneDef } from '../../core/types';
+import type { ParamDef, SceneDef, TrackAnalysis } from '../../core/types';
 import { bool, num } from '../../core/uniforms';
 import { quality } from '../../render/quality';
 import { approach, makeMaterial, stepDt, syncMaterial } from '../three/common';
 import { DropTimer, TONEMAP_LIB, linColor, tempoRate } from '../nature/volume';
-import { Coverage, type Setup } from '../three/coverage';
+import { Coverage, type Pose, type Setup } from '../three/coverage';
+import { Journey, Telling, lastTake, mix, smooth01 } from '../three/telling';
 
 /**
  * Golden Avenue: walking slowly down an avenue of ginkgo trees in full autumn gold, painted.
@@ -32,6 +33,11 @@ import { Coverage, type Setup } from '../three/coverage';
  * leaves and quickens the walk; the drop is a gust that tears a storm of leaves off the ground
  * and out of the trees toward the camera; breakdowns slow the air until the leaves hang almost
  * suspended; kicks shake a few leaves loose and pulse the light; the highs glint on the leaves.
+ *
+ * Story (a switch): over the song the gold comes down from the trees to the ground. It starts with full
+ * crowns over a bare path; the leaves let go a few at a time and by the armful on each strong drop; the
+ * carpet fills in and drifts up against the trunks; the sun sinks to the end of the avenue. It ends on
+ * bare branches against that low sun, long shadows over the leaves, and one last leaf coming down.
  *
  * Palette roles: bg = the light (haze at the end of the avenue, highlights), accent = the gold
  * leaves, accent2 = the amber of shade and depth, fg = bark and shadow, muted = the path.
@@ -109,12 +115,19 @@ const SETUPS: Setup<Cam>[] = [
   },
 ];
 
+/** the story's last shot: standing in the leaves at the foot of the trees, the low sun straight down the avenue */
+const FAREWELL = {
+  from: { x: 0.9, y: 1.15, yaw: 0.02, pitch: 0.2, fov: 50, roll: 0 },
+  to: { x: 0.35, y: 0.8, yaw: 0, pitch: 0.15, fov: 43, roll: 0 },
+};
+
 const params: ParamDef[] = [
   { id: 'leaves', label: 'Leaves in the air', group: 'Shape', type: 'number', min: 0, max: 2, step: 0.01, default: 1 },
   { id: 'canopy', label: 'Canopy fullness', group: 'Shape', type: 'number', min: 0.6, max: 1.4, step: 0.01, default: 1, hint: 'Size of the painted dabs in the trees' },
   { id: 'birch', label: 'Birch bark', group: 'Shape', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'Pale birch trunks with dark marks instead of dark bark' },
   { id: 'walk', label: 'Walk', group: 'Motion', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'How fast the camera walks down the avenue (follows the tempo)' },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: among the trunks in the verse, a long lens on the light through a build, down in the leaves for the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'The trees let go of their leaves over the song, most of all on the drops, until bare branches stand against a low sun' },
   { id: 'gust', label: 'Drop gust', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'The drop tears a storm of leaves off the ground toward you' },
   { id: 'shake', label: 'Kick shake', group: 'Reactivity', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Kicks shake leaves loose and pulse the light' },
   { id: 'glint', label: 'High glints', group: 'Reactivity', type: 'number', min: 0, max: 2, step: 0.01, default: 1, hint: 'Hats and air glint on the leaves' },
@@ -140,6 +153,39 @@ const MAX_LEAVES = 4000;
 /** share of canopy dabs drawn when the quality governor draws the look smaller than the output */
 const LOD_KEEP = 0.62;
 
+/* ───────────────────────── the story ───────────────────────── */
+
+/**
+ * How far the walk, the wind in the crowns and the leaves blowing over the ground have come. Without the story
+ * these add up frame by frame; with it the picture is a place in a song.
+ * State: walk, sway, breeze so far, gust so far; then how fast, how windy and how still it is now.
+ */
+const wander = () =>
+  new Journey([0, 0, 0, 0, 0.5, 0.1, 0], (s, m, dt) => {
+    s[6] = approach(s[6], m.hush * (1 - 0.6 * m.gust), 1, dt);
+    s[5] = approach(s[5], Math.min(1, 0.06 + 0.3 * m.energy + 0.75 * m.build) * (1 - 0.75 * s[6]), 1.2, dt);
+    // the walk comes to a stand in the last seconds
+    const stand = smooth01((m.left - 1) / 6);
+    s[4] = approach(s[4], (0.42 + 0.18 * m.rate + 0.35 * m.build + 0.15 * m.energy + 0.5 * m.gust) * (1 - 0.65 * s[6]) * stand, 0.8, dt);
+    const air = 1 - 0.86 * s[6];
+    s[0] += s[4] * dt;
+    s[1] += air * (0.4 + 0.9 * s[5] + 1.5 * m.gust) * m.rate * dt;
+    s[2] += air * s[5] * dt;
+    s[3] += air * m.gust * dt;
+  });
+
+/** how high the leaves have drifted at a place on the ground, as a share of the deepest drift (the shader's gaDrift) */
+function driftAt(x: number, z: number) {
+  const ax = Math.abs(x);
+  const bank = smooth01((ax - 1.5) / 2.6) * (1 - 0.45 * smooth01((ax - 5.6) / 3.4));
+  return bank * (0.62 + 0.24 * Math.sin(z * 0.71 + x * 0.9) + 0.14 * Math.sin(z * 1.63 - x * 1.7)) + 0.1 + 0.06 * Math.sin(z * 0.9 + x * 2.1);
+}
+const DRIFT = 0.42;
+/** what the top of the late sky leans to */
+const COOL = new THREE.Color(0.22, 0.24, 0.42);
+/** how long before the end the last leaf lets go (s) */
+const LAST_LEAF = 7;
+
 /* ───────────────────────── GLSL ───────────────────────── */
 
 const WORLD = /* glsl */ `
@@ -147,6 +193,11 @@ uniform float uSwayT, uSwayAmp, uShiver;
 uniform vec2 uGustXZ;
 uniform vec3 uHaze, uGlowCol, uLightDir;
 uniform float uFogK;
+#ifdef STORY
+// the story: how much of the gold has come down, how low the sun is, the colours of the late sky
+uniform float uGone, uDusk;
+uniform vec3 uHorizon, uZenith;
+#endif
 // wind in the trees: grows with height, so trunks stand and crowns move
 vec3 gaSway(vec3 p) {
   float h = clamp((p.y - 2.2) / 6.5, 0.0, 1.4);
@@ -162,7 +213,17 @@ vec3 gaSway(vec3 p) {
 // distance steps through values (and the hand-drawn finish's inks) instead of washing out in one sheet
 vec3 gaHaze(vec3 dir) {
   float m = max(dot(dir, uLightDir), 0.0);
-  return mix(uHaze, uGlowCol, clamp(pow(m, 60.0) * 0.85 + pow(m, 9.0) * 0.3, 0.0, 1.0));
+  vec3 c = mix(uHaze, uGlowCol, clamp(pow(m, 60.0) * 0.85 + pow(m, 9.0) * 0.3, 0.0, 1.0));
+#ifdef STORY
+  if (uDusk > 0.0) {
+    // late: a deep sky down to a burning band along the horizon, brightest round the sun
+    float up = 1.0 - exp(-max(dir.y, 0.0) * 4.8);
+    vec3 late = mix(uHorizon, uZenith, up);
+    late += uHorizon * (pow(m, 260.0) * 1.1 + pow(m, 30.0) * 0.7 + pow(m, 8.0) * 0.16);
+    c = mix(c, late, uDusk);
+  }
+#endif
+  return c;
 }
 float gaFogF(float dist) { return 1.0 - exp(-dist * uFogK); }
 // ginkgo leaf in leaf units (about -1..1): a fan on a short stalk with the notch in the middle
@@ -186,6 +247,13 @@ void main() {
   vec3 col = gaHaze(dir);
   // above, the light is softer and a touch deeper
   col = mix(col, col * vec3(0.92, 0.86, 0.72), smoothstep(0.1, 0.8, dir.y) * 0.5);
+#ifdef STORY
+  if (uDusk > 0.0) {
+    // the sun itself
+    float ang = acos(clamp(dot(dir, uLightDir), -1.0, 1.0));
+    col += uGlowCol * (1.0 - smoothstep(0.047, 0.0495, ang)) * 1.6 * uDusk;
+  }
+#endif
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -211,6 +279,20 @@ void main() {
   float ratio = 0.5 + 0.5 * fract(seed * 7.31);
   vec2 c = position.xy * 2.0;
   vec2 q = rot2(seed * 6.2832) * (position.xy * vec2(1.0, ratio));
+#ifdef STORY
+  float held = 1.0;
+  if (uGone > 0.0) {
+    // each leaf has its turn to go: the tops first, some trees before others
+    float per = mod(aDab.z + 540.0, 54.0);
+    float when = fract(seed * 173.3) * 0.74 + 0.16 * tnoise(vec2(per * 0.3, aDab.x * 0.35 + 7.0)) + 0.14 * clamp((8.6 - aDab.y) / 5.5, 0.0, 1.0);
+    held = 1.0 - smoothstep(0.0, 0.035, uGone * 1.07 - when);
+    // what is left hangs thinner
+    held *= 1.0 - 0.42 * smoothstep(0.15, 0.95, uGone);
+  }
+#endif
+#ifdef STORY
+  q *= held;
+#endif
   mv.xy += q * aDab.w * uDabScale;
   gl_Position = projectionMatrix * mv;
   vQ = c;
@@ -232,6 +314,9 @@ void main() {
   // light through the leaves: dabs in front of the light at the end of the avenue glow
   float back = pow(max(dot(dir, uLightDir), 0.0), 5.0);
   col *= uSunI * (0.78 + 0.5 * lit + 0.9 * back);
+#ifdef STORY
+  col *= mix(1.0, 0.5 + 1.1 * back, uDusk);
+#endif
   // highs glint: a few dabs flash
   float tw = step(0.9, fract(seed * 91.3)) * (0.5 + 0.5 * sin(uTwinkleT * (3.0 + 5.0 * fract(seed * 5.1)) + seed * 40.0));
   col += uLight * tw * uGlint * 1.4;
@@ -351,6 +436,10 @@ void main() {
   // flecks of gold: light through the canopy landing on the bark in small dabs
   float fleck = smoothstep(0.83, 0.88, tnoise(vec2(vBark.x * 5.0 + 31.0, vBark.y * 4.5)));
   col = mix(col, uBounce * uSunI * 0.8, fleck * lit * 0.45 * (1.0 - uBirchK * 0.6));
+#ifdef STORY
+  // with the sun low behind them the trees go dark
+  col *= 1.0 - 0.62 * uDusk;
+#endif
   col = mix(col, gaHaze(dir), gaFogF(dist * (1.0 + 0.4 * vFar)));
   gl_FragColor = vec4(col, 1.0);
 }
@@ -358,8 +447,20 @@ void main() {
 
 const GROUND_VERT = /* glsl */ `
 varying vec3 vW;
+#ifdef STORY
+uniform float uDrift, uZOff;
+// leaves drift up against the trunks (driftAt, above)
+float gaDrift(vec2 g) {
+  float ax = abs(g.x);
+  float bank = smoothstep(1.5, 4.1, ax) * (1.0 - 0.45 * smoothstep(5.6, 9.0, ax));
+  return bank * (0.62 + 0.24 * sin(g.y * 0.71 + g.x * 0.9) + 0.14 * sin(g.y * 1.63 - g.x * 1.7)) + 0.1 + 0.06 * sin(g.y * 0.9 + g.x * 2.1);
+}
+#endif
 void main() {
   vW = (modelMatrix * vec4(position, 1.0)).xyz;
+#ifdef STORY
+  vW.y += gaDrift(vec2(vW.x, vW.z - uZOff)) * uDrift;
+#endif
   gl_Position = projectionMatrix * viewMatrix * vec4(vW, 1.0);
 }
 `;
@@ -368,14 +469,43 @@ const GROUND_FRAG = /* glsl */ `
 uniform float uZOff, uDapT, uSunI, uGlint, uTwinkleT;
 uniform vec2 uSkitA, uSkitB;
 uniform vec3 uPath, uEdge, uLeafLit, uLeafDeep, uLight;
+#ifdef STORY
+uniform vec3 uEarth;
+uniform vec2 uShade; // toward the sun, as the shadows have it
+uniform vec2 uTrunks[40]; // the first two rows of one period: x, z
+#endif
 varying vec3 vW;
 ${WORLD}
+#ifdef STORY
+// how much a row of trunks shades this place from the low sun (row: where it starts in uTrunks)
+float gaRowShade(vec2 g, float zw, int row, float rowX, vec2 toSun, float reach) {
+  float s = (rowX - g.x) / toSun.x; // metres back toward the sun to the row
+  if (s < 0.0 || s > reach) return 0.0;
+  float z = zw + toSun.y * s;
+  float k0 = floor(-z / 5.4 + (row >= 20 ? 0.0 : 0.5));
+  float sh = 0.0;
+  for (int i = -1; i <= 1; i++) {
+    float k = k0 + float(i);
+    vec2 t = uTrunks[row + int(mod(k, 10.0))];
+    vec2 d = vec2(t.x, t.y - floor(k / 10.0) * 54.0) - vec2(g.x, zw);
+    float off = abs(d.x * toSun.y - d.y * toSun.x);
+    // a shadow softens as it lengthens
+    float soft = 0.04 + 0.006 * s;
+    sh = max(sh, (1.0 - smoothstep(0.24, 0.24 + soft * 2.0, off)) * (1.0 - 0.55 * s / reach));
+  }
+  return sh;
+}
+#endif
 vec3 gaPick(float h) {
   vec3 c = mix(uLeafLit, uLeafDeep, smoothstep(0.55, 0.95, h));
   return mix(c, uLight, smoothstep(0.2, 0.0, h) * 0.85);
 }
 // one layer of leaves: x = colour pick, y = coverage
-vec2 gaCells(vec2 p, float cell, float seed, float px, bool fan) {
+vec2 gaCells(vec2 p, float cell, float seed, float px, bool fan
+#ifdef STORY
+  , float cover
+#endif
+  ) {
   float blur = px / cell;
   if (blur > 0.6) return vec2(0.5, 0.0);
   vec2 q = p / cell;
@@ -387,6 +517,9 @@ vec2 gaCells(vec2 p, float cell, float seed, float px, bool fan) {
   for (int i = -1; i <= 1; i++) {
     vec2 o = vec2(float(i), float(j));
     vec2 cid = id + o + seed;
+#ifdef STORY
+    if (hash21(cid + 21.7) > cover) continue;
+#endif
     vec2 h = hash22(cid);
     float rad = fan ? 0.42 + 0.22 * hash21(cid + 7.1) : 0.5 + 0.35 * hash21(cid + 7.1);
     vec2 lq = rot2(h.x * 6.2832) * (f - o - 0.2 - 0.6 * h) / rad;
@@ -417,18 +550,50 @@ void main() {
   float under = smoothstep(2.4, 5.0, ax + edgeN);
   float outside = smoothstep(7.0, 9.5, ax + edgeN);
   vec3 col = mix(uPath, uEdge, under * (1.0 - 0.45 * outside));
+#ifdef STORY
+  // the ground itself at first, a few leaves on it; then more and more, the verges filling before the path
+  float patchy = tnoise(g * vec2(0.55, 0.4) + 3.0);
+  float cover = 0.1 + 1.5 * smoothstep(0.0, 0.85, uGone) + 0.12 * under + (patchy - 0.5) * 0.5 * (1.0 - uGone);
+  // (close by, single leaves are whole fans; the broad dabs only come in where they lie thick)
+  float dabs = cover * mix(smoothstep(0.35, 1.0, cover), 1.0, smoothstep(0.012, 0.04, px));
+  float grit = tnoise(g * 7.0) * 0.6 + tnoise(g * 23.0) * 0.4 * (1.0 - smoothstep(0.02, 0.08, px));
+  vec3 earth = uEarth * (0.86 + 0.28 * grit) * mix(1.0, 0.72, under);
+  col = mix(earth, col, smoothstep(0.55, 1.15, cover + (tnoise(g * 1.7) - 0.5) * 0.5));
+  #define COVER(c) , c
+#else
+  #define COVER(c)
+#endif
   // big blotches of colour, then leaves, then (close by) whole ginkgo fans
-  vec2 l1 = gaCells(g + uSkitA * 0.3, 0.9, 1.0, px, false);
+  vec2 l1 = gaCells(g + uSkitA * 0.3, 0.9, 1.0, px, false COVER(cover - 0.45));
   col = mix(col, mix(col, gaPick(l1.x), 0.55), l1.y);
-  vec2 l2 = gaCells(g + uSkitA, 0.3, 7.0, px, false);
+  vec2 l2 = gaCells(g + uSkitA, 0.3, 7.0, px, false COVER(dabs));
   col = mix(col, gaPick(l2.x) * mix(1.0, 0.82, under), l2.y * 0.9);
-  vec2 l3 = gaCells(g + uSkitB, 0.17, 13.0, px, true);
+  vec2 l3 = gaCells(g + uSkitB, 0.17, 13.0, px, true COVER(cover));
   col = mix(col, gaPick(l3.x * 0.8) * mix(1.05, 0.85, under), l3.y);
   // light pools where the canopy opens, drifting slowly with the wind
   float dap = smoothstep(0.48, 0.78, tnoise(g * vec2(0.2, 0.09) + vec2(uDapT * 0.05, uDapT * 0.02)));
   float light = mix(0.78, 1.18, dap) * mix(1.0, 0.72, under);
   // highs glint on the carpet
   float tw = step(0.93, l3.x) * l3.y * (0.5 + 0.5 * sin(uTwinkleT * 4.0 + l3.x * 300.0));
+#ifdef STORY
+  if (uDusk > 0.0) {
+    // the low sun rakes over the leaves from the end of the avenue, the trunks throwing long bars of shade
+    vec2 toSun = uShade;
+    float reach = mix(45.0, 85.0, uDusk);
+    float zw = g.y;
+    float sh = max(gaRowShade(g, zw, 0, -4.5, toSun, reach), gaRowShade(g, zw, 10, 4.5, toSun, reach));
+    sh = max(sh, max(gaRowShade(g, zw, 20, -9.6, toSun, reach), gaRowShade(g, zw, 30, 9.6, toSun, reach)) * 0.8);
+    // the branches: a loose net of thinner shade further up the shadows
+    float net = tnoise(vec2(dot(g, vec2(toSun.y, -toSun.x)) * 1.9, dot(g, toSun) * 0.16));
+    sh = max(sh, smoothstep(0.52, 0.7, net) * 0.5);
+    vec3 n = normalize(cross(dFdx(vW), dFdy(vW)));
+    if (n.y < 0.0) n = -n;
+    float rake = clamp(0.8 + 2.4 * dot(n.xz, toSun), 0.35, 1.6);
+    float sheen = pow(max(dot(normalize(dir.xz), normalize(uLightDir.xz)), 0.0), 40.0);
+    float late = mix(0.66 * rake + 0.9 * sheen, 0.17 + 0.12 * sheen, sh);
+    light = mix(light, late, uDusk);
+  }
+#endif
   col = col * light * uSunI + uLight * tw * uGlint * 0.8;
   col = mix(col, gaHaze(dir), gaFogF(dist * (1.0 + dist * 0.012)));
   gl_FragColor = vec4(col, 1.0);
@@ -499,6 +664,9 @@ void main() {
   float trans = pow(max(dot(dir, uLightDir), 0.0), 3.0);
   float top = max(n.y * sign(dot(n, -dir) + 1e-4), 0.0);
   col *= uSunI * (1.15 + 0.45 * face + 0.6 * trans + 0.3 * top);
+#ifdef STORY
+  col *= mix(1.0, aC.z > 0.5 ? 0.6 : 0.55 + 0.7 * trans, uDusk);
+#endif
   // highs glint when the blade turns to the light
   vec3 hv = normalize(uLightDir - dir);
   float spec = pow(abs(dot(n, hv)), 40.0);
@@ -641,6 +809,12 @@ interface Avenue {
   segB: Float32Array;
   segS: Float32Array;
   nSegs: number;
+  /** the twigs the leaves hide (drawn with the story), and where the first two rows of trunks stand */
+  twigA: Float32Array;
+  twigB: Float32Array;
+  twigS: Float32Array;
+  nTwigs: number;
+  trunks: Float32Array;
 }
 
 function buildAvenue(seed: number): Avenue {
@@ -655,6 +829,7 @@ function buildAvenue(seed: number): Avenue {
   interface Tree {
     dabs: number[]; // x y z size light seed phase far
     segs: number[]; // ax ay az ar bx by bz br seed trunk arc far
+    limbs: number[]; // mx my mz ex ey ez r cx cy cz cr: a limb's outer half, and the clump it carries
   }
   const trees: Tree[] = [];
   const u = new THREE.Vector3();
@@ -666,7 +841,7 @@ function buildAvenue(seed: number): Avenue {
     { sc: [0.9, 1.05], lean: 0.1, top: 7.2, trunk: 0.22, cx: 0.3, cy: 5.6, R: [3.6, 3.0, 3.4], clumps: 6, dabs: 600, size: 1.55 },
   ];
   const makeTree = (tx: number, tz: number, side: number, row: number): Tree => {
-    const t: Tree = { dabs: [], segs: [] };
+    const t: Tree = { dabs: [], segs: [], limbs: [] };
     const R = ROWS[row];
     const far = row > 0;
     const sc = range(R.sc[0], R.sc[1]);
@@ -711,6 +886,7 @@ function buildAvenue(seed: number): Avenue {
       t.segs.push(sx, sy, tz, r0, mx, my, mz, r0 * 0.62, rnd(), 0, range(0, 0.15), fr);
       t.segs.push(mx, my, mz, r0 * 0.62, sx + (ccx - sx) * 0.8, sy + (ccy - sy) * 0.8, tz + (ccz - tz) * 0.8, r0 * 0.18, rnd(), 0, range(0.05, 0.25), fr);
       t.segs.push(mx, my, mz, r0 * 0.26, mx + (ccx + range(-1, 1) * cr * 0.6 - mx) * 0.75, my + (ccy + range(-0.2, 0.8) * cr - my) * 0.75, mz + (ccz + range(-1, 1) * cr * 0.6 - mz) * 0.75, r0 * 0.06, rnd(), 0, range(0, 0.2), fr);
+      t.limbs.push(mx, my, mz, sx + (ccx - sx) * 0.8, sy + (ccy - sy) * 0.8, tz + (ccz - tz) * 0.8, r0, ccx, ccy, ccz, cr);
       const n = Math.round(total / nClumps);
       for (let i = 0; i < n; i++) {
         u.set(range(-1, 1), range(-1, 1), range(-1, 1));
@@ -745,6 +921,90 @@ function buildAvenue(seed: number): Avenue {
       trees.push(makeTree(side * (ROW2_X + range(-0.5, 0.6)), z - SPACING * 0.5 + range(-0.6, 0.6), side, 1));
       if (k % 2 === 0) trees.push(makeTree(side * (ROW3_X + range(-1, 1)), z - SPACING * range(0.3, 1.7), side, 2));
     }
+  }
+
+  // the twigs that show once the leaves are down: branches out to the edge of every clump, and twigs off those,
+  // reaching up and out. (Their own dice, so the trees stay the trees they were.)
+  let s2 = 90210;
+  const rnd2 = () => (s2 = (s2 * 16807) % 2147483647) / 2147483647;
+  const range2 = (a: number, b: number) => a + (b - a) * rnd2();
+  const twigs = trees.map((t) => {
+    const out: number[] = [];
+    const far = t.segs[11];
+    const branch = (ax: number, ay: number, az: number, bx: number, by: number, bz: number, r: number, arc: number) =>
+      out.push(ax, ay, az, r, bx, by, bz, r * 0.4, rnd2(), 0, arc, far);
+    for (let i = 0; i < t.limbs.length; i += 11) {
+      const [mx, my, mz, ex, ey, ez, r, cx, cy, cz, cr] = t.limbs.slice(i, i + 11);
+      const n = far ? 5 : 8;
+      for (let k = 0; k < n; k++) {
+        const f = 0.15 + (0.85 * (k + rnd2())) / n;
+        const ax = mix(mx, ex, f);
+        const ay = mix(my, ey, f);
+        const az = mix(mz, ez, f);
+        const th = range2(0, 6.283);
+        const el = range2(-0.15, 1.25);
+        const len = cr * range2(0.75, 1.15);
+        const bx = cx + Math.cos(th) * Math.cos(el) * len;
+        const by = cy + Math.sin(el) * len;
+        const bz = cz + Math.sin(th) * Math.cos(el) * len;
+        const rb = Math.max(0.016, r * range2(0.2, 0.3));
+        branch(ax, ay, az, bx, by, bz, rb, range2(-0.05, 0.22));
+        const m = far ? 2 : 4;
+        for (let q = 0; q < m; q++) {
+          const g = range2(0.3, 0.98);
+          const L = range2(0.35, 0.95) * (1.15 - 0.4 * g);
+          const dx = bx - ax + range2(-1.2, 1.2);
+          const dy = Math.abs(by - ay) * 0.5 + range2(0.1, 1.3);
+          const dz = bz - az + range2(-1.2, 1.2);
+          const dl = Math.hypot(dx, dy, dz) || 1;
+          const px = mix(ax, bx, g);
+          const py = mix(ay, by, g);
+          const pz = mix(az, bz, g);
+          branch(px, py, pz, px + (dx / dl) * L, py + (dy / dl) * L, pz + (dz / dl) * L, rb * 0.42, 0);
+        }
+      }
+    }
+    // the trunk forks where it used to run out in the leaves
+    const [, , , , tx, ty, tz, tr] = t.segs;
+    for (let k = 0; k < 5; k++) {
+      const th = (k / 5) * 6.283 + range2(0, 1);
+      const up = range2(1.1, 2.3);
+      const outR = range2(0.35, 1.3);
+      const y0 = ty - range2(0, 0.9);
+      branch(tx, y0, tz, tx + Math.cos(th) * outR, y0 + up, tz + Math.sin(th) * outR, tr * range2(0.45, 0.75), range2(0, 0.12));
+      for (let q = 0; q < 3; q++) {
+        const g = range2(0.35, 0.95);
+        const px = tx + Math.cos(th) * outR * g;
+        const py = y0 + up * g;
+        const pz = tz + Math.sin(th) * outR * g;
+        branch(px, py, pz, px + range2(-0.7, 0.7), py + range2(0.4, 1), pz + range2(-0.7, 0.7), tr * 0.2, 0);
+      }
+    }
+    return out;
+  });
+  const twigA: number[] = [];
+  const twigB: number[] = [];
+  const twigS: number[] = [];
+  // (further off than two periods they are a pixel wide in the haze)
+  for (let p = -1; p <= 2; p++) {
+    const dz = -p * PERIOD;
+    trees.forEach((t, k) => {
+      if (t.segs[2] + dz > 12) return;
+      const w = twigs[k];
+      for (let i = 0; i < w.length; i += 12) {
+        twigA.push(w[i], w[i + 1], w[i + 2] + dz, w[i + 3]);
+        twigB.push(w[i + 4], w[i + 5], w[i + 6] + dz, w[i + 7]);
+        twigS.push(w[i + 8], w[i + 9], w[i + 10], w[i + 11]);
+      }
+    });
+  }
+  // left first row, right first row, left second, right second: ten of each
+  const trunks = new Float32Array(80);
+  const filled = [0, 0, 0, 0];
+  for (const t of trees) {
+    if (t.segs[11] > 1) continue;
+    const g = t.segs[11] * 2 + (t.segs[0] > 0 ? 1 : 0);
+    trunks.set([t.segs[0], t.segs[2]], (g * 10 + filled[g]++) * 2);
   }
 
   // repeat down the avenue; behind the camera only what can be seen
@@ -790,7 +1050,7 @@ function buildAvenue(seed: number): Avenue {
       I[dst * 4 + c] = info[src * 4 + c];
     }
   });
-  return { dab: D, dabInfo: I, nDabs, nCoarse: first.length, segA: new Float32Array(segA), segB: new Float32Array(segB), segS: new Float32Array(segS), nSegs: segA.length / 4 };
+  return { dab: D, dabInfo: I, nDabs, nCoarse: first.length, segA: new Float32Array(segA), segB: new Float32Array(segB), segS: new Float32Array(segS), nSegs: segA.length / 4, twigA: new Float32Array(twigA), twigB: new Float32Array(twigB), twigS: new Float32Array(twigS), nTwigs: twigA.length / 4, trunks };
 }
 
 /* ───────────────────────── scene ───────────────────────── */
@@ -812,7 +1072,8 @@ export const goldenAvenue: SceneDef = {
   create(init) {
     const { shared } = init;
     const camera = new THREE.PerspectiveCamera(52, 16 / 9, 0.05, 600);
-    const lightDir = new THREE.Vector3(0, 0.16, -1).normalize();
+    const LIGHT = new THREE.Vector3(0, 0.16, -1).normalize();
+    const lightDir = LIGHT.clone();
 
     const worldU = {
       uSwayT: { value: 0 },
@@ -829,6 +1090,10 @@ export const goldenAvenue: SceneDef = {
       uLight: { value: new THREE.Vector3(1, 0.95, 0.8) },
       uLeafLit: { value: new THREE.Vector3() },
       uLeafDeep: { value: new THREE.Vector3() },
+      uGone: { value: 0 },
+      uDusk: { value: 0 },
+      uHorizon: { value: new THREE.Vector3() },
+      uZenith: { value: new THREE.Vector3() },
     };
 
     // sky behind everything
@@ -859,16 +1124,31 @@ export const goldenAvenue: SceneDef = {
         uSkitB: { value: new THREE.Vector2() },
         uPath: { value: new THREE.Vector3() },
         uEdge: { value: new THREE.Vector3() },
+        uEarth: { value: new THREE.Vector3() },
+        uDrift: { value: 0 },
+        uShade: { value: new THREE.Vector2(0, -1) },
+        uTrunks: { value: Array.from({ length: 40 }, () => new THREE.Vector2()) },
       },
     });
     const groundGeo = new THREE.PlaneGeometry(200, 320);
     groundGeo.rotateX(-Math.PI / 2);
+    // the story's ground has drifts, so it is cut finer: closest under the camera and along the path
+    const driftGeo = new THREE.PlaneGeometry(2, 1, 110, 170);
+    driftGeo.rotateX(-Math.PI / 2);
+    const dg = driftGeo.getAttribute('position') as THREE.BufferAttribute;
+    for (let i = 0; i < dg.count; i++) {
+      const u = dg.getX(i);
+      const v = 0.5 - dg.getZ(i); // 0 behind the camera .. 1 far ahead
+      dg.setX(i, Math.abs(u) < 0.8 ? u * 15 : Math.sign(u) * (12 + ((Math.abs(u) - 0.8) / 0.2) ** 2 * 88));
+      dg.setZ(i, 156 - (v < 0.75 ? v * 66 : 49.5 + ((v - 0.75) / 0.25) ** 2 * 260));
+    }
     const ground = new THREE.Mesh(groundGeo, groundMat);
     ground.frustumCulled = false;
     ground.renderOrder = 0;
 
     // trees
     const av = buildAvenue(20251119);
+    for (let i = 0; i < 40; i++) (groundMat.uniforms.uTrunks.value as THREE.Vector2[])[i].set(av.trunks[i * 2], av.trunks[i * 2 + 1]);
     const cyl = new THREE.CylinderGeometry(1, 1, 1, 10, 6, true);
     const segGeo = new THREE.InstancedBufferGeometry();
     segGeo.index = cyl.index;
@@ -889,6 +1169,21 @@ export const goldenAvenue: SceneDef = {
     const bark = new THREE.Mesh(segGeo, barkMat);
     bark.frustumCulled = false;
     bark.renderOrder = 1;
+
+    // the twigs, bare once the leaves are down (the story)
+    const twigCyl = new THREE.CylinderGeometry(1, 1, 1, 4, 1, true);
+    const twigGeo = new THREE.InstancedBufferGeometry();
+    twigGeo.index = twigCyl.index;
+    twigGeo.setAttribute('position', twigCyl.getAttribute('position'));
+    twigGeo.setAttribute('uv', twigCyl.getAttribute('uv'));
+    twigGeo.setAttribute('aA', new THREE.InstancedBufferAttribute(av.twigA, 4));
+    twigGeo.setAttribute('aB', new THREE.InstancedBufferAttribute(av.twigB, 4));
+    twigGeo.setAttribute('aS', new THREE.InstancedBufferAttribute(av.twigS, 4));
+    twigGeo.instanceCount = av.nTwigs;
+    const twigMesh = new THREE.Mesh(twigGeo, barkMat);
+    twigMesh.frustumCulled = false;
+    twigMesh.renderOrder = 1;
+    twigMesh.visible = false;
 
     const quad = new THREE.PlaneGeometry(1, 1);
     const dabGeo = new THREE.InstancedBufferGeometry();
@@ -947,7 +1242,7 @@ export const goldenAvenue: SceneDef = {
     leafMesh.renderOrder = 5;
 
     const scene = new THREE.Scene();
-    scene.add(skyMesh, ground, bark, dabs, leafMesh);
+    scene.add(skyMesh, ground, bark, twigMesh, dabs, leafMesh);
 
     // leaf state (camera-relative metres)
     const L = {
@@ -1088,6 +1383,10 @@ export const goldenAvenue: SceneDef = {
     let camX = 0;
     let camZ = 0;
     const shots = new Coverage(SETUPS);
+    const telling = new Telling();
+    const journey = wander();
+    let toldWas = false;
+    const ending = { of: null as TrackAnalysis | null, from: 0 };
     let directed = false;
     const ray = new THREE.Vector3();
     let lift = 0;
@@ -1116,6 +1415,26 @@ export const goldenAvenue: SceneDef = {
         const tension = Math.min(1, Math.max(0, a.build, feel.tension));
         const intensity = feel.intensity;
 
+        // the story: how much of the gold has come down, and how late it is
+        const told = bool(p, 'story');
+        const now = told ? telling.at(frame, dt) : null;
+        const song = now?.song ?? null;
+        const gone = now?.sofar ?? 0;
+        /** seconds left (the picture comes to rest at the very end) */
+        const left = now?.left ?? 1e3;
+        const clock = now?.clock ?? frame.time;
+        const way = song ? journey.at(song, a.time) : journey.now;
+        if (told !== toldWas) {
+          // the story's part of the shaders is only compiled in with the switch on, so off is the scene as it was
+          toldWas = told;
+          for (const m of [skyMat, groundMat, barkMat, dabMat, leafMat]) {
+            if (told) m.defines = { ...m.defines, STORY: 1 };
+            else delete m.defines?.STORY;
+            m.needsUpdate = true;
+          }
+        }
+        const dusk = smooth01((gone - 0.12) / 0.8);
+
         // breakdowns: the air slows until the leaves hang (live input: quiet stretches after a drop, a little)
         const isBreak = feel.section === 'break' ? 1 : feel.section === null && feel.sinceDrop < 60 ? 0.5 * (1 - THREE.MathUtils.smoothstep(a.energy, 0.1, 0.4)) : 0;
         hang = approach(hang, isBreak * (1 - 0.6 * gEnv) * num(p, 'hang', 1), isBreak > hang ? 0.7 : 1.6, dt);
@@ -1133,19 +1452,19 @@ export const goldenAvenue: SceneDef = {
         const rate = tempoRate(frame);
         const walkT = num(p, 'walk', 1) * (0.42 + 0.18 * rate + 0.35 * tension + 0.15 * intensity + 0.5 * gEnv) * (1 - 0.65 * hang) * (a.playing ? 1 : 0.4);
         walkSpeed = approach(walkSpeed, walkT, 0.8, dt);
-        walk = (walk + walkSpeed * dt) % BIG;
+        walk = song ? (way[0] * num(p, 'walk', 1)) % BIG : (walk + walkSpeed * dt) % BIG;
         camZ = -(walk % PERIOD);
 
         // camera: eye height, a gentle meander, a footstep on each beat, looking up into the gust
-        const camXNew = 0.35 * Math.sin(frame.time * 0.045) + 0.15 * Math.sin(frame.time * 0.11 + 1.3);
+        const camXNew = 0.35 * Math.sin(clock * 0.045) + 0.15 * Math.sin(clock * 0.11 + 1.3);
         const dCamX = camXNew - camX;
         camX = camXNew;
         const bob = 0.018 * Math.abs(Math.sin(a.beatPhase * Math.PI)) * Math.min(1, walkSpeed / 0.6) * (1 - hang);
         lift = approach(lift, gEnv, 1.5, dt);
         camera.position.set(camX, EYE + bob + 0.15 * lift, camZ);
-        const yaw = 0.035 * Math.sin(frame.time * 0.06 + 0.4) - camX * 0.04;
+        const yaw = 0.035 * Math.sin(clock * 0.06 + 0.4) - camX * 0.04;
         const pitch = 0.1 + 0.06 * lift;
-        camera.rotation.set(pitch, yaw, 0.004 * Math.sin(frame.time * 0.09), 'YXZ');
+        camera.rotation.set(pitch, yaw, 0.004 * Math.sin(clock * 0.09), 'YXZ');
         // tall frames widen the view so the avenue still fits
         const tanY0 = Math.tan((58 * Math.PI) / 360);
         const tanX0 = Math.tan((46 * Math.PI) / 360);
@@ -1154,7 +1473,19 @@ export const goldenAvenue: SceneDef = {
         directed = bool(p, 'shots');
         if (directed) {
           // carried on the walk: the meander, the footsteps and the gust's lift stay, smaller on a long lens
-          const c = shots.at(frame).pose;
+          let c: Pose<Cam> = shots.at(frame).pose;
+          if (song) {
+            // the last shot of the song is always the same one: the end of the avenue
+            if (ending.of !== song) {
+              ending.of = song;
+              ending.from = lastTake(song, SETUPS);
+            }
+            if (a.time >= ending.from - 1e-3) {
+              const u = smooth01((a.time - ending.from) / Math.max(1, song.duration - ending.from));
+              const { from, to } = FAREWELL;
+              c = { x: mix(from.x, to.x, u), y: mix(from.y, to.y, u), yaw: mix(from.yaw, to.yaw, u), pitch: mix(from.pitch, to.pitch, u), fov: mix(from.fov, to.fov, u), roll: 0 };
+            }
+          }
           const steady = Math.min(1, c.fov / 50);
           camera.position.set(camX * steady + c.x, c.y + (bob + 0.15 * lift) * steady, camZ);
           camera.rotation.set(c.pitch + 0.03 * lift * steady, c.yaw, c.roll + camera.rotation.z, 'YXZ');
@@ -1179,19 +1510,27 @@ export const goldenAvenue: SceneDef = {
         skitA.y += dt * timeK * (0.02 * breeze + 0.9 * gEnv);
         skitB.x += dt * timeK * windX * (0.08 * breeze + 1.1 * gEnv);
         skitB.y += dt * timeK * (0.04 * breeze + 1.6 * gEnv);
+        if (song) {
+          swayT = way[1];
+          dapT = 0.3 * a.time + way[2];
+          skitA.set(0.04 * way[2] + 0.6 * gustK * way[3], 0.02 * way[2] + 0.9 * gustK * way[3]);
+          skitB.set(0.08 * way[2] + 1.1 * gustK * way[3], 0.04 * way[2] + 1.6 * gustK * way[3]);
+        }
 
         /* ── leaves ── */
         const simDt = dt * timeK;
         const density = num(p, 'leaves', 1);
+        // the story: trees that are full hold on to their leaves, half-bare ones shed most, and at the end few are left
+        const hold = told ? 0.35 + 3 * gone * (1 - gone) - 0.31 * smooth01((gone - 0.8) / 0.2) : 1;
         // loosened from the canopy: a few in quiet parts, more as the music grows, many in a build and after the drop
-        const perSec = density * (2.5 + 16 * intensity * intensity + 40 * tension + 50 * feel.release * intensity) * (1 - 0.45 * hang) * (a.playing ? 1 : 0.5);
+        const perSec = density * (2.5 + 16 * intensity * intensity + 40 * tension + 50 * feel.release * intensity) * (1 - 0.45 * hang) * (a.playing ? 1 : 0.5) * hold;
         spawnAcc += perSec * dt;
         while (spawnAcc >= 1) {
           spawnAcc -= 1;
           fromCanopy(1.2, 50);
         }
         if (a.kickHit && shakeK > 0) {
-          const n = Math.round(density * shakeK * (1 + 4 * a.kick) * (1 - 0.8 * hang));
+          const n = Math.round(density * shakeK * (1 + 4 * a.kick) * (1 - 0.8 * hang) * Math.min(1, hold));
           for (let k = 0; k < n; k++) fromCanopy(2.5, 14, true);
         }
         // the gust: a storm torn off the ground and out of the trees, toward you
@@ -1200,10 +1539,12 @@ export const goldenAvenue: SceneDef = {
           while (gustAcc >= 1) {
             gustAcc -= 1;
             const r = rnd();
-            if (r < 0.6) fromGround(0.6 + 0.6 * gHit);
+            if (r < (told ? mix(0.45, 0.92, gone) : 0.6)) fromGround(0.6 + 0.6 * gHit);
             else fromCanopy(1.2, 24, false);
           }
         }
+        const deep = told ? DRIFT * smooth01(gone / 0.9) : 0;
+        const zOff = Math.floor(walk / PERIOD) * PERIOD;
         const wX = windX * (0.15 + 1.4 * breeze + 3.2 * gEnv);
         const wY = 0.2 * breeze + 2.6 * gHit;
         const wZ = 0.25 * breeze + 4.5 * gEnv;
@@ -1235,10 +1576,11 @@ export const goldenAvenue: SceneDef = {
             L.a0[i] += L.s0[i] * simDt * spin;
             L.a1[i] += L.s1[i] * simDt * spin;
             L.a2[i] += L.s2[i] * simDt * spin;
-            if (L.y[i] <= 0.025 && L.vy[i] < 0) {
+            const floor = told ? 0.03 + deep * driftAt(camX + L.x[i], camZ + L.z[i] - zOff) : 0.025;
+            if (L.y[i] <= floor && L.vy[i] < 0) {
               // landed: lie flat on the carpet for a while
               L.state[i] = 2;
-              L.y[i] = 0.025;
+              L.y[i] = floor;
               L.a0[i] = rnd() * 6.283;
               L.age[i] = 0;
             }
@@ -1261,6 +1603,8 @@ export const goldenAvenue: SceneDef = {
         for (let k = 0; k < order.length; k++) {
           const i = order[k];
           const o = k * 4;
+          // (what lies on the ground lies on the drift as it is now)
+          if (told && L.state[i] === 2) L.y[i] = 0.03 + deep * driftAt(camX + L.x[i], camZ + L.z[i] - zOff);
           lP[o] = L.x[i];
           lP[o + 1] = L.y[i];
           lP[o + 2] = L.z[i];
@@ -1275,7 +1619,29 @@ export const goldenAvenue: SceneDef = {
           lC[o + 1] = L.ground[i];
           lC[o + 2] = L.state[i] === 2 ? 1 : 0;
         }
-        leafGeo.instanceCount = order.length;
+        // the last leaf: it lets go in the last seconds and comes down through the light, close to the lens
+        const last = !!song && left < LAST_LEAF && density > 0 && order.length < MAX_LEAVES;
+        if (last) {
+          const u = 1 - left / LAST_LEAF;
+          const fall = Math.min(1, u / 0.93);
+          const swing = Math.sin(fall * 13) * (1 - 0.5 * fall);
+          const o = order.length * 4;
+          const d = 2.5;
+          // down the frame from above its top edge to the leaves at its foot, crossing the sun on the way
+          const portrait = frame.aspect < 1;
+          ray.set((0.2 - 0.3 * fall + 0.1 * swing) * view.tanHalf * Math.min(1.4, frame.aspect), (1.15 - 1.95 * fall) * view.tanHalf * (portrait ? 0.8 : 1), -1).applyQuaternion(camera.quaternion);
+          lP[o] = camera.position.x - camX + ray.x * d;
+          lP[o + 1] = Math.max(0.03 + deep * driftAt(camera.position.x + ray.x * d, camZ + ray.z * d - zOff), camera.position.y + ray.y * d);
+          lP[o + 2] = ray.z * d;
+          lP[o + 3] = 0.25;
+          lR[o] = 0.5 + swing * 0.9;
+          lR[o + 1] = 0.4 * Math.cos(fall * 9);
+          lR[o + 2] = 0.5 - swing * 0.7 + fall;
+          lR[o + 3] = Math.min(1, u * 8);
+          lC[o] = 0.31;
+          lC[o + 1] = lC[o + 2] = 0;
+        }
+        leafGeo.instanceCount = order.length + (last ? 1 : 0);
         aP.needsUpdate = aR.needsUpdate = aC.needsUpdate = true;
 
         /* ── colour and light (linear) ── */
@@ -1302,8 +1668,33 @@ export const goldenAvenue: SceneDef = {
         worldU.uGlint.value = glintS;
         worldU.uTwinkleT.value = twinkleT;
 
+        // the story's light: the sun comes down to the end of the avenue and in from the right, and the sky
+        // behind the thinning crowns deepens from haze to a burning band under a dark blue-brown
+        worldU.uGone.value = gone;
+        worldU.uDusk.value = dusk;
+        if (told) {
+          const az = 0.3 * (1 - dusk);
+          const el = mix(0.16, 0.036, dusk);
+          lightDir.set(Math.sin(az * dusk), el, -1).normalize();
+          col.copy(pal.accent2).lerp(pal.bg, 0.3 * (1 - 0.5 * dusk));
+          linColor(col, worldU.uHorizon.value).multiplyScalar(1.05);
+          // (a little of the blue that is the shade of a warm sky; a cold palette has its own)
+          col.copy(pal.fg).lerp(pal.accent2, 0.34 - 0.2 * dusk);
+          col.b += 0.12 * dusk * Math.max(0, col.r - col.b);
+          col.lerp(COOL, 0.45 * dusk);
+          linColor(col, worldU.uZenith.value);
+        } else lightDir.copy(LIGHT);
+        twigMesh.visible = told && gone > 0.02;
+
         const gu = groundMat.uniforms;
-        gu.uZOff.value = Math.floor(walk / PERIOD) * PERIOD;
+        gu.uDrift.value = deep;
+        // (the shadows lie a little across the path even when the sun is straight down it: they would hide
+        // behind their own trunks otherwise)
+        (gu.uShade.value as THREE.Vector2).set(Math.sin(mix(0.42, 0.2, dusk)), -Math.cos(mix(0.42, 0.2, dusk)));
+        ground.geometry = told ? driftGeo : groundGeo;
+        col.copy(pal.fg).lerp(pal.muted, 0.62).lerp(pal.accent2, 0.12);
+        linColor(col, gu.uEarth.value as THREE.Vector3);
+        gu.uZOff.value = zOff;
         gu.uDapT.value = dapT;
         (gu.uSkitA.value as THREE.Vector2).copy(skitA);
         (gu.uSkitB.value as THREE.Vector2).copy(skitB);
@@ -1330,7 +1721,8 @@ export const goldenAvenue: SceneDef = {
         (lu.uCamPos.value as THREE.Vector3).set(camX, camera.position.y, camera.position.z);
         const focal = frame.height / (2 * Math.tan((camera.fov * Math.PI) / 360));
         lu.uFocal.value = focal;
-        lu.uFocus.value = 9;
+        // (the last leaf is the one to look at)
+        lu.uFocus.value = last ? mix(9, 2.6, smooth01((LAST_LEAF - left) / 2)) : 9;
         lu.uDofK.value = 0.06 * frame.height * num(p, 'focus', 1);
 
         invVP.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse).invert();
@@ -1386,7 +1778,7 @@ export const goldenAvenue: SceneDef = {
         cu.tBloom.value = blu[2].texture;
         (cu.uVP.value as THREE.Vector2).set(vp.x * 0.5 + 0.5, vp.y * 0.5 + 0.5);
         cu.uBloomK.value = glowK * 0.16 * (1 + 0.5 * kickS + 0.2 * gEnv);
-        cu.uGlowK.value = glowK * (1 + 0.25 * kickS + 0.15 * gEnv + 0.3 * tension);
+        cu.uGlowK.value = glowK * (1 + 0.25 * kickS + 0.15 * gEnv + 0.3 * tension) * (1 - 0.86 * dusk);
         linColor(pal.bg, cu.uGlowTint.value as THREE.Vector3).multiplyScalar(sunI);
         col.copy(pal.accent2).lerp(pal.fg, 0.25);
         (cu.uShade.value as THREE.Vector3).set(col.r, col.g, col.b).divideScalar(Math.max(col.r, col.g, col.b, 0.01));
@@ -1405,6 +1797,9 @@ export const goldenAvenue: SceneDef = {
         groundGeo.dispose();
         cyl.dispose();
         segGeo.dispose();
+        driftGeo.dispose();
+        twigCyl.dispose();
+        twigGeo.dispose();
         quad.dispose();
         dabGeo.dispose();
         leafGeo.dispose();

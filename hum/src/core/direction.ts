@@ -4,7 +4,7 @@
  *
  *   world        the style family the looks come from (styles.ts, picked by the planner)
  *   colours      Song colours (songPalette.ts)
- *   finish       one shared surface over every look: film, riso, ink wash, tape, hand-drawn or clean
+ *   finish       one shared surface over every look: cinema, film, riso, ink wash, tape, hand-drawn or clean
  *   motion       a transition set: the family of transitions the video's cuts lean on
  *   type         a hint for the lyric typography (a pairing in plain words, for the lyric planner)
  *
@@ -13,7 +13,7 @@
  */
 import type { TransitionId } from './transitionList';
 
-export const FINISH_IDS = ['clean', 'film', 'riso', 'ink', 'tape', 'hand'] as const;
+export const FINISH_IDS = ['clean', 'film', 'riso', 'ink', 'tape', 'hand', 'cinema'] as const;
 export type FinishId = (typeof FINISH_IDS)[number];
 export const isFinishId = (v: unknown): v is FinishId => typeof v === 'string' && (FINISH_IDS as readonly string[]).includes(v);
 
@@ -28,6 +28,7 @@ export interface FinishInfo {
 
 export const FINISHES: FinishInfo[] = [
   { id: 'clean', name: 'Clean', tip: 'No finish: every look exactly as it is.', ai: 'none, crisp' },
+  { id: 'cinema', name: 'Cinema', tip: 'A quiet grade that makes every look feel shot by one crew: matched light, soft glow, a real lens, fine grain.', ai: 'subtle film grade that ties scenes together; best for photographic and 3D looks' },
   { id: 'film', name: 'Film', tip: '16mm film: living grain, a gate that sways with the wind, warm glow round the highlights, a flicker on kicks.', ai: '16mm, cinematic, warm' },
   { id: 'riso', name: 'Riso', tip: 'A risograph print: two or three inks from the palette on paper, grainy, slightly out of line, jumping on snares.', ai: 'risograph print, playful, graphic' },
   { id: 'ink', name: 'Ink wash', tip: 'Sumi ink on rice paper: soft washes that bleed into the paper, darker at the edges. Calm and spacious.', ai: 'sumi ink, calm, sparse' },
@@ -54,6 +55,7 @@ export const TRANSITION_SETS: Record<TransitionSetId, { name: string; ids: Trans
 /** the transition set that suits a finish best (used when only a finish is known) */
 export const FINISH_MOTION: Record<FinishId, TransitionSetId> = {
   clean: 'kinetic',
+  cinema: 'soft',
   film: 'film',
   riso: 'graphic',
   ink: 'organic',

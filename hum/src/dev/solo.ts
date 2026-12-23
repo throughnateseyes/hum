@@ -27,7 +27,7 @@
  *                                            finish; a kit under a GPU finish is drawn before it, as on
  *                                            the stage. Also `kit` in the look JSON. shots() returns
  *                                            lyricMs: the lyric layer's own cost per frame
- *     &finish=film                           a finish over the picture (clean, film, riso, ink, tape, hand);
+ *     &finish=film                           a finish over the picture (clean, cinema, film, riso, ink, tape, hand);
  *                                            several (finish=clean,film,riso) put each one side by side for
  *                                            every time on the sheet. Also `finish` in the look JSON.
  *

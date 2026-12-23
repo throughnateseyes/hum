@@ -6,6 +6,7 @@
  * A step only describes its call. Access, limits, spend, images and both backends (the API and the
  * claude CLI) are handled once, in runStep (server/steps/index.ts).
  */
+import type { DirectorEnv } from '../director';
 import type { Tier } from '../models';
 
 export interface StepTool {
@@ -24,6 +25,8 @@ export interface StepCall {
   prompt: string;
   tool: StepTool;
   maxTokens: number;
+  /** how long the local backend may take (ms), when the usual three minutes are too short */
+  patienceMs?: number;
   /** check and clean Claude's answer; null = unusable */
   finish: (output: unknown) => Record<string, unknown> | null;
 }
@@ -31,6 +34,8 @@ export interface StepCall {
 export interface Step {
   /** a permission beyond having a code (see canDraw in server/limits.ts) */
   needs?: 'draw';
+  /** switched on for this server? (a step that costs more than a site may want to pay for) */
+  on?: (env: DirectorEnv, local: boolean, body: Record<string, unknown>) => boolean;
   /** how many JPEGs `body.images` may hold */
   maxImages: number;
   /** build the call from the (untrusted) body; a string is what's wrong with the request */

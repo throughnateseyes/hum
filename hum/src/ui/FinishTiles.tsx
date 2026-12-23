@@ -10,6 +10,12 @@ const MARKS: Record<Pick, ReactNode> = {
   auto: <path d="M10 3.5l1.4 3.6 3.6 1.4-3.6 1.4L10 13.5l-1.4-3.6L5 8.5l3.6-1.4zM4.5 13l.6 1.5 1.5.6-1.5.6-.6 1.5-.6-1.5-1.5-.6 1.5-.6z" fill="currentColor" stroke="none" />,
   clean: <rect x="4" y="4" width="12" height="12" rx="2" />,
   hand: <path d="M3.5 12.5c1.6-4 3.2-6 4.6-5.6 1.6.5-.9 5.4.8 5.9 1.5.4 2.6-4.6 4.3-4.3 1.2.2 1 2.6 3.3 2.5" />,
+  cinema: (
+    <>
+      <circle cx="10" cy="10" r="6.5" />
+      <path d="M10 3.5l3.2 5.7M16.5 10h-6.4M13.2 15.7l-3.2-5.6M6.8 15.7l3.2-5.6M3.5 10h6.4M6.8 4.3l3.2 5.6" />
+    </>
+  ),
   film: (
     <>
       <rect x="3.5" y="4" width="13" height="12" rx="1.5" />
@@ -35,7 +41,7 @@ const MARKS: Record<Pick, ReactNode> = {
 
 const TILES: { v: Pick; label: string; tip: string }[] = [
   { v: 'auto', label: 'Auto', tip: 'Each video picks the finish that fits the song.' },
-  ...(['clean', 'hand', 'film', 'riso', 'ink', 'tape'] as FinishId[]).map((id) => {
+  ...(['clean', 'cinema', 'hand', 'film', 'riso', 'ink', 'tape'] as FinishId[]).map((id) => {
     const f = FINISHES.find((x) => x.id === id)!;
     return { v: f.id as Pick, label: f.name, tip: f.tip };
   }),

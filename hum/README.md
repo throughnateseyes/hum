@@ -92,7 +92,7 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
 - **The right panel** has three tabs, by what you're changing:
   - **Video**, the whole video: **Make a video** / **Remake video**, the idea it had, and what the next
     one goes by (**Mood**, **Your footage**); then one row a setting, each showing what it is set to and
-    opening where it stands. Surface: **Finish** (Auto, Clean, Hand-drawn, Film, Riso, Ink wash, Tape)
+    opening where it stands. Surface: **Finish** (Auto, Clean, Cinema, Hand-drawn, Film, Riso, Ink wash, Tape)
     with the hand-drawn settings right under it when Hand-drawn is on, **Song colours**, **Frames**.
     Hand-drawn, Riso and Ink wash also show **Colours**, the inks they use: each clip's own (they change
     with the cut), one set mixed from all the clips, palettes dealt to the parts, your own five, or the
@@ -342,6 +342,8 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
   same film stock. After colour it's the biggest thing that makes a video hang together. Each takes its
   paper and inks from the colours on screen, so it agrees with Song colours, and each moves with the
   music without shouting:
+  - *Cinema*: the quiet one, meant not to be noticed: a print curve, the light matched from shot to
+    shot, soft glow, a real lens and fine grain, so 3D and photographic looks feel shot by one crew.
   - *Film*: 16mm grain that changes every frame, the picture swaying in the gate (more in gusts of
     wind), a red-orange glow round bright things, a little flicker on kicks, a soft vignette, dust,
     the odd scratch and rounded gate corners on dark looks.
@@ -390,6 +392,14 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
   types the lyrics into a notes window and crashes in a cascade of error dialogs; **Observer** is a
   wall of little windows full of eyes and skies that switches off like a CRT before the drop.
   **Orrery** turns rings of watching eyes over a sea of cloud.
+  **Marble Machine** (*Marble Machine*, *Marble Gallery*, *Night Marbles*) plays the song with marbles,
+  each let go early enough to land exactly on its hit.
+- **Stories.** Six looks go somewhere over the song instead of only reacting to it: **Golden Avenue**
+  drops its leaves as the sun sets, **First Snow** snows a street in and ends on morning footprints,
+  **Massing** is built by crane, **Fountain Show** wakes at dusk and goes still under the moon,
+  **Shatter** comes back with more gold each time it breaks, **Be Not Afraid** opens its eyes band by
+  band. All read one clock (`src/scenes/three/story.ts`: how far through, how big yet, how many drops,
+  how far into the ending); turn it off with **Story** in the look's Motion settings.
 - **Print.** **Bead Fire** (hot-rod flames in beadwork), **Halftone Flow** (poured paint printed as a
   grid of dots), **Confetti** (a pointillist field that falls into rings in a build and bursts on
   the drop) and **Specimen Tiles** (a sheet of tiles, each a plate resonating to one part of the song).
@@ -680,7 +690,7 @@ them out and puts `left` in words (`timeLeftText`: "about 4 min left").
   `node scripts/look-shot.mjs --preset willow-print --out sheet.png` renders a contact sheet of the
   song's key moments in a headless browser and prints shader errors and the frame cost
   (`--scene <id>`, `--mod <file>` for a scene not registered yet, `--portrait`, `--at 16,32.1`).
-  `/solo.html?finish=clean,film,riso,ink,tape,hand` (or `"finish"` in the `--look` JSON) shows each
+  `/solo.html?finish=clean,cinema,film,riso,ink,tape,hand` (or `"finish"` in the `--look` JSON) shows each
   finish side by side for every moment and reports what each finish pass costs.
   `&windows=1&popups=1&pops=3` puts scene windows and instrument pop-ups over it (seeded, so sheets
   repeat; `&dodge=0` stops them keeping clear of the words, to look at the halo, and each cell's label

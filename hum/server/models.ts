@@ -11,14 +11,29 @@
  *                      ("main" sends edits to the main model too)
  *   HUM_BEST_MODEL     model for drawing, default claude-opus-5-5
  *
- * Your Claude subscription in dev (server/cliDirector.ts) has its own pair: HUM_CLI_MODEL (default
- * sonnet) and HUM_CLI_EDIT_MODEL (default haiku), plus HUM_CLI_BEST_MODEL (default opus).
+ * Your Claude subscription in dev (server/cliDirector.ts) has its own set: HUM_CLI_MODEL and
+ * HUM_CLI_BEST_MODEL (default claude-opus-5-6) and HUM_CLI_EDIT_MODEL (default haiku).
+ *
+ *   HUM_SCENE_ROUNDS   how many times Claude looks at a new scene it wrote and redraws it, 0 to 2.
+ *                      Default 2 on your subscription, 0 with an API key: each round is another long
+ *                      call with pictures, so a hosted site only pays for it when you ask.
  */
 import type { DirectorEnv } from './director';
 
 export const DEFAULT_MODEL = 'claude-sonnet-5-5';
 export const DEFAULT_EDIT_MODEL = 'claude-haiku-5-5';
 export const DEFAULT_BEST_MODEL = 'claude-opus-5-5';
+/** the big jobs and the drawings on your own subscription */
+export const DEFAULT_CLI_MODEL = 'claude-opus-5-6';
+
+export const MOST_SCENE_ROUNDS = 2;
+
+/** how many times a new scene is looked at and redrawn (server/steps/scene.ts); see HUM_SCENE_ROUNDS above */
+export function sceneRounds(env: DirectorEnv, local: boolean): number {
+  const n = Number(env.HUM_SCENE_ROUNDS?.trim() || NaN);
+  if (!Number.isFinite(n)) return local ? MOST_SCENE_ROUNDS : 0;
+  return Math.max(0, Math.min(MOST_SCENE_ROUNDS, Math.floor(n)));
+}
 
 /** what a request asks for */
 export type Task = 'plan' | 'planEdit' | 'preset' | 'presetEdit' | 'shader';

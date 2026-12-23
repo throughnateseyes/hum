@@ -23,6 +23,10 @@
  *   uniform vec2  uFeelWind;                       // unit wind direction, shared by every look
  *   uniform float uFeelGust, uFeelWindPhase;       // wind strength 0..1, and its travel (integrated)
  *   uniform float uFeelDay, uFeelLight;            // time of day 0..1 (0.5 = noon), light angle (radians)
+ *   // story: what changes for good over the song, for scenes (see scenes/three/story.ts)
+ *   uniform float uStory;                          // 0..1 across the song, never goes back, a stride at each strong drop
+ *   uniform float uRise, uPeak, uFall;             // up to the song's peak / through it / from there to the end, 0..1
+ *   uniform float uTurns;                          // strong drops landed so far (effects read 0 for all five)
  *   // + one uniform per param:  u_<paramId>  (number/bool/select-index → float, color → vec3)
  *
  * Effects additionally get:  uniform sampler2D tInput;  uniform sampler2D tPrev;
@@ -95,6 +99,7 @@ uniform float uFeelIntensity, uFeelTension, uFeelRelease, uFeelWarmth;
 uniform float uFeelToDrop, uFeelSinceDrop, uFeelSectionT, uFeelSongT;
 uniform float uFeelGust, uFeelWindPhase, uFeelDay, uFeelLight;
 uniform vec2 uFeelWind;
+uniform float uStory, uRise, uPeak, uFall, uTurns;
 `;
 
 export const GLSL_COMMON = /* glsl */ `

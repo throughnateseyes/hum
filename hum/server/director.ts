@@ -20,15 +20,16 @@
  *   HUM_EFFORT          optional effort override (low | medium | high | xhigh | max)
  *   ANTHROPIC_BASE_URL  optional API base URL override
  */
-import type { LayerId } from '../src/core/types';
 import { SHADER_AUTHORING_GUIDE } from '../src/scenes/shader/guide.js';
 import { TRANSITIONS, TRANSITION_IDS } from '../src/core/transitionList.js';
 import { DIRECTION_RULE, FINISH_IDS, TRANSITION_SET_IDS } from '../src/core/direction.js';
 import { canDraw, checkLimits, costOf, matchCode, recordSpend, type Usage } from './limits.js';
 import { describeStory } from './steps/footage.js';
 import { runStep, stepFor } from './steps/index.js';
+import { SCENE_PATIENCE_MS, WRITE_SHADER_TOOL } from './steps/scene.js';
 import type { StepImage } from './steps/images';
-import { DEFAULT_MODEL, modelFor, tierOf, type Task, type Tier } from './models.js';
+import { LAYER_IDS } from './layers.js';
+import { DEFAULT_MODEL, modelFor, sceneRounds, tierOf, type Task, type Tier } from './models.js';
 import { compactEditLooks, compactLooks, cleanPlanEdit, describePlanForEdit, EDIT_PLAN_TOOL, FAMILIES_FORMAT, FAMILIES_HEADER, LOOKS_HEADER, LYRIC_MEDIUM_IDS, PLAN_EDIT_SYSTEM } from './planPrompt.js';
 
 export type DirectorEnv = Record<string, string | undefined>;
@@ -47,6 +48,8 @@ export interface LocalRequest {
   effort: string;
   /** main = the big model, small = the edit model, best = the strongest (see server/models.ts) */
   tier?: Tier;
+  /** how long this one may take (ms), when it needs longer than usual */
+  patienceMs?: number;
   /** JPEGs that go before the prompt */
   images?: StepImage[];
   /** the browser stopped waiting: Claude stops working on it too */
@@ -67,26 +70,6 @@ const MAX_CURRENT_CHARS = 8_000;
 /** the look list in a plan request (every built-in look fits, with room for the person's own) */
 const MAX_LOOKS_BYTES = 24_000;
 const API_VERSION = '2026-10-21';
-
-const LAYER_IDS: LayerId[] = [
-  'level',
-  'sub',
-  'bass',
-  'lowMid',
-  'mid',
-  'highMid',
-  'air',
-  'kick',
-  'snare',
-  'hat',
-  'energy',
-  'brightness',
-  'flux',
-  'beatPhase',
-  'build',
-  'drop',
-  'sway',
-];
 
 /* ───────────────────────── prompts ───────────────────────── */
 
@@ -126,12 +109,11 @@ const PRESET_RULES = `## Rules
 - Answer by calling the make_preset tool exactly once. name: at most 4 words. description: one sentence. note: one or two plain sentences on the creative choice, addressed to the user.`;
 
 const SHADER_RULES = `## Writing a new scene
-You write a brand-new fragment shader that becomes a live scene. Follow the authoring guide below exactly.
+You write a brand-new fragment shader that becomes a live scene. The authoring guide below has what makes a scene good and what is already there: follow it exactly. First settle, in your head, what it is a picture of, where the light is, what is near and far, what a quiet part, the seconds before a drop, the drop and the last chorus each look like; then write it.
 - Write only the shader body: helper functions plus void main() writing gl_FragColor. The shared header (audio, palette and time uniforms, vUv, the common function library) and one uniform per param (u_<paramId>) are injected for you: never redeclare them or the library functions.
-- Declare 3–8 params with good defaults; reference them as u_<id>. Use the palette uniforms so the scene re-skins with the palette picker. Give it gentle idle motion (uTime, uSway) so it is alive in silence, and make the hits land (uKick, uSnare, uDrop).
-- Keep it fast: constant loop bounds (≤ 64 iterations), no huge fbm octave counts, 60 fps at 1080p.
-- Suggest 2–5 modulations (source layer → one of your number params).
-- Answer by calling the write_shader tool exactly once. note: one or two plain sentences on the idea, addressed to the user.`;
+- When the person names a thing, that thing is the subject and must be recognisable in a small still. When they name a mood, choose a place or a thing that has it.
+- Suggest 0–5 modulations (source layer → one of your number params), only where the shader doesn't already listen to that layer.
+- Answer by calling the write_shader tool exactly once. note: one or two plain sentences on the idea, addressed to the user, about what they will see and what changes over the song.`;
 
 const PLAN_SYSTEM = `You are the director of music videos inside Hum, a browser-based audio-reactive visual playground. A song has been split into sections (intro, verse, chorus, bridge, build, drop, break, outro). Sections that sound alike share a group letter. You choose one look for each section from the list of looks, so the visuals follow the song's story.
 
@@ -262,55 +244,6 @@ const MAKE_PRESET_TOOL = {
       note: { type: 'string', description: 'One or two sentences to the user explaining the creative choice.' },
     },
     required: ['name', 'description', 'tags', 'sceneId', 'effects', 'modulations', 'palette', 'note'],
-  },
-};
-
-const WRITE_SHADER_TOOL = {
-  name: 'write_shader',
-  description: 'Return a brand-new GLSL fragment shader scene for Hum, with its params and suggested audio modulations.',
-  input_schema: {
-    type: 'object',
-    properties: {
-      name: { type: 'string', description: 'Short title, at most 4 words.' },
-      description: { type: 'string', description: 'One sentence describing the scene.' },
-      fragment: {
-        type: 'string',
-        description: 'GLSL ES 1.0 fragment shader body (helpers + void main() writing gl_FragColor). No header uniforms, no u_<param> declarations.',
-      },
-      params: {
-        type: 'array',
-        maxItems: 10,
-        items: {
-          type: 'object',
-          properties: {
-            id: { type: 'string', description: 'camelCase id; the shader reads it as u_<id>.' },
-            label: { type: 'string' },
-            type: { type: 'string', enum: ['number', 'color', 'bool'] },
-            min: { type: 'number' },
-            max: { type: 'number' },
-            step: { type: 'number' },
-            default: paramValue,
-            group: { type: 'string' },
-          },
-          required: ['id', 'label', 'type', 'default'],
-        },
-      },
-      modulations: {
-        type: 'array',
-        maxItems: 8,
-        items: {
-          type: 'object',
-          properties: {
-            source: layerEnum,
-            param: { type: 'string', description: 'id of one of your number params' },
-            amount: { type: 'number', minimum: -1, maximum: 1 },
-          },
-          required: ['source', 'param', 'amount'],
-        },
-      },
-      note: { type: 'string', description: 'One or two sentences to the user explaining the idea.' },
-    },
-    required: ['name', 'description', 'fragment', 'params', 'modulations', 'note'],
   },
 };
 
@@ -617,6 +550,7 @@ export async function handleDirector(body: unknown, ip: string, env: DirectorEnv
   if (step) {
     if (who === null) return { status: 403, json: { error: 'access_code', note: 'A valid access code is required.' } };
     if (step.needs === 'draw' && !canDraw(env, who, useLocal)) return { status: 403, json: { error: 'not_allowed', note: 'Drawings aren’t part of this access code.' } };
+    if (step.on && !step.on(env, useLocal, body)) return { status: 403, json: { error: 'not_allowed', note: 'That step is switched off on this site.' } };
     const gate = async (): Promise<DirectorResult | null> => {
       if (useLocal) return null;
       const g = await checkLimits(env, { ip, code: who });
@@ -727,15 +661,16 @@ ${DIRECTION_RULE}`, cache_control: { type: 'ephemeral' } }]
       schema: tool.input_schema as Record<string, unknown>,
       effort,
       tier: tierOf(task),
+      ...(mode === 'shader' ? { patienceMs: SCENE_PATIENCE_MS } : {}),
     });
     if (!r.ok) return { status: r.status, json: { error: r.error, note: r.note } };
-    return finishOutput(mode, r.output, 'subscription');
+    return finishOutput(mode, r.output, 'subscription', sceneRounds(env, true));
   }
 
   parts.push(`Call the ${tool.name} tool with your answer.`);
   const r = await callWithTool(env, who, task, model, effort, system, tool, parts.join('\n\n'), mode === 'shader' ? 16_000 : mode === 'plan' ? 6_000 : 8_000);
   if ('status' in r) return r;
-  return finishOutput(mode, r.input, 'api');
+  return finishOutput(mode, r.input, 'api', sceneRounds(env, false));
 }
 
 /** one structured Claude call (with one nudge if the tool call is missing); counts what it cost */
@@ -830,7 +765,8 @@ function finishPlanEdit(raw: unknown, known: Set<string>, sections: number, via:
   return { status: 200, json: { edit: { changes: edit.changes }, note: edit.note || 'Changed the plan.', source: 'claude', via } };
 }
 
-function finishOutput(mode: 'preset' | 'shader' | 'plan', toolInput: unknown, via: 'api' | 'subscription'): DirectorResult {
+/** `rounds`: how many times the app may have a new scene looked at and redrawn (server/steps/scene.ts) */
+function finishOutput(mode: 'preset' | 'shader' | 'plan', toolInput: unknown, via: 'api' | 'subscription', rounds: number): DirectorResult {
   if (!isObj(toolInput)) return { status: 502, json: { error: 'no_tool_call', note: 'Claude didn’t return a structured answer.' } };
   if (mode === 'plan') {
     if (!Array.isArray(toolInput.sections)) return { status: 502, json: { error: 'bad_output', note: 'Claude’s plan had no sections.' } };
@@ -849,5 +785,5 @@ function finishOutput(mode: 'preset' | 'shader' | 'plan', toolInput: unknown, vi
     return { status: 200, json: { preset: { ...rest, custom: true }, note: noteText, source: 'claude', via } };
   }
   if (typeof rest.fragment !== 'string') return { status: 502, json: { error: 'bad_output', note: 'Claude’s shader had no code.' } };
-  return { status: 200, json: { shader: rest, note: noteText, source: 'claude', via } };
+  return { status: 200, json: { shader: rest, rounds, note: noteText, source: 'claude', via } };
 }

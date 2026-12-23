@@ -133,7 +133,7 @@ async function roomAtShape(aspect: number, cut: Cut, parts: { part: number; rati
 }
 
 /** the shape of the frame the video is in */
-function frameAspect(): number {
+export function frameAspect(): number {
   const canvas = document.querySelector<HTMLCanvasElement>('.stage canvas, canvas');
   return canvas && canvas.height ? Math.min(2.2, Math.max(0.45, canvas.width / canvas.height)) : 16 / 9;
 }

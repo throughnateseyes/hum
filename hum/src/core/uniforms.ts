@@ -1,11 +1,29 @@
 import * as THREE from 'three';
 import { FEEL_UNIFORMS, type Feel } from './feel';
 import { AUDIO_UNIFORM_NAMES } from './glsl';
-import type { AudioFrame, ParamDef, ParamValues, ResolvedPalette, SharedResources } from './types';
+import type { AudioFrame, FrameContext, ParamDef, ParamValues, ResolvedPalette, SharedResources, TrackAnalysis } from './types';
 
 export type UniformMap = Record<string, THREE.IUniform>;
 
+const STORY_NAMES = ['uStory', 'uRise', 'uPeak', 'uFall', 'uTurns'] as const;
 const FEEL_NAMES = Object.keys(FEEL_UNIFORMS) as (keyof typeof FEEL_UNIFORMS)[];
+
+/** the story of the song now (scenes/three/story.ts has what each number means) */
+export interface StoryNumbers {
+  p: number;
+  rise: number;
+  peak: number;
+  fall: number;
+  turns: number;
+}
+type StoryClock = { at(frame: FrameContext): StoryNumbers };
+/** the story reads the song's drops and parts, which live far above this file: it is handed in (scenes/custom.ts) */
+let newClock: (() => StoryClock) | null = null;
+export const provideStory = (make: () => StoryClock) => {
+  newClock = make;
+};
+/** one clock per scene: live sound has no analysis, and each scene then counts from when it came on */
+const clocks = new WeakMap<UniformMap, StoryClock>();
 
 /** Base uniforms shared by scenes and effects. */
 export function createBaseUniforms(shared: SharedResources, params: ParamDef[]): UniformMap {
@@ -25,6 +43,7 @@ export function createBaseUniforms(shared: SharedResources, params: ParamDef[]):
   for (const n of AUDIO_UNIFORM_NAMES) u[n] = { value: 0 };
   for (const n of FEEL_NAMES) u[n] = { value: 0 };
   u.uFeelWind = { value: new THREE.Vector2(1, 0) };
+  for (const n of STORY_NAMES) u[n] = { value: 0 };
   for (const p of params) {
     u[`u_${p.id}`] = { value: p.type === 'color' ? new THREE.Color(p.default) : paramToFloat(p, p.default) };
   }
@@ -48,7 +67,7 @@ export function paramToFloat(p: ParamDef, v: unknown): number {
 
 export function updateBaseUniforms(
   u: UniformMap,
-  o: { width: number; height: number; time: number; audio: AudioFrame; palette: ResolvedPalette; feel?: Feel },
+  o: { width: number; height: number; time: number; audio: AudioFrame; palette: ResolvedPalette; feel?: Feel; analysis?: TrackAnalysis | null },
 ) {
   (u.uResolution.value as THREE.Vector2).set(o.width, o.height);
   u.uTime.value = o.time;
@@ -78,6 +97,17 @@ export function updateBaseUniforms(
   if (feel && u.uFeelWind) {
     for (const n of FEEL_NAMES) u[n].value = feel[FEEL_UNIFORMS[n]];
     (u.uFeelWind.value as THREE.Vector2).set(feel.windX, feel.windY);
+  }
+  // (effects are drawn without the analysis: for them the story stays at 0)
+  if (u.uStory && newClock && feel && o.analysis !== undefined) {
+    let clock = clocks.get(u);
+    if (!clock) clocks.set(u, (clock = newClock()));
+    const s = clock.at(o as FrameContext);
+    u.uStory.value = s.p;
+    u.uRise.value = s.rise;
+    u.uPeak.value = s.peak;
+    u.uFall.value = s.fall;
+    u.uTurns.value = s.turns;
   }
   const c = o.palette.c;
   (u.uBg.value as THREE.Color).copy(c.bg);

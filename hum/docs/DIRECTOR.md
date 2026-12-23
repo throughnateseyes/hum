@@ -22,7 +22,7 @@ validatePreset / validateShader       clamp numbers to ranges, drop unknown ids,
 ```
 
 - **Preset mode.** The system prompt is an art-director persona. It covers how music maps to visuals and what each layer means (sub is the low end you feel, kick/snare/hat are hit envelopes, energy/build/drop shape whole sections), plus the house taste and the catalog. Claude answers through the `make_preset` tool.
-- **Shader mode.** Same persona, plus `SHADER_AUTHORING_GUIDE` (`src/scenes/shader/guide.ts`). Claude answers through `write_shader`. The client returns a `CustomShaderSpec`, which the app compiles with `makeCustomShaderScene(spec)` and registers with `registerScene`. If WebGL fails to compile it, show the error and offer a retry.
+- **Shader mode.** Same persona, plus `SHADER_AUTHORING_GUIDE` (`src/scenes/shader/guide.ts`). Claude answers through `write_shader`. That is the first draft: `makeScene()` compiles it off to the side, has it mended when it doesn't, and looks at it (see [New scene checks its own work](#new-scene-checks-its-own-work)).
 - **Plan mode.** For *Make a video*. The request carries the song's sections (label, group, time, energy) and the looks to choose from; a short director-of-music-videos prompt asks for one look per section through `plan_video` (same group → same look, contrast between verse and chorus, the strongest look on drops). `requestPlan()` keeps only known look ids, and `makeVideo()` (`src/state/plan.ts`) fills any gaps from the offline `localPlan()`, which is also used when Claude isn't reachable.
 - **Structured output.** The current models (Sonnet 5.5, Opus 5.5) reject forced `tool_choice`. So the request offers exactly one tool with `tool_choice: auto` and tells Claude to call it. If no call comes back, the server asks once more.
 - **Refusals.** With `claude-sonnet-5-5`, `claude-opus-5-5` and `claude-fable-5-x`, the server sends `fallbacks: "default"` with the `server-side-fallback-2026-07-01` beta. A safety decline is then retried on a fallback model inside the same call.
@@ -32,8 +32,11 @@ validatePreset / validateShader       clamp numbers to ranges, drop unknown ids,
 import { direct } from './director/client';
 const res = await direct({ prompt, mode: 'preset', track, current }, { accessCode });
 if (res.preset) applyPreset(res.preset);
-if (res.shader) registerScene(makeCustomShaderScene(res.shader));
 toast(res.note);
+
+// a new scene: drawn, checked, shown and improved on stage
+import { makeScene } from './director/sceneLoop';
+const made = await makeScene(prompt);
 ```
 
 ## Environment
@@ -42,13 +45,16 @@ toast(res.note);
 |---|---|---|
 | `ANTHROPIC_API_KEY` | — | The API backend (needed for a deployed site). In dev, with no key, the director uses your Claude subscription through the `claude` CLI instead. |
 | `HUM_DIRECTOR` | auto | `cli` forces the subscription backend in dev, `api` forces the API key. Auto uses the key when there is one, otherwise the CLI. |
-| `HUM_CLI_MODEL` | `sonnet` | Model for the CLI backend (`sonnet`, `opus`, `fable`, or a full id). |
+| `HUM_CLI_MODEL` | `claude-opus-5-6` | CLI backend: model for the big jobs (looks, new scenes, video plans). A short name or a full id. |
+| `HUM_CLI_BEST_MODEL` | `claude-opus-5-6` | CLI backend: model for drawings. |
+| `HUM_CLI_EDIT_MODEL` | `haiku` | CLI backend: model for small edits. `main` uses the big one. |
+| `HUM_SCENE_ROUNDS` | `2` on the CLI, `0` with a key | How many times a new scene is looked at and redrawn (0 to 2). |
 | `HUM_CLAUDE_BIN` | found automatically | Path to the `claude` binary if it isn't on PATH or in `~/.local/bin`. |
 | `HUM_MODEL` | `claude-sonnet-5-5` | Model id. |
 | `HUM_RATE_LIMIT` | `20` | Requests per IP per hour. `0` turns the limit off. |
 | `HUM_ACCESS_CODE` | — | If set, a request must send a matching `accessCode`. |
 | `HUM_EFFORT` | low (preset) / medium (shader) | Effort level, for models that support it. |
-| `HUM_TIMEOUT_MS` | `120000` | Timeout for the call to Claude. |
+| `HUM_TIMEOUT_MS` | `120000` | Timeout for the call to Claude. The CLI backend waits 180 s, and 420 s for writing a scene, unless this is set. |
 | `HUM_ALLOWED_ORIGIN` | — | CORS origins for `api/director.ts` (comma-separated, or `*`). |
 | `ANTHROPIC_BASE_URL` | `https://api.anthropic.com` | Optional proxy or gateway. |
 
@@ -92,6 +98,29 @@ If you see "the claude CLI isn't signed in", run `claude` once in Terminal and s
 - **Access code.** Set `HUM_ACCESS_CODE` for private demos. The UI should ask for the code and pass it as `direct(req, { accessCode })`. Don't bake the code into the bundle.
 - **Input caps.** The server cuts prompts to 600 characters, the catalog to 20 kB and request bodies to 64 kB. Output is capped at 8k tokens for presets and 16k for shaders.
 - **Spend limit.** Set a monthly spend limit on the API key in the Anthropic Console as a backstop.
+
+## New scene checks its own work
+
+Only the browser can draw, so the loop runs there (`src/director/sceneLoop.ts`) and asks the server one step at a time (`server/steps/scene.ts`):
+
+1. **Draft.** `shader` mode. The reply carries `rounds`, how many looks the server allows (`HUM_SCENE_ROUNDS`).
+2. **Try it.** `src/director/sceneSheet.ts` compiles it in a WebGL context of its own and draws it at up to eight moments of the loaded song (`songMoments.ts`: quiet, verse, the last instant before the biggest drop, on it, just after, full, the lull, the ending), heard from the song's samples the way a render hears them. With no song it uses a made-up minute. Code that doesn't compile, draws one flat colour everywhere, or takes over 30 ms a frame goes back through `sceneFix` with the reason: the compiler's errors with the scene's own line numbers and the lines themselves. Two tries on your subscription, one with an API key.
+3. **Show it.** The first version that draws goes on stage.
+4. **Look.** `sceneReview` gets one sheet (nine labelled pictures, the last in the other frame shape) with the code and what was measured on each picture: near black, burnt out, bare background, change from the picture before, movement to the next frame, cost. It says what a stranger would see, what costs the picture most, and either "good" or the whole scene again. A second round sees both versions and starts from the better one.
+5. **Choose.** The last revision hasn't been looked at, so `sceneJudge` picks between it and the best before it, without being told which is newer.
+
+Every version that draws is kept, so it never ends up worse: a timeout, a failed fix or a revision that lost leaves the best one on. "Keep this one" stops it with what is on screen. The versions can be compared in the chat until the page is closed. A version takes over on stage without a gap: the scene keeps its id, and `scenes/custom.ts` compiles the new code in the background first.
+
+The sheet shows the scene bare. On stage the video's finish (film, hand-drawn…) lies over it, which the reviewer isn't told.
+
+A written shader is text from outside. It is only ever given to the GLSL compiler, after `validateShader`.
+
+| Step | Model | Effort | CLI wait |
+|---|---|---|---|
+| draft (`shader`) | main | medium | 420 s |
+| `sceneFix` | main | low | 420 s |
+| `sceneReview` | main | medium | 420 s |
+| `sceneJudge` | main | low | 180 s |
 
 ## The feeling step
 

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { FrameContext, ParamDef, SceneDef } from '../../core/types';
+import type { FrameContext, ParamDef, SceneDef, TrackAnalysis } from '../../core/types';
 import { bool, num } from '../../core/uniforms';
 import { TONEMAP_LIB } from '../nature/volume';
 import { Coverage, type Setup } from '../three/coverage';
+import { Story } from '../three/story';
 import { BACKDROP_VERT, makeBackdrop, makeMaterial, stepDt, syncMaterial } from '../three/common';
 import { GLASS_LIB } from './lib';
 
@@ -21,6 +22,11 @@ import { GLASS_LIB } from './lib';
  * cracks between panes open and glow. The drop bursts it outward from the point of impact into a
  * slow-motion cloud of tumbling shards that kicks keep nudging, and when the part ends the pieces of
  * a new window fly in from behind the viewer and land one by one, each with a flash.
+ *
+ * The Story setting (see lifeOf below): the song opens on a plain leaded window at night, a few big panes lit
+ * by the moon. Day comes up behind it as the song builds. Each time the window breaks it is mended with gold:
+ * the seams run gold from where it was struck, further with every break, and the glass is cut finer. The
+ * window that ends the song is always the rose, gold in every join, whole, in full sun.
  */
 
 /*
@@ -95,6 +101,7 @@ const params: ParamDef[] = [
   { id: 'force', label: 'Burst', group: 'Reactivity', type: 'number', min: 0.2, max: 2, step: 0.01, default: 1, hint: 'How hard the drop throws the pieces' },
   { id: 'hold', label: 'Float', group: 'Motion', type: 'number', min: 2, max: 20, step: 0.1, default: 9, hint: 'Longest the pieces float before a new window gathers (seconds; a new part gathers it sooner)' },
   { id: 'shots', label: 'Directed camera', group: 'Motion', type: 'bool', default: false, hint: 'Cuts between camera angles with the song: close on a few panes in the quiet, closing on the cracks through a build, thrown back by the drop' },
+  { id: 'story', label: 'Story', group: 'Motion', type: 'bool', default: false, hint: 'One window across the song: plain and moonlit at first, mended with more gold each time it breaks while day comes up behind it, whole and sunlit at the end' },
   { id: 'pop', label: 'Kick pop', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1 },
   { id: 'exposure', label: 'Exposure', group: 'Color', type: 'number', min: 0.4, max: 2, step: 0.01, default: 1 },
 ];
@@ -348,6 +355,11 @@ varying vec3 vN, vW;
 varying vec2 vLocal;
 varying float vEdge, vInr, vFlash, vSide;
 varying vec4 vDice;
+#ifdef STORY
+varying vec2 vRest; // where in the window this belongs
+varying float vPour; // gold in the seams: < 0 not poured yet, then the seconds since
+uniform float uLeave; // how far the old pieces have fallen away while the new ones gather
+#endif
 
 mat3 rotAxis(vec3 a, float ang) {
   float c = cos(ang), s = sin(ang), t = 1.0 - c;
@@ -364,6 +376,10 @@ void main() {
   mat3 R = mat3(1.0);
   float flash = 0.0;
   float side = 0.0;
+  #ifdef STORY
+  vRest = c + position.xy;
+  vPour = 99.0;
+  #endif
   vec3 axis = normalize(vec3(h.y - 0.5, h.z - 0.5, (h.w - 0.5) * 0.6) + 0.001);
   if (uMode > 1.5) {
     // gathering: pieces fly in from behind the viewer and land one by one
@@ -371,10 +387,17 @@ void main() {
     float k = clamp((uT - delay) / 1.2, 0.0, 1.0);
     float e = 1.0 - pow(1.0 - k, 3.0);
     vec3 start = vec3(c * (1.4 + h.z) + (h.yw - 0.5) * 2.5, uCamZ + 0.5 + h.w * 2.0);
+    #ifdef STORY
+    // (they come in past the sides of the frame, never across the lens)
+    start.xy += normalize(c + (h.zw - 0.5) * 0.3 + 1e-3) * 2.2;
+    #endif
     pos = mix(start, pos, e);
     R = rotAxis(axis, (1.0 - e) * (5.0 + 7.0 * h.w));
     float landed = uT - delay - 1.2;
     flash = landed > 0.0 ? exp(-landed * 4.0) : 0.0;
+    #ifdef STORY
+    vPour = landed - 0.1;
+    #endif
   } else if (uMode > 0.5) {
     // burst: thrown out from the impact, slowing into a floating cloud
     vec2 d = c - uImpact;
@@ -388,6 +411,10 @@ void main() {
     pos += vec3(dir, 0.3) * uKickE * 0.08 * (0.5 + h.y);
     R = rotAxis(axis, (5.0 + 8.0 * h.w) * s * uForce + tt * (0.25 + 0.6 * h.y) + uKickE * 0.15);
     flash = uT > dist * 0.1 ? 0.55 * exp(-tt * 3.5) : 0.0;
+    #ifdef STORY
+    float gone = max(uLeave - 0.3 * h.w, 0.0);
+    pos.y -= gone * gone * 14.0;
+    #endif
   } else {
     // whole: re-colour flips in a wave, kicks pop panes forward
     float fd = length(c - uFlipO);
@@ -423,6 +450,15 @@ varying vec3 vN, vW;
 varying vec2 vLocal;
 varying float vEdge, vInr, vFlash, vSide;
 varying vec4 vDice;
+#ifdef STORY
+varying vec2 vRest;
+varying float vPour;
+// the sun's colour and strength (0 before dawn), the moon (place, strength), and how far the gold has run from where the glass was struck
+uniform vec3 uSunlight, uMoon;
+uniform vec4 uGold;
+uniform float uDay;
+const vec3 NIGHT = vec3(0.3, 0.46, 0.85);
+#endif
 void main() {
   vec3 N = normalize(vN);
   vec3 V = normalize(uCamPos - vW);
@@ -435,6 +471,13 @@ void main() {
   vec3 hh = fract(h.yzw + seed * vec3(0.31, 0.53, 0.71));
   vec3 ink = gPaneInk(t, hh.x, hh.y, hh.z, 0.35);
   if (fract(hh.x * 31.7) < 0.1) ink = mix(vec3(0.92), uFg, 0.35);
+  #ifdef STORY
+  // the heart of a rose is the sun's own colour, and the glass is clearer in every window it becomes
+  if (length(vRest - vLocal) < 0.01) ink = mix(uFg, vec3(1.0, 0.72, 0.25), 0.55);
+  ink = pow(max(ink, 0.0), vec3(1.0 - 0.22 * uGold.w));
+  // (the near-black glass a palette may have turns to deep amber, so a mended window lets light through all over)
+  ink = mix(ink, uMuted * 0.62, 0.7 * min(1.0, uGold.w * 2.2) * (1.0 - smoothstep(0.12, 0.42, max(ink.r, max(ink.g, ink.b)))));
+  #endif
   vec3 tint = gLin(ink);
   float kind = floor(hh.z * 5.0);
   vec3 S = gSurface(vLocal * 1.4 + hh.x * 10.0, kind, hh.x);
@@ -442,6 +485,15 @@ void main() {
   vec3 tr = refract(-V, N, 0.67);
   vec2 behind = vW.xy + tr.xy * 1.2 + S.xy * 4.0;
   vec3 B = gLin(uFg) * uGlow * (0.4 + 1.3 * exp(-length(behind - uSun) * 0.9));
+  #ifdef STORY
+  // night: only the panes round the moon are lit; day: the light spreads from where the sun has come up
+  B = gLin(uFg) * uGlow * uSunlight * (0.4 * uDay + 1.3 * exp(-length(behind - uSun) * mix(1.5, 0.9, uDay)));
+  float md = length(behind - uMoon.xy);
+  B += gLin(uFg) * NIGHT * uMoon.z * (0.035 + 1.5 * exp(-md * md * 0.9) + 0.35 * exp(-md * 0.8));
+  vec3 room = mix(NIGHT * 0.5, vec3(1.0), uDay);
+  #else
+  const vec3 room = vec3(1.0);
+  #endif
   // the world outside, soft through the glass: dark boughs, bright sky between
   B *= 1.0 - 0.55 * smoothstep(-0.1, 0.45, tfbm(behind * 0.55 + 3.0, 4) - behind.y * 0.12);
   float F = 0.04 + 0.96 * pow(1.0 - cosv, 5.0);
@@ -449,15 +501,45 @@ void main() {
   vec3 col = B * pow(tint, vec3(thick / max(cosv, 0.3))) * (1.0 - F);
   vec3 Rr = reflect(-V, N);
   float spec = pow(max(dot(Rr, uKey), 0.0), 50.0);
+  #ifdef STORY
+  col += gLin(uFg) * room * (spec * 2.5 + F * 0.12);
+  #else
   col += gLin(uFg) * (spec * 2.5 + F * 0.12);
+  #endif
   // copper foil rim
   float e = vEdge * vInr;
   float aa = fwidth(e) * 1.2;
   float lead = 1.0 - smoothstep(uLeadW - aa, uLeadW + aa, e);
   vec3 leadCol = gLin(uBg) * 0.06 + vec3(0.006) + gLin(uFg) * spec * 0.6;
   leadCol += col * 0.2 * smoothstep(uLeadW * 0.5, uLeadW, e);
+  #ifdef STORY
+  // the mended joins: gold laid into the seam, rounded, running out from where the glass was struck
+  float run = uGold.w * 1.3 - length(vRest - uGold.xy) / uGold.z + (tnoise(vRest * 1.7 + 5.0) - 0.5) * 0.5;
+  float gold = uGold.w > 0.0 ? smoothstep(0.0, 0.12, run) * smoothstep(0.0, 0.25, vPour) : 0.0;
+  if (gold > 0.0) {
+    float across = clamp(e / (uLeadW * 0.86), 0.0, 1.0);
+    vec2 g2 = vec2(dFdx(e), dFdy(e));
+    // hand-laid: rounded over the seam and a little uneven along it
+    vec2 wob = vec2(tnoise(vRest * 6.0), tnoise(vRest * 6.0 + 19.0)) - 0.5;
+    vec3 dome = normalize(N + vec3(g2 / max(length(g2), 1e-6), 0.0) * across * 1.5 + vec3(wob, 0.0) * 0.5);
+    vec3 gr = reflect(-V, dome);
+    // a soft room to reflect: brighter above, a bright band that slides along the seams as you move
+    float band = pow(0.5 + 0.5 * sin(gr.x * 3.0 + gr.y * 4.0 + vRest.x * 1.3 - vRest.y * 0.9 + uTime * 0.35), 10.0);
+    float lit = 0.05 + 0.24 * pow(clamp(gr.y * 0.6 + 0.5, 0.0, 1.0), 2.0) + 0.5 * band + 1.8 * pow(max(dot(gr, uKey), 0.0), 30.0);
+    vec3 metal = vec3(1.0, 0.47, 0.085) * lit * (0.6 + 0.8 * tnoise(vRest * 9.0)) * mix(NIGHT * 0.5, vec3(1.0), uDay);
+    metal += vec3(1.0, 0.5, 0.12) * 0.25 * vFlash;
+    // just poured it is still molten
+    metal += vec3(1.0, 0.36, 0.06) * 2.6 * exp(-max(vPour, 0.0) * 1.3);
+    metal *= 1.0 - 0.9 * smoothstep(0.72, 1.0, across);
+    leadCol = mix(leadCol, metal, gold);
+  }
+  #endif
   col = mix(col, leadCol, lead);
+  #ifdef STORY
+  col += gLin(uFg) * room * vFlash * 1.6 * (1.0 - lead * 0.6);
+  #else
   col += gLin(uFg) * vFlash * 1.6 * (1.0 - lead * 0.6);
+  #endif
   gl_FragColor = vec4(clamp(ntToDisplay(col, uExposure), 0.0, 1.0), 1.0);
 }
 `;
@@ -466,14 +548,25 @@ const BACK_FRAG = /* glsl */ `
 ${TONEMAP_LIB}
 uniform float uBack, uExposure;
 uniform vec2 uSunUv;
+#ifdef STORY
+uniform vec3 uSunlight, uMoonUv;
+uniform float uDay;
+#endif
 void main() {
   vec2 p = (vUv - uSunUv) * vec2(uAspect, 1.0);
   float d = length(p);
   float a = atan(p.y, p.x);
   float rays = 0.6 + 0.4 * tnoise(vec2(a * 6.0, uTime * 0.2));
   vec3 lf = uFg * uFg;
+  #ifdef STORY
+  lf *= uSunlight;
+  #endif
   vec3 col = lf * (exp(-d * 2.2) * 2.2 * rays + exp(-d * 9.0) * 6.0) * uBack;
   // a dim room the floating shards glow in: dust in the light, a cool haze
+  #ifdef STORY
+  float md = length((vUv - uMoonUv.xy) * vec2(uAspect, 1.0));
+  col += uFg * uFg * vec3(0.3, 0.46, 0.85) * uMoonUv.z * (0.35 * exp(-md * 2.4) + 1.2 * exp(-md * 11.0)) * uBack;
+  #endif
   col += (uAccent * uAccent) * 0.05 * (0.6 + 0.4 * tnoise(vUv * 3.0 + uTime * 0.05));
   col += lf * 0.05 * smoothstep(0.7, 1.0, tnoise(vUv * vec2(uAspect, 1.0) * 40.0 + uTime * 0.3)) * exp(-d * 1.5);
   col += uBg * uBg * 0.25;
@@ -487,6 +580,79 @@ const FOV = 38;
 /** the middle of the cloud of pieces after a burst */
 const CLOUD = new THREE.Vector3(0, 0, 0.9);
 const CAM_Z = 6;
+
+/* ───────────────────────── the window's life (the Story setting) ───────────────────────── */
+
+/** a stretch of the song with the window whole, in pieces, or gathering. `win` counts the windows from 0 */
+interface Stretch {
+  start: number;
+  state: 'whole' | 'burst' | 'gather';
+  win: number;
+}
+interface Life {
+  stretches: Stretch[];
+  /** when the panes turn over to new colours */
+  flips: number[];
+  /** how many times it is mended in the whole song */
+  mends: number;
+}
+const GATHER = 4.2;
+const FLIP = 2.4;
+
+/**
+ * The window's whole life, worked out from the song: broken by the drops, gathered when a new part comes (or it
+ * has floated `hold` seconds), its colours turned at the quiet changes of part. The same rules as the live
+ * window goes by, but known ahead, so a scene that comes back late in a song shows the window it has become.
+ */
+function lifeOf(a: TrackAnalysis, hold: number): Life {
+  const stretches: Stretch[] = [{ start: 0, state: 'whole', win: 0 }];
+  const last = () => stretches[stretches.length - 1];
+  for (const d of [...a.drops].sort((x, y) => x - y)) {
+    if (d <= 0) continue;
+    while (stretches.length > 1 && last().start > d) stretches.pop();
+    if (last().state === 'burst') {
+      // still in pieces: this drop finds nothing whole to break, and the gathering goes on as planned
+      const g = stretches.length - 1;
+      stretches.splice(g + 1, 0, ...gathering(stretches[g]));
+      continue;
+    }
+    // (a window still gathering breaks too)
+    stretches.push({ start: d, state: 'burst', win: last().win });
+    stretches.push(...gathering(last()));
+  }
+  function gathering(b: Stretch): Stretch[] {
+    const part = a.sections.find((s) => s.start > b.start + 3 && s.start <= b.start + hold);
+    // the song never ends on pieces, if there is time to mend them
+    const at = Math.min(part?.start ?? b.start + hold, Math.max(b.start + 2.5, a.duration - 7));
+    return [
+      { start: at, state: 'gather', win: b.win + 1 },
+      { start: at + GATHER, state: 'whole', win: b.win + 1 },
+    ];
+  }
+  const flips = a.sections
+    .map((s) => s.start)
+    .filter((t) => t > 0.5 && stretchAt(stretches, t).state === 'whole' && !a.drops.some((d) => Math.abs(d - t) < FLIP));
+  return { stretches, flips, mends: last().win };
+}
+function stretchAt(list: Stretch[], t: number): Stretch {
+  let k = list.length - 1;
+  while (k > 0 && t < list[k].start - 1e-4) k--;
+  return list[k];
+}
+const nextSeed = (s: number) => (s * 31 + 7) % 997;
+const nextColour = (c: number) => (c % 50) + 1.7;
+const smooth = (a: number, b: number, v: number) => {
+  const t = Math.min(1, Math.max(0, (v - a) / (b - a)));
+  return t * t * (3 - 2 * t);
+};
+/** the sun's light from first dawn (0) to full day (1): rose, then gold, then all but white */
+function sunlight(day: number, out: THREE.Vector3) {
+  const k = day < 0.5 ? day * 2 : day * 2 - 1;
+  const from = day < 0.5 ? [1, 0.34, 0.26] : [1, 0.7, 0.42];
+  const to = day < 0.5 ? [1, 0.7, 0.42] : [1.08, 1, 0.88];
+  const level = 1.12 * Math.pow(smooth(0, 0.95, day), 0.55);
+  return out.set(from[0] + (to[0] - from[0]) * k, from[1] + (to[1] - from[1]) * k, from[2] + (to[2] - from[2]) * k).multiplyScalar(level);
+}
 
 export const glassShatter: SceneDef = {
   id: 'glass-shatter',
@@ -505,7 +671,7 @@ export const glassShatter: SceneDef = {
     const camera = new THREE.PerspectiveCamera(FOV, init.width / init.height, 0.05, 60);
     camera.position.set(0, 0, CAM_Z);
 
-    const backMat = makeMaterial({ params, shared, vertex: BACKDROP_VERT, fragment: BACK_FRAG, extra: { uBack: { value: 0.3 }, uExposure: { value: 1 }, uSunUv: { value: new THREE.Vector2(0.5, 0.55) } } });
+    const backMat = makeMaterial({ params, shared, vertex: BACKDROP_VERT, fragment: BACK_FRAG, extra: { uBack: { value: 0.3 }, uExposure: { value: 1 }, uSunUv: { value: new THREE.Vector2(0.5, 0.55) }, uSunlight: { value: new THREE.Vector3(1, 1, 1) }, uMoonUv: { value: new THREE.Vector3() }, uDay: { value: 1 } } });
     scene.add(makeBackdrop(backMat));
 
     const shots = new Coverage(SETUPS);
@@ -515,8 +681,13 @@ export const glassShatter: SceneDef = {
     let open = 0;
     const sun = new THREE.Vector2(0, 0.3);
     const key = new THREE.Vector3(0.4, 0.6, 0.7).normalize();
+    /** the Story setting is on (its shader code is only compiled in then) */
+    let told = false;
+    const daylight = new THREE.Vector3(1, 1, 1);
+    const moon = new THREE.Vector3();
     const mkShardMat = () =>
       makeMaterial({
+        defines: told ? { STORY: '' } : {},
         params,
         shared,
         vertex: SHARD_VERT,
@@ -542,6 +713,11 @@ export const glassShatter: SceneDef = {
           uExposure: { value: 1 },
           uSeedC: { value: 1 },
           uSeedN: { value: 1 },
+          uSunlight: { value: daylight },
+          uMoon: { value: moon },
+          uGold: { value: new THREE.Vector4(0, 0, 1, 0) },
+          uDay: { value: 1 },
+          uLeave: { value: 0 },
         },
       });
 
@@ -549,6 +725,10 @@ export const glassShatter: SceneDef = {
       mesh: THREE.Mesh;
       mat: THREE.ShaderMaterial;
       seed: number;
+      /** with the story on: how much of the seams is gold, and where from */
+      gold: number;
+      struck: THREE.Vector2;
+      win: number;
     }
     let kindIdx = 0;
     let winSeed = 1;
@@ -566,7 +746,27 @@ export const glassShatter: SceneDef = {
       mesh.frustumCulled = false;
       scene.add(mesh);
       built = { hw, hh, n };
-      return { mesh, mat, seed: 1 };
+      return { mesh, mat, seed: 1, gold: 0, struck: new THREE.Vector2(), win: 0 };
+    };
+    const struckAt = (seed: number, out: THREE.Vector2) => out.set(Math.sin(seed * 3.7) * 0.4 * built.hw, Math.cos(seed * 1.3) * 0.3 * built.hh);
+    /** the story's window number `win` of a song that mends it `mends` times (0: nobody knows) */
+    const makeStoryWin = (win: number, mends: number, first: number, aspect: number, n: number, known: boolean): Win => {
+      const on = known ? (mends ? win / mends : 1) : 1 - Math.exp(-win * 0.6);
+      // plain irregular panes first, the rose last of all
+      kindIdx = known && win === mends ? 1 : known ? [0, 2, 3][win % 3] : win % KINDS.length;
+      winSeed = first;
+      let before = first;
+      for (let k = 0; k < win; k++) {
+        before = winSeed;
+        winSeed = nextSeed(winSeed);
+      }
+      // cut finer every time
+      const w = makeWin(aspect, Math.round(n * (0.62 + 0.7 * on)));
+      built.n = n;
+      w.win = win;
+      w.gold = win ? on : 0;
+      struckAt(before, w.struck);
+      return w;
     };
     const dropWin = (w: Win | null) => {
       if (!w) return;
@@ -591,6 +791,12 @@ export const glassShatter: SceneDef = {
     const flipO = new THREE.Vector2();
     let glow = 0.8;
 
+    const story = new Story();
+    let life: Life | null = null;
+    let lifeFor: TrackAnalysis | null = null;
+    let lifeHold = 0;
+    const moonAt = new THREE.Vector3();
+
     const songSeed = (f: FrameContext) => Math.floor(((f.analysis?.duration ?? 61.7) * 13.37 + (f.analysis?.bpm ?? 117) * 3.1) % 997) + 1;
 
     return {
@@ -604,12 +810,33 @@ export const glassShatter: SceneDef = {
           camera.aspect = frame.aspect;
           camera.updateProjectionMatrix();
         }
+        if (told !== bool(p, 'story')) {
+          told = !told;
+          dropWin(cur);
+          dropWin(next);
+          cur = next = null;
+          state = 'whole';
+          stateT = 0;
+          flip = 1;
+          colorSeed = 1;
+          kindIdx = 0;
+          prevSec = -2;
+          if (told) backMat.defines.STORY = '';
+          else delete backMat.defines.STORY;
+          backMat.needsUpdate = true;
+        }
+        const now = told ? story.at(frame) : null;
+        const song = told && frame.analysis?.sections.length ? frame.analysis : null;
+        // how far day has come: a long slow dawn, and a stride at every strong drop
+        const come = !now ? 1 : now.turnsInAll ? Math.max(0.62 * now.rise + 0.38 * (now.turns / now.turnsInAll), smooth(0, 0.25, now.peak)) : 1 - (1 - now.rise) * Math.pow(0.7, now.turns);
+        const fresh = !cur;
         if (!cur) winSeed = songSeed(frame);
         // a new size of frame or pane count: rebuild what is whole
         const ext = extents(frame.aspect);
-        if (!cur || (state === 'whole' && (Math.abs(ext.hw - built.hw) > 1e-3 || n !== built.n))) {
+        const resized = !!cur && (Math.abs(ext.hw - built.hw) > 1e-3 || n !== built.n);
+        if (!song && (!cur || (state === 'whole' && resized))) {
           dropWin(cur);
-          cur = makeWin(frame.aspect, n);
+          cur = told ? makeStoryWin(cur?.win ?? 0, 0, songSeed(frame), frame.aspect, n, false) : makeWin(frame.aspect, n);
         }
 
         // triggers
@@ -619,7 +846,50 @@ export const glassShatter: SceneDef = {
         prevSec = feel.sectionIndex;
         stateT += dt;
 
-        if (dropped && state !== 'burst') {
+        if (song) {
+          // the story: where the window is in its life is a matter of the song's time alone
+          const hold = num(p, 'hold', 9);
+          if (song !== lifeFor || hold !== lifeHold || !life) {
+            life = lifeOf(song, hold);
+            lifeFor = song;
+            lifeHold = hold;
+          }
+          const s = stretchAt(life.stretches, a.time);
+          const first = songSeed(frame);
+          const showing = s.state === 'gather' ? s.win - 1 : s.win;
+          if (next && next.win === showing && !resized) {
+            dropWin(cur);
+            cur = next;
+            next = null;
+          }
+          if (!cur || cur.win !== showing || resized) {
+            dropWin(cur);
+            cur = makeStoryWin(showing, life.mends, first, frame.aspect, n, true);
+          }
+          if (s.state !== 'gather' || next?.win !== s.win || resized) {
+            dropWin(next);
+            next = s.state === 'gather' ? makeStoryWin(s.win, life.mends, first, frame.aspect, n, true) : null;
+          }
+          state = s.state;
+          stateT = a.time - s.start;
+          gatherT = stateT;
+          let seed = first;
+          for (let k = 0; k < showing; k++) seed = nextSeed(seed);
+          struckAt(seed, impact);
+          if (state === 'gather') {
+            // the old pieces are still adrift behind the new ones
+            const b = [...life.stretches].reverse().find((x) => x.state === 'burst' && x.start < s.start);
+            stateT = b ? a.time - b.start : 9;
+          }
+          colorSeed = 1;
+          flip = 1;
+          for (const at of life.flips) {
+            if (a.time < at) break;
+            flip = Math.min(1, (a.time - at) / FLIP);
+            flipO.set(Math.sin(at * 7.1) * 0.5 * ext.hw, Math.cos(at * 3.3) * 0.5 * ext.hh);
+            if (flip >= 1) colorSeed = nextColour(colorSeed);
+          }
+        } else if (dropped && state !== 'burst') {
           // burst whatever is whole (a window still gathering bursts too)
           if (state === 'gather' && next) {
             dropWin(cur);
@@ -632,9 +902,12 @@ export const glassShatter: SceneDef = {
         } else if (state === 'burst' && ((newSec && stateT > 3) || stateT > num(p, 'hold', 9))) {
           state = 'gather';
           gatherT = 0;
-          kindIdx++;
-          winSeed = (winSeed * 31 + 7) % 997;
-          next = makeWin(frame.aspect, n);
+          if (told) next = makeStoryWin((cur?.win ?? 0) + 1, 0, songSeed(frame), frame.aspect, n, false);
+          else {
+            kindIdx++;
+            winSeed = nextSeed(winSeed);
+            next = makeWin(frame.aspect, n);
+          }
         } else if (state === 'gather') {
           gatherT += dt;
           if (gatherT > 4.2) {
@@ -649,21 +922,33 @@ export const glassShatter: SceneDef = {
           flip = 0;
           flipO.set((Math.sin(stateT * 7.1 + colorSeed) * 0.5) * ext.hw, (Math.cos(stateT * 3.3) * 0.5) * ext.hh);
         }
-        if (flip < 1) {
-          flip = Math.min(1, flip + dt / 2.4);
-          if (flip >= 1) colorSeed = (colorSeed % 50) + 1.7;
+        if (!song && flip < 1) {
+          flip = Math.min(1, flip + dt / FLIP);
+          if (flip >= 1) colorSeed = nextColour(colorSeed);
         }
 
         if (a.kickHit) {
           kc = (kc + 1) % 997;
           kickE = 1;
         }
+        if (song) kc = a.beatCount % 997;
         kickE *= Math.exp(-dt * 6);
         gap += ((state === 'whole' ? Math.min(1, feel.tension) * 0.06 : 0) - gap) * (1 - Math.exp(-dt * 6));
         glow += (0.45 + 0.75 * feel.intensity + 0.25 * a.level + 0.4 * feel.release - glow) * (1 - Math.exp(-dt * 2.5));
 
         // the sun moves with the shared day; the camera drifts a little and leans in on a burst
         sun.set(Math.cos(feel.light) * ext.hw * 0.6, -0.2 + Math.sin(feel.light) * ext.hh * 0.6);
+        const day = smooth(0.06, 1, come);
+        if (now) {
+          // the moon goes down as the sun comes up, from under the sill to the middle of the window
+          sun.set((0.35 - 0.35 * day) * ext.hw, (-1.25 + 1.4 * smooth(0, 0.95, day)) * ext.hh);
+          sunlight(day, daylight);
+          // whatever hour it is, breaking the window lets the light in
+          const letIn = state === 'burst' ? 1 : state === 'gather' ? 1 - smooth(0, 3.5, gatherT) : 0;
+          daylight.multiplyScalar(1 + (0.75 * letIn * (1 - day)) / Math.max(0.12, daylight.x));
+          sun.y += (0.05 * ext.hh - sun.y) * letIn * (1 - day);
+          moon.set(-0.26 * ext.hw, (0.3 - 0.25 * come) * ext.hh, 1.1 * (1 - smooth(0.12, 0.62, come)));
+        }
         const push = state === 'burst' ? 0.6 * (1 - Math.exp(-stateT * 0.8)) : 0;
         camera.position.set(Math.sin(frame.time * 0.13) * 0.12, Math.cos(frame.time * 0.11) * 0.08, CAM_Z - push);
         camera.lookAt(0, 0, 0);
@@ -671,6 +956,18 @@ export const glassShatter: SceneDef = {
         directed = bool(p, 'shots');
         if (directed) {
           const c = shots.at(frame).pose;
+          if (now && now.fall > 0) {
+            // the end is the whole window, square on, whatever the edit was looking at
+            const home = state === 'burst' ? 0 : smooth(0.35, 0.95, now.fall);
+            c.x -= c.x * home;
+            c.y -= c.y * home;
+            c.z += (0.97 - c.z) * home;
+            c.yaw -= c.yaw * home;
+            c.pitch -= c.pitch * home;
+            c.roll -= c.roll * home;
+            c.fov += (FOV - c.fov) * home;
+          }
+          if (fresh && song) open = state === 'burst' ? 1 : 0;
           // a narrow window is seen from nearer the middle, and less from the side
           const side = Math.min(1, ext.hw / ext.hh);
           camera.rotation.set(c.pitch, c.yaw * side, c.roll * side, 'YXZ');
@@ -689,6 +986,8 @@ export const glassShatter: SceneDef = {
 
         const exposure = num(p, 'exposure', 1) * (0.9 + 0.2 * feel.intensity);
         const flood = Math.exp(-feel.sinceDrop * 1.4) * (feel.sinceDrop < 20 ? 1 : 0);
+        // the last window stands in full sun, however quietly the song goes out
+        const shine = now ? Math.max(glow, 0.95 * smooth(0, 0.8, now.fall)) : glow;
         const sync = (w: Win | null, mode: number, t: number) => {
           if (!w) return;
           syncMaterial(w.mat, frame, params);
@@ -699,15 +998,24 @@ export const glassShatter: SceneDef = {
           u.uKickE.value = kickE * num(p, 'pop', 1);
           u.uKc.value = kc;
           u.uFlip.value = mode === 0 ? flip : 1;
+          // (the wave has to reach the far corner, or the last panes stay half turned)
+          if (told) u.uFlip.value *= Math.max(1, (2 * Math.hypot(ext.hw, ext.hh) + 0.6) / 5);
           (u.uFlipO.value as THREE.Vector2).copy(flipO);
           (u.uImpact.value as THREE.Vector2).copy(impact);
           u.uForce.value = num(p, 'force', 1);
           u.uSpread.value = Math.min(1, Math.max(0.45, Math.min(ext.hw, ext.hh) / ext.hh));
-          u.uGlow.value = glow * (1 + flood * 0.7);
+          u.uGlow.value = shine * (1 + flood * 0.7);
           u.uLeadW.value = 0.026 * num(p, 'lead', 1) * (ext.hh / 2.1);
           u.uExposure.value = exposure;
           u.uSeedC.value = colorSeed;
-          u.uSeedN.value = flip < 1 ? (colorSeed % 50) + 1.7 : colorSeed;
+          u.uSeedN.value = flip < 1 ? nextColour(colorSeed) : colorSeed;
+          if (now) {
+            u.uDay.value = day;
+            u.uLeave.value = state === 'gather' ? gatherT / 3 : 0;
+            // (a song that never breaks it has the gold creep in by itself)
+            const gold = life && song && !life.mends ? smooth(0.1, 1, now.rise) : w.gold;
+            (u.uGold.value as THREE.Vector4).set(w.struck.x, w.struck.y, Math.hypot(ext.hw, ext.hh) * 1.2, gold);
+          }
         };
         sync(cur, state === 'whole' ? 0 : 1, state === 'whole' ? 0 : stateT);
         sync(next, 2, gatherT);
@@ -722,6 +1030,14 @@ export const glassShatter: SceneDef = {
           camera.updateMatrixWorld();
           sunAt.set(sun.x, sun.y, 0).project(camera);
           (bu.uSunUv.value as THREE.Vector2).set(0.5 + sunAt.x / 2, 0.5 + sunAt.y / 2);
+        }
+        if (now) {
+          moonAt.set(moon.x, moon.y, 0);
+          if (directed) moonAt.project(camera);
+          else moonAt.set(moon.x / ext.hw, moon.y / ext.hh, 0);
+          (bu.uMoonUv.value as THREE.Vector3).set(0.5 + moonAt.x / 2, 0.5 + moonAt.y / 2, moon.z);
+          (bu.uSunlight.value as THREE.Vector3).copy(daylight);
+          bu.uDay.value = day;
         }
 
         frame.renderer.setRenderTarget(target);
