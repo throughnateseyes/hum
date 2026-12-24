@@ -11,6 +11,7 @@ import { scenes as typeScenes } from './type';
 import { scenes as glassScenes } from './glass';
 import { scenes as snowScenes } from './snow';
 import { scenes as footageScenes } from './footage';
+import { scenes as reelScenes } from './reel';
 import { scenes as figureScenes } from './figures';
 import { scenes as drawScenes } from './draw';
 
@@ -19,6 +20,8 @@ const builtin: SceneDef[] = [...boardScenes, ...threeScenes, ...shaderScenes, ..
 builtin.push(...glassScenes);
 // the person's own video clips
 builtin.push(...footageScenes);
+// and the places they are shown in
+builtin.push(...reelScenes);
 // line figures made for the person
 builtin.push(...figureScenes);
 // the drawings made for the song

@@ -9,6 +9,7 @@ import type { ClipScene } from '../depth/types';
 import { hides, mapAt, nearnessAt, project, pushCentre, unproject, type Crop, type Lens } from './place';
 import type { PutId } from './recipes';
 import { TALL_BOTTOM, TALL_TOP } from '../render/lyricSpace';
+import { faceIn } from '../shot/faceIn';
 import { advance, chooseWidth, type Stretch } from './words';
 
 /** a box in the frame, 0..1 from the bottom-left */
@@ -105,7 +106,7 @@ export interface Block {
 /** the words set as a block of `n` lines all the same width; `tall` is the cap height to aim for, block width 1 */
 const blocks = new Map<string, Block>();
 function setBlock(words: string[], n: number, tall: number): Block {
-  const key = `${n}|${tall.toFixed(3)}|${words.join(' ')}`;
+  const key = `${n}|${tall.toFixed(3)}|${words.join(' ')}|${faceIn()}`;
   const had = blocks.get(key);
   if (had) return had;
   const made = makeBlock(words, n, tall);
@@ -254,9 +255,9 @@ function reading(o: Where, p: Omit<Put, 'score'>, lens: Lens, k: number): { show
         inside++;
         if (taken && q.x > taken.x0 && q.x < taken.x1 && q.y > taken.y0 && q.y < taken.y1) onto++;
         let part = 1;
-        if (o.scene && map && hides(o.scene, nearnessAt(o.scene, map, o.crop, q.x, q.y), q.w)) {
+        if (o.scene && map && hides(o.scene, nearnessAt(o.scene, map, lens.crop ?? o.crop, q.x, q.y), q.w)) {
           // something thin (a cable, a pole) takes less than the small map says: both sides of it are clear
-          const thin = [-1, 1].every((k) => !hides(o.scene!, nearnessAt(o.scene!, map, o.crop, q.x + (k * 0.008) / o.aspect, q.y), q.w));
+          const thin = [-1, 1].every((k) => !hides(o.scene!, nearnessAt(o.scene!, map, lens.crop ?? o.crop, q.x + (k * 0.008) / o.aspect, q.y), q.w));
           if (!thin) continue;
           part = 0.55;
         }

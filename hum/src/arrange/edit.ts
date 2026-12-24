@@ -7,7 +7,7 @@ import { drawingNow, drawingsHere } from '../draw/session';
 import { ratioOf } from '../scenes/draw/layout';
 import type { DrawingAsset } from '../draw/types';
 import { HAND_PUTS, type DrawnEnter, type DrawnShot, type HandPut } from '../inside/drawnIds';
-import { playsClips } from '../director/footage';
+import { styledClips } from '../director/footage';
 import { live } from '../state/live';
 import { findLook, snapToBeat, validPlan } from '../state/plan';
 import { setPartsShot } from '../state/partEdit';
@@ -167,7 +167,7 @@ export function hideBeside(t: Pick<Thing, 'from' | 'to'>) {
 /** does this part show the inside of a place, where a drawing can stand? */
 export function standsIn(i: number, s: StudioState = useStudio.getState()): boolean {
   const look = s.plan?.looks[i];
-  return shotOfPart(i, s)?.style === 'inside' && playsClips(look ? findLook(look) : undefined);
+  return shotOfPart(i, s)?.style === 'inside' && styledClips(look ? findLook(look) : undefined);
 }
 export const standing = (i: number, s: StudioState = useStudio.getState()): DrawnShot | null => (standsIn(i, s) ? (shotOfPart(i, s)?.drawn ?? null) : null);
 

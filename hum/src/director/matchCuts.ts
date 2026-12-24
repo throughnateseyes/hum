@@ -15,7 +15,9 @@
  * boundary, which is already on the beat (footageDirector.ts).
  */
 import type { ClipAsset } from '../core/types';
+import { hiddenIn, logOf } from '../log';
 import { motionOf } from '../timing';
+import { plainPicture } from '../shot/hdr';
 import { notesOf } from './media';
 
 /** the size frames are compared at, and the grid the shape is read on */
@@ -175,7 +177,7 @@ function lookAt(c: ClipAsset): Promise<Frame[]> {
         const seeked = wait(v, 'seeked', 5000);
         v.currentTime = Math.min(d - 0.05, t);
         await seeked;
-        g.drawImage(v, 0, 0, W, H);
+        g.drawImage(plainPicture(v), 0, 0, W, H);
         // (which way it goes is filled in when the frames are compared: the clip's motion may not be read yet)
         out.push(frameOf(g.getImageData(0, 0, W, H).data, t, 0, 0));
         await new Promise((r) => setTimeout(r, 0));
@@ -258,11 +260,16 @@ export async function findRhymes(clips: ClipAsset[], ms = 8000): Promise<Rhyme[]
   clips.forEach((ca, i) =>
     clips.forEach((cb, j) => {
       if (i === j) return;
+      // (two files that show the same thing don't rhyme, they repeat)
+      const like = notesOf(ca.id)?.like;
+      if (like && notesOf(cb.id)?.like === like) return;
+      // (never out of or into an umbrella in front of the lens)
+      const hidden = [logOf(ca.id)?.blocked, logOf(cb.id)?.blocked];
       // out of a: late enough that a shot can lead up to it; into b: early enough for a shot after it
       for (const fa of frames[i]) {
-        if (fa.t < 1 || fa.t > ca.duration - 0.2) continue;
+        if (fa.t < 1 || fa.t > ca.duration - 0.2 || hiddenIn(hidden[0], fa.t - 0.5, 0.5, true)) continue;
         for (const fb of frames[j]) {
-          if (fb.t > cb.duration - 1.6) continue;
+          if (fb.t > cb.duration - 1.6 || hiddenIn(hidden[1], fb.t, 0.8, true)) continue;
           const r = rhymeOf(fa, fb);
           const kinds = (Object.keys(r) as RhymeKind[]).filter((k) => r[k] > 0.35).sort((x, y) => r[y] - r[x]);
           if (!kinds.length) continue;

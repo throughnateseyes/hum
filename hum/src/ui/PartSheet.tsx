@@ -387,8 +387,8 @@ function PartBody({ i, a, headingId, grab }: { i: number; a: TrackAnalysis; head
   const sc = look ? getScene(look.sceneId) : undefined;
   const ownOk = !!look && profileFor(look.id, sc?.category, !!sc?.showsLyrics).own !== 'none';
   // a footage look (the person's clips): its styles and Shuffle instead of versions
-  const footage = !!sc?.usesClips;
-  const pictured = footage || !!sc?.usesPhotos;
+  const footage = !!sc?.usesClips && !sc.ownPlace;
+  const pictured = !!sc?.usesClips || !!sc?.usesPhotos;
   // the person's level for this part (null: Auto), and what the plan gives it
   const mine = typeof partPops?.[i] === 'number' ? partPops[i] : null;
   const planned = hasPlan ? popsOf(plan, a, i) : null;

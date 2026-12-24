@@ -11,6 +11,7 @@ import { arranging, noteThing, noteWords, standingKey, trialOf } from '../arrang
 import type { Spot } from '../arrange/types';
 import { kindOf } from '../draw/kinds';
 import { clamp01, dice, since, smooth } from '../shot/time';
+import { arcAt } from '../shot/treatments/common';
 import { DrawnInPlace, handSeat, seats, seatsAt, spotOf, type Drawn, type Seat, type SeatWhere } from './drawn';
 import { DRAWN_PUTS, DRAWN_SIZES, type DrawnPut, type DrawnSize, type HandPut, type Room } from './drawnIds';
 import type { FormId, FormWish } from './formIds';
@@ -19,9 +20,11 @@ import { spotAt } from './spot';
 import { noteSeat } from './seated';
 import { chunksOf, keepFor, place, standing, type Keep, type Chunk, type FrameBox, type Put, type SungWord } from './layout';
 import type { InsidePalette } from './palettes';
+import { pushedIn, windowOf, type Aim } from '../shot/frame';
+import { steadyAt, type Steady } from '../shot/steady';
 import type { Finish, InsidePass, Paint } from './pass';
 import { notePush } from './reading';
-import { cropOf, goesAhead, lens, mapAt, type CameraMove, nearnessAt, project, pushCentre, unproject, type Crop, type Lens } from './place';
+import { goesAhead, lens, mapAt, type CameraMove, nearnessAt, project, pushCentre, unproject, type Crop, type Lens, type Off } from './place';
 import { insideFor, type ActId, type ExtraId, type InsideRecipe, type PaintId, type PutId } from './recipes';
 import { FLAT_FRAG, FLAT_VERT, MAX_LETTERS, RAYS_FRAG, RIBBON_FRAG, RIBBON_VERT, WORD_FRAG, WORD_VERT, FULLSCREEN_VERT } from './shaders';
 import { SceneLines, strokeMaterial } from './sceneLines';
@@ -56,11 +59,16 @@ export interface InsideSpec {
   hush?: boolean;
   /** which second of the clip is on screen at song time t */
   clipAt: (t: number) => number;
-  focus: { x: number; y: number };
+  /** where the shot's camera points at song time t (follow.ts), with the room its steadying needs */
+  aimAt: (t: number) => Aim;
+  /** the clip's shake, when it is taken out */
+  steady?: Steady | null;
   zoom: number;
   flip: boolean;
   /** how far the shot's camera has pushed in at song time t (1: not at all) */
   growAt?: (t: number) => number;
+  /** colour takes most of the picture here (director/budget.ts) */
+  full?: boolean;
   /** the director's choices over the recipe's */
   paint?: PaintId;
   put?: PutId;
@@ -124,6 +132,7 @@ export function ratioOf(d: Pick<Drawn, 'asset'>): number {
   const size = kindOf(d.asset.kind)?.size(d.asset.data) ?? { w: 1, h: 1 };
   return Math.min(2.6, Math.max(0.35, size.w / size.h));
 }
+const NO_DRIFT = [0, 0] as const;
 const unit = new THREE.PlaneGeometry(1, 1);
 const post = new THREE.PlaneGeometry(1, 1).translate(0, 0.5, 0);
 const blend = { transparent: true, blending: THREE.CustomBlending, blendSrc: THREE.OneFactor, blendDst: THREE.OneMinusSrcAlphaFactor, side: THREE.DoubleSide } as const;
@@ -136,7 +145,7 @@ export class InsideShot {
   /** a quiet shot with nothing sung in it */
   private readonly bare: boolean;
   private readonly rnd: () => number;
-  private readonly crop: Crop;
+  private readonly off: Off | undefined;
   private readonly keep: Keep;
   /** the frame room the words that are up take, before the push */
   private readonly boxes: FrameBox[] = [];
@@ -167,13 +176,13 @@ export class InsideShot {
     this.recipe = insideFor(s.moment, s.energy);
     this.rnd = dice(s.layout + 41);
     this.camera = s.camera ?? cameraOfMoment(s.moment);
-    // with nothing sung in it, a quiet shot still has the far field and a ribbon to carry it
     const bare = !s.sung && this.recipe.paint[0] === 'none';
     this.bare = bare;
-    const paints = (bare ? (['far', 'deep'] as PaintId[]) : this.recipe.paint).filter((p) => this.can(p));
-    this.paintKind = s.paint && this.can(s.paint) ? s.paint : (paints[(s.layout >> 3) % Math.max(1, paints.length)] ?? 'none');
-    this.extras = new Set(s.extras ?? (bare ? (['ribbons'] as ExtraId[]) : this.recipe.with));
-    this.crop = cropOf(s.clipAspect, s.aspect, s.focus, s.zoom, s.flip);
+    const paints = (s.full ? [this.recipe.full, 'deep' as PaintId, ...this.recipe.paint] : this.recipe.paint).filter((p) => this.can(p));
+    this.paintKind = s.paint && this.can(s.paint) ? s.paint : s.full && paints.length ? paints[0] : (paints[(s.layout >> 3) % Math.max(1, paints.length)] ?? 'none');
+    this.extras = new Set(s.extras ?? this.recipe.with);
+    const hold = s.steady;
+    this.off = hold ? (t) => steadyAt(hold, t, false) : undefined;
     this.keep = keepFor(s.aspect);
     this.clip0 = s.clipAt(s.start);
     const st = standing(s.scene);
@@ -181,7 +190,22 @@ export class InsideShot {
     this.stepOffset = (s.layout >> 5) % s.palette.steps.length;
     const sp = s.scene?.splits ?? [];
     this.cuts2 = { far: s.scene && s.scene.sky > 0.06 ? 0.055 : Math.sqrt(sp[0] ?? 0.02), near: Math.sqrt(sp[sp.length - 1] ?? 0.35) };
+    // a street at night has no sky and much of it is far off: no more than a third of the frame is painted
+    if (s.scene && s.scene.sky <= 0.06) this.cuts2.far = Math.min(this.cuts2.far, this.nearnessOfFar(0.34));
     if (this.cuts2.near <= this.cuts2.far) this.cuts2.near = this.cuts2.far + 0.2;
+  }
+
+  /** how near (as a square root) the farthest `share` of the frame reaches, in the middle of the shot */
+  private nearnessOfFar(share: number): number {
+    const s = this.spec;
+    const mid = s.start + (s.end - s.start) * 0.4;
+    const map = s.scene ? mapAt(s.scene, s.clipAt(mid)) : null;
+    if (!map) return Infinity;
+    const crop = this.cropAt(mid);
+    const all: number[] = [];
+    for (let y = 0; y < 12; y++) for (let x = 0; x < 16; x++) all.push(nearnessAt(s.scene!, map, crop, (x + 0.5) / 16, (y + 0.5) / 12));
+    all.sort((a, b) => a - b);
+    return Math.max(0.061, Math.sqrt(all[Math.floor(all.length * share)]));
   }
 
   private can(p: PaintId): boolean {
@@ -194,7 +218,17 @@ export class InsideShot {
   }
 
   private lensAt(t: number): Lens {
-    return lens(this.spec.scene, this.spec.clipAspect, this.spec.clipAt(t), this.clip0, this.crop, this.moveAt(t));
+    return lens(this.spec.scene, this.spec.clipAspect, this.spec.clipAt(t), this.clip0, this.cropAt(t), this.moveAt(t), this.off);
+  }
+
+  /** the part of the clip the frame shows at song time t; `shown`: the clip's second on screen, for the picture itself (its shake still in it) */
+  private cropAt(t: number, shown?: { at: number; between: boolean }): Crop {
+    const s = this.spec;
+    const aim = s.aimAt(t);
+    const base = windowOf(s.clipAspect, s.aspect, s.zoom, aim);
+    const o = shown && s.steady ? steadyAt(s.steady, shown.at, shown.between) : null;
+    const w = o ? pushedIn(base, s.clipAspect, { ...aim, dx: o.x / s.clipAspect, dy: o.y }, 1, NO_DRIFT, false) : base;
+    return { u: w.u, v: w.v, w: s.flip ? -w.w : w.w, h: w.h };
   }
 
   /** the camera this shot moves through its place, the same at any song time (none without depth) */
@@ -206,7 +240,10 @@ export class InsideShot {
     // an orbit turns round what is in front: the nearest layer, or what is near when there are no layers
     const subject = Math.min(0.9, Math.max(0.25, c.splits.length ? c.splits[c.splits.length - 1] * 1.5 : 0.45));
     const step = cameraStep(this.camera, { tau: t - s.start, length: s.end - s.start, beat: s.beat, side: s.layout & 1 ? 1 : -1, reach: reachOfMoment(s.moment), subject });
-    return { x: step.x * c.zScale, y: step.y * c.zScale, z: step.z * c.zScale, hold: step.hold };
+    // a step to the side is as wide as what the frame shows: a tall frame cut from a wide picture shows a third of it,
+    // and a full step there pulls the edges of near things apart
+    const across = Math.min(1, Math.abs(this.cropAt(s.start).w) * 1.05);
+    return { x: step.x * c.zScale * across, y: step.y * c.zScale, z: step.z * c.zScale, hold: step.hold };
   }
 
   /** how far the picture is pushed in at song time t, before any kick or cut adds to it */
@@ -222,10 +259,18 @@ export class InsideShot {
     const chunks = this.chunks();
     const { puts, seat } = this.arrange(chunks, s.drawn ? { put: s.drawn.put, size: s.drawn.size, ratio: ratioOf(s.drawn), spot: spotOf(s.drawn, ratioOf(s.drawn), s.aspect) } : null);
     chunks.forEach((chunk, i) => this.standing.push(this.stand(chunk, puts[i])));
+    // words up in an open sky are read over cables and wires, not cut up by them
+    if (s.scene && s.scene.sky > 0.06) for (const st of this.standing) for (const w of st.words) w.mat.uniforms.uWhole.value = 1;
     if (s.drawn && seat) this.addDrawing(s.drawn, seat);
     if (s.drawn && s.scene) noteSeat(s.partStart, s.drawn.put, s.drawn.size, !!seat);
     this.addForm();
     if (!this.form) this.addOwn();
+    // rays and bars stand behind the place: with nothing known of how far away it is they would only lie over it
+    if (!s.scene) (['rays', 'posts'] as const).forEach((x) => this.extras.delete(x));
+    // and one big graphic to a shot is enough, two in a full one
+    const big = (['rays', 'ribbons', 'posts'] as const).filter((x) => !s.extras && this.extras.has(x));
+    const keep = s.full ? 2 : 1;
+    big.forEach((x, i) => (i + (s.layout % 97)) % big.length >= keep && this.extras.delete(x));
     if (this.extras.has('rays')) this.addRays();
     if (this.extras.has('lines')) this.addLines();
     if (this.extras.has('posts')) this.addPosts();
@@ -309,7 +354,7 @@ export class InsideShot {
     const s = this.spec;
     const len = s.end - s.start;
     const times = [0.4, 0.02, 0.2, 0.7, 0.96].map((k) => s.start + len * k);
-    return { scene: s.scene, lens: this.lensAt(times[0]), around: times.slice(1).map((t) => this.lensAt(t)), times: times.map((t) => s.clipAt(t)), crop: this.crop, aspect: s.aspect, margin: s.aspect < 0.9 ? 0.075 : 0.055, dice: s.layout + 5, words: [] };
+    return { scene: s.scene, lens: this.lensAt(times[0]), around: times.slice(1).map((t) => this.lensAt(t)), times: times.map((t) => s.clipAt(t)), crop: this.cropAt(times[0]), aspect: s.aspect, margin: s.aspect < 0.9 ? 0.075 : 0.055, dice: s.layout + 5, words: [] };
   }
 
   /** where each block of words stands, round what a drawing has taken (`seat`) */
@@ -324,7 +369,7 @@ export class InsideShot {
       const put = place(
         chunk.words.map((w) => w.text),
         s.put ? [s.put, ...this.recipe.put.filter((p) => p !== s.put)] : this.recipe.put,
-        { scene: s.scene, lens: this.lensAt(mid), around: times.slice(1).map((t) => this.lensAt(t)), times: times.map((t) => s.clipAt(t)), crop: this.crop, aspect: s.aspect, dice: s.layout + i * 7, last, keep: this.keep, zooms: times.map((t) => this.steady(t)), ...(seat ? { taken: times.map((t) => this.seatBox(seat, t)) } : {}) },
+        { scene: s.scene, lens: this.lensAt(mid), around: times.slice(1).map((t) => this.lensAt(t)), times: times.map((t) => s.clipAt(t)), crop: this.cropAt(mid), aspect: s.aspect, dice: s.layout + i * 7, last, keep: this.keep, zooms: times.map((t) => this.steady(t)), ...(seat ? { taken: times.map((t) => this.seatBox(seat, t)) } : {}) },
       );
       last = put.kind;
       out.push(put);
@@ -426,7 +471,7 @@ export class InsideShot {
       const a = ((i % 12) + 0.5) / 12;
       const b = ((Math.floor(i / 12) + 0.5) / 5) * put.block.height;
       const q = project(l, put.o[0] + put.across[0] * a + put.up[0] * b, put.o[1] + put.across[1] * a + put.up[1] * b, put.o[2] + put.across[2] * a + put.up[2] * b);
-      if (nearnessAt(s.scene!, map, this.crop, q.x, q.y) < this.cuts2.far ** 2) far++;
+      if (nearnessAt(s.scene!, map, l.crop!, q.x, q.y) < this.cuts2.far ** 2) far++;
     }
     return far / 60;
   }
@@ -440,7 +485,7 @@ export class InsideShot {
     const s = this.spec;
     const acts = s.acts ?? (this.bare ? (['scan', 'knit', 'draw'] as ActId[]) : this.recipe.acts);
     if (!s.scene?.edges || !acts.length) return;
-    const own = new SceneLines({ scene: s.scene, crop: this.crop, aspect: s.aspect, layout: s.layout, start: s.start, end: s.end, beat: s.beat, energy: s.energy, acts, kicks: s.kicks, snares: s.snares, hats: s.hats ?? [], clipAt: s.clipAt }, this.lensAt(s.start), this.material(strokeMaterial.vertexShader, strokeMaterial.fragmentShader, {}, { depthTest: false }));
+    const own = new SceneLines({ scene: s.scene, crop: this.cropAt(s.start), aspect: s.aspect, layout: s.layout, start: s.start, end: s.end, beat: s.beat, energy: s.energy, acts, kicks: s.kicks, snares: s.snares, hats: s.hats ?? [], clipAt: s.clipAt }, this.lensAt(s.start), this.material(strokeMaterial.vertexShader, strokeMaterial.fragmentShader, {}, { depthTest: false }));
     if (!own.playing) return own.dispose();
     this.own = own;
     this.place.add(own.mesh);
@@ -471,7 +516,7 @@ export class InsideShot {
     const s = this.spec;
     const wish = s.form;
     if (!wish || !s.scene || s.drawn) return;
-    const at = (t: number) => spotAt(s.scene, this.lensAt(t), s.clipAt(t), this.crop, this.cuts2.near * this.cuts2.near * 0.75);
+    const at = (t: number) => spotAt(s.scene, this.lensAt(t), s.clipAt(t), this.lensAt(t).crop!, this.cuts2.near * this.cuts2.near * 0.75);
     const spot = at(s.start + (s.end - s.start) * 0.45);
     const late = at(s.end - 0.05);
     const l = this.lensAt(s.start);
@@ -487,6 +532,8 @@ export class InsideShot {
     };
     for (const id of wish.ids) {
       if (!wish.asked && !fits(id)) continue;
+      // (markings lifting off the road are a shot of their own, not something to add where colour fills the place)
+      if (!wish.asked && s.full && id === 'crossing') continue;
       const form = new Forms({ form: id, level: wish.level }, { scene: s.scene, span: this.span, layout: s.layout, start: s.start, end: s.end, beat: s.beat, kicks: s.kicks, aspect: s.aspect, lens: l, spot, late, dim: 1 - clamp01((s.cuts[1] - 0.28) / 0.14), words: this.standing.length > 0, travel: this.lensAt(s.end).ahead }, (v, f, u, e) => this.material(v, f, u, e));
       if (!wish.asked && form.count < 3 && id === 'blocks') {
         form.dispose();
@@ -622,7 +669,7 @@ export class InsideShot {
     return !!this.recipe.black && s.leave === 'ramp' && s.end - s.start > s.beat * 3.5 && t > s.end - s.beat;
   }
 
-  render(t: number, o: { footage: THREE.Texture; grow: number; flash: number; speed: number; target: THREE.WebGLRenderTarget | null }) {
+  render(t: number, o: { footage: THREE.Texture; grow: number; flash: number; speed: number; shown?: { at: number; between: boolean }; target: THREE.WebGLRenderTarget | null }) {
     if (!this.built) this.build();
     const s = this.spec;
     const p = s.palette;
@@ -641,6 +688,8 @@ export class InsideShot {
     // the colour comes in over the first fifth of a second, then sweeps from far to near at each change
     const inK = s.arrive === 'hit' ? 1 : smooth(0, 0.22, tau);
     const amount = painted ? inK * (1 - gone) : 0;
+    // what a full shot paints beyond the far field is there on the landing, and lets go of the picture again
+    const full = amount * arcAt('land', tau, s.end - s.start, s.beat);
     const farOn = this.paintKind === 'far' || this.paintKind === 'deep' || this.paintKind === 'all';
     const paint: Paint = {
       airy0: airyOf(was),
@@ -655,21 +704,22 @@ export class InsideShot {
       front: step.k >= 1 ? 2 : outCubic(step.k) * 1.06,
       edge: step.k < 1 && painted ? 0.9 : 0,
       far: farOn ? amount : 0,
-      mid: this.paintKind === 'deep' || this.paintKind === 'all' ? amount : 0,
-      near: this.paintKind === 'all' ? amount : 0,
+      mid: this.paintKind === 'deep' || this.paintKind === 'all' ? full : 0,
+      near: this.paintKind === 'all' ? full : 0,
       farCut: this.cuts2.far,
       nearCut: this.cuts2.near,
-      figureK: this.paintKind === 'figure' ? amount : 0,
-      groundK: this.recipe.ground && painted ? amount * 0.85 : 0,
-      grade: this.paintKind === 'figure' ? 0.75 : Math.max(painted ? 0.08 : this.standing.length ? (s.cuts[1] > 0.5 ? 0.8 : 0.55) : 0, this.bare ? 0.4 : this.recipe.grade) * (0.4 + 0.6 * inK) ,
-      lineK: painted ? Math.min(0.9, snare * 0.9) : 0,
+      figureK: this.paintKind === 'figure' ? full : 0,
+      groundK: this.recipe.ground && s.full && painted ? full * 0.6 : 0,
+      // (words have an edge of their own where the picture is too close to them, so it is held back only a little)
+      grade: Math.max(!painted && this.standing.length ? (s.cuts[1] > 0.5 ? 0.45 : 0.3) : 0, this.recipe.grade) * (0.4 + 0.6 * inK),
+      lineK: s.full && painted ? Math.min(0.8, snare * 0.8) : 0,
       cuts: s.cuts,
     };
 
     // words on the bright, unpainted picture need it held back
     if (this.paintKind === 'far' && s.cuts[1] > 0.45) {
       const st = this.standing.find((x) => t >= x.chunk.from - 0.12 && t < x.chunk.to);
-      if (st && st.far < 0.6) paint.grade = Math.max(paint.grade, 0.6);
+      if (st && st.far < 0.6) paint.grade = Math.max(paint.grade, 0.4);
     }
     this.placeWords(t, amount, now, p);
     const steady = this.steady(t, o.grow);
@@ -694,7 +744,8 @@ export class InsideShot {
     // and what is left for whatever pushes the finished frame in about its middle
     for (const b of this.boxes) for (const [at, mid] of [[b.x0, c.x], [b.x1, c.x], [b.y0, c.y], [b.y1, c.y]]) notePush(0.478 / Math.max(1e-3, Math.abs(mid + (at - mid) * finish.zoom - 0.5)));
     this.noteArranged(t, l, finish.zoom);
-    this.pass.render({ scene: s.scene, t: s.clipAt(t), footage: o.footage, clipAspect: s.clipAspect, crop: this.crop, lens: l, paint, finish, place: this.place, target: o.target });
+    const shown = o.shown ?? { at: s.clipAt(t), between: false };
+    this.pass.render({ scene: s.scene, t: s.clipAt(t), footage: o.footage, clipAspect: s.clipAspect, crop: this.cropAt(t, shown), shake: this.off && s.steady ? { now: steadyAt(s.steady, shown.at, shown.between), of: this.off } : null, lens: l, paint, finish, place: this.place, target: o.target });
   }
 
   /** the drawing in the hand is where the hand has it; one laid in front stays put in the frame */

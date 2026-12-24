@@ -19,6 +19,7 @@ import { FULLSCREEN_VERT } from '../core/glsl';
 import { LADDER, quality } from '../render/quality';
 import { FlowPass, canFlow, type Pair } from './flow';
 import type { Ahead, Footage } from './footage';
+import { keepSize, rendering, SCALED } from './scale';
 import { smooth } from './time';
 
 /** the switch: off, slow clips step from frame to frame as they always did */
@@ -28,10 +29,13 @@ export const slowMotion = { on: true };
 export const SLOW = 0.9;
 /** between these the picture eases from gliding to stepping, so going from one to the other is not seen */
 const EASE: [number, number] = [0.8, SLOW];
-/** the longest side a frame is kept at */
-const MAX_SIDE = 1920;
-/** frames kept, over all the clips on a renderer */
+/** the most pixels a frame is kept at: live, and in a render (all of a 4K clip) */
+const MOST_LIVE = 1920 * 1080;
+const MOST = 4096 * 2160;
+/** frames kept, over all the clips on a renderer; fewer when they are large */
 const KEPT = 12;
+const KEPT_LARGE = 8;
+const LARGE = 4e6;
 /** the longest gap between two frames that is still drawn across, s of clip */
 const MAX_GAP = 0.16;
 /** copies of a picture in a row before the clip counts as standing still */
@@ -59,6 +63,9 @@ void main() {
 }
 `;
 
+/** a frame of a clip larger than it is kept */
+const SMALLER = /* glsl */ `precision highp float; varying vec2 vUv; uniform sampler2D tMap; uniform vec2 uPer; ${SCALED} void main() { gl_FragColor = vec4(scaled(tMap, vUv, uPer), 1.0); }`;
+
 interface Frame {
   clip: number;
   /** the second of the clip it starts at, and how long it lasts */
@@ -83,6 +90,7 @@ interface Span {
 export class SlowMotion {
   private readonly flow: FlowPass;
   private readonly smallMat: THREE.ShaderMaterial;
+  private readonly scaleMat: THREE.ShaderMaterial;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private readonly mesh: THREE.Mesh;
@@ -106,6 +114,7 @@ export class SlowMotion {
     this.able = canFlow(renderer);
     this.flow = new FlowPass(renderer);
     this.smallMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: SMALL, uniforms: { tMap: { value: null }, uStep: { value: new THREE.Vector2(1 / SMALL_W, 1 / SMALL_H) } }, depthTest: false, depthWrite: false });
+    this.scaleMat = new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader: SMALLER, uniforms: { tMap: { value: null }, uPer: { value: new THREE.Vector2(1, 1) } }, depthTest: false, depthWrite: false });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.smallMat);
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
@@ -125,7 +134,7 @@ export class SlowMotion {
   private slot(w: number, h: number): Frame {
     const free = this.frames.filter((x) => !x.held);
     let s: Frame | undefined;
-    if (this.frames.length >= KEPT && free.length) s = free.reduce((x, y) => (x.used < y.used ? x : y));
+    if (this.frames.length >= (w * h > LARGE ? KEPT_LARGE : KEPT) && free.length) s = free.reduce((x, y) => (x.used < y.used ? x : y));
     if (s && (s.rt.width !== w || s.rt.height !== h)) {
       this.forget(s);
       s = undefined;
@@ -157,12 +166,20 @@ export class SlowMotion {
         return had;
       }
       const v = f.video;
-      const k = Math.min(1, MAX_SIDE / Math.max(v.videoWidth, v.videoHeight, 1));
-      const s = this.slot(Math.max(2, Math.round(v.videoWidth * k)), Math.max(2, Math.round(v.videoHeight * k)));
+      const [vw, vh] = [Math.max(2, v.videoWidth), Math.max(2, v.videoHeight)];
+      const [w, h] = keepSize(this.renderer, vw, vh, rendering() ? MOST : MOST_LIVE);
+      const s = this.slot(w, h);
       const was = this.renderer.getRenderTarget();
       try {
         f.texture.needsUpdate = true;
-        this.flow.copy(f.texture, s.rt);
+        if (w === vw && h === vh) this.flow.copy(f.texture, s.rt);
+        else {
+          this.scaleMat.uniforms.tMap.value = f.texture;
+          (this.scaleMat.uniforms.uPer.value as THREE.Vector2).set(vw / w, vh / h);
+          this.mesh.material = this.scaleMat;
+          this.renderer.setRenderTarget(s.rt);
+          this.renderer.render(this.scene, this.camera);
+        }
       } catch {
         // a clip the browser won't let be read
         this.bad.add(f.id);
@@ -197,7 +214,8 @@ export class SlowMotion {
   private read(s: Frame, now: boolean) {
     if (s.pixels || (s.reading && !now)) return;
     const n = SMALL_W * SMALL_H * 4;
-    if (now) {
+    // (a render's renderer has no other way: render/timeline.ts takes the slow one from it)
+    if (now || !this.renderer.readRenderTargetPixelsAsync) {
       s.pixels = new Uint8Array(n);
       this.renderer.readRenderTargetPixels(s.small, 0, 0, SMALL_W, SMALL_H, s.pixels);
       return;
@@ -474,6 +492,9 @@ export class SlowMotion {
     this.smallMat.uniforms.tMap.value = a.texture;
     this.mesh.material = this.smallMat;
     this.renderer.setRenderTarget(a);
+    this.renderer.render(this.scene, this.camera);
+    this.scaleMat.uniforms.tMap.value = tex;
+    this.mesh.material = this.scaleMat;
     this.renderer.render(this.scene, this.camera);
     this.flow.between({ key: 'warm', a: a.texture, b: a.texture, w: 32, h: 18, fast: false }, 0.5);
     this.renderer.setRenderTarget(was);

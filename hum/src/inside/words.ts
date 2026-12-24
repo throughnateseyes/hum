@@ -4,6 +4,7 @@
  * height tall with its corner at the origin.
  */
 import * as THREE from 'three';
+import { faceIn } from '../shot/faceIn';
 
 const PX = 320;
 const WIDTHS: [CanvasFontStretch, number][] = [
@@ -67,7 +68,7 @@ const scratch = () => (shared ??= document.createElement('canvas').getContext('2
 
 /** the word drawn in one width of the face */
 export function setWord(text: string, stretch: Stretch, weight = 900): Set {
-  const key = `${text}|${stretch}|${weight}`;
+  const key = `${text}|${stretch}|${weight}|${faceIn()}`;
   const had = kept.get(key);
   if (had) {
     kept.delete(key);

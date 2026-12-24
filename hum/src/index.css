@@ -23,19 +23,20 @@
 :root {
   /* surfaces, told apart by fill rather than outline: the canvas behind the stage, the panels, a
      recessed well for every control, one raised pill for what is chosen */
-  --canvas: #efede8;
-  --panel: #f7f6f2;
-  --panel-2: #f1efea;
-  --sel: #e6e4dd; /* a chosen row in a list (menus) */
+  --canvas: #ebebeb;
+  --panel: #f6f6f6;
+  --panel-2: #f0f0f0;
+  --sel: #e3e3e3; /* a chosen row in a list (menus) */
   --line: rgba(0, 0, 0, 0.09); /* dividers between sections, never round a control */
   --line-2: rgba(0, 0, 0, 0.16);
-  --ink: #1a1a18;
-  --ink-2: #62605a;
-  --ink-3: #98958c;
-  /* the accent: the brand blue until a song plays, then the colour of the look playing
-     (src/ui/songAccent.ts sets these five on <html>, eased over 600ms) */
-  --accent: #2f4bff;
-  --accent-soft: #e4e7fb;
+  --ink: #181818;
+  --ink-2: #5e5e5e;
+  --ink-3: #949494;
+  /* Hum has no colour of its own: the accent is the colour of the look on the stage, and the surfaces
+     lean a little toward its ground (src/ui/songAccent.ts sets both on <html>, eased over 600ms). These
+     neutrals are what a grey look gets */
+  --accent: #2b2b2b;
+  --accent-soft: #e4e4e4;
   --danger: #d93d42;
   --rec: #ff3b30;
   --radius: 12px;
@@ -44,8 +45,8 @@
 
   /* surfaces that sit on the panels */
   --raised: #fff; /* the chosen pill, popovers, toasts, tooltips, a tile being tried */
-  --well: #e9e7e0; /* recessed: segmented tracks, buttons, tiles, chips, text fields, the chat box */
-  --well-hover: #e2e0d8; /* a well under the pointer */
+  --well: #e7e7e7; /* recessed: segmented tracks, buttons, tiles, chips, text fields, the chat box */
+  --well-hover: #dfdfdf; /* a well under the pointer */
   --hover: rgba(26, 26, 24, 0.05); /* the wash under a row or a quiet button on hover */
   --knob: #fff; /* slider and toggle knobs */
   --stage-empty: #ddd; /* behind the stage before it draws */
@@ -56,16 +57,13 @@
   --edge-ink: #000; /* the same hairline, mixed to other strengths where one needs more */
   --inlay: #fff; /* panel white laid over pictures: the seams between shots, a badge or key on a thumbnail, the play button and pills on the stage */
   --ring: rgba(0, 0, 0, 0.07); /* the 1px outline of a floating panel */
-  /* the light and shade that turn the accent into the hum orb (the same in both themes) */
-  --orb-light: #fff;
-  --orb-shade: #000;
 
   /* text and marks on solid fills */
   --on-ink: #fff; /* on var(--ink): primary buttons, tooltips, toasts, chosen chips */
   --ink-hover: #000; /* a primary button under the pointer */
   --on-accent: #fff;
-  --accent-hover: #2440f5;
-  --accent-tint: #e6eaff; /* the 'timed' lyrics tag */
+  --accent-hover: #000;
+  --accent-tint: #dcdcdc; /* the 'timed' lyrics tag */
   --on-danger: #fff;
   --danger-ink: #c4372d; /* error text */
   --danger-soft: #fff5f5; /* behind error text */
@@ -73,8 +71,8 @@
   --warn: #b06a1c;
 
   /* the song's waveform on the timeline and in the breakdown */
-  --wave: #17171a;
-  --wave-ahead: #c9c5bb;
+  --wave: #181818;
+  --wave-ahead: #c5c5c5;
 
   /* elevation */
   --shadow-raised: 0 1px 2px rgba(30, 28, 20, 0.08), 0 1px 1px rgba(30, 28, 20, 0.04); /* the chosen pill */
@@ -116,8 +114,7 @@
   --font: -apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Segoe UI', system-ui, Roboto, 'Helvetica Neue', sans-serif;
 
   /* the UI system: five type sizes, one spacing scale, three control heights, a row height,
-     four radii, one ease. Display type (Instrument Serif) only for the few lines that carry a feeling */
-  --font-display: 'Instrument Serif', Georgia, serif;
+     four radii, one ease, one typeface */
   --fs-1: 11px; /* badges, tile labels, meter labels */
   --fs-2: 12px; /* secondary text, hints, values, group labels */
   --fs-3: 13px; /* body, controls */
@@ -152,8 +149,8 @@
   --ink: #f2f1ed;
   --ink-2: #a6a49d;
   --ink-3: #74726c;
-  --accent: #7c8cff;
-  --accent-soft: #272b45;
+  --accent: #e4e4e4;
+  --accent-soft: #303030;
   --danger: #e5484d;
   --rec: #ff453a;
   --shadow: 0 1px 2px rgba(0, 0, 0, 0.4), 0 6px 18px -10px rgba(0, 0, 0, 0.6);
@@ -175,8 +172,8 @@
   --on-ink: #17171a;
   --ink-hover: #fff;
   --on-accent: #0e0e10;
-  --accent-hover: #97a4ff;
-  --accent-tint: #2a2f55;
+  --accent-hover: #fff;
+  --accent-tint: #3a3a3a;
   --on-danger: #fff;
   --danger-ink: #ff7b72;
   --danger-soft: rgba(229, 72, 77, 0.12);
@@ -223,25 +220,55 @@
 
 /* the accent tokens are registered as colours so they can ease: songAccent.ts moves them to the
    colour of the look playing, and the whole UI warms from one to the next */
+@property --canvas {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #ebebeb;
+}
+@property --panel {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f6f6f6;
+}
+@property --panel-2 {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #f0f0f0;
+}
+@property --sel {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e3e3e3;
+}
+@property --well {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #e7e7e7;
+}
+@property --well-hover {
+  syntax: '<color>';
+  inherits: true;
+  initial-value: #dfdfdf;
+}
 @property --accent {
   syntax: '<color>';
   inherits: true;
-  initial-value: #2f4bff;
+  initial-value: #2b2b2b;
 }
 @property --accent-soft {
   syntax: '<color>';
   inherits: true;
-  initial-value: #e4e7fb;
+  initial-value: #e4e4e4;
 }
 @property --accent-hover {
   syntax: '<color>';
   inherits: true;
-  initial-value: #2440f5;
+  initial-value: #000;
 }
 @property --accent-tint {
   syntax: '<color>';
   inherits: true;
-  initial-value: #e6eaff;
+  initial-value: #dcdcdc;
 }
 @property --on-accent {
   syntax: '<color>';
@@ -254,7 +281,14 @@
     --accent-soft 600ms ease,
     --accent-hover 600ms ease,
     --accent-tint 600ms ease,
-    --on-accent 600ms ease;
+    --on-accent 600ms ease,
+    /* the room changes slower than the light in it */
+    --canvas 1.8s ease,
+    --panel 1.8s ease,
+    --panel-2 1.8s ease,
+    --sel 1.8s ease,
+    --well 1.8s ease,
+    --well-hover 1.8s ease;
 }
 @media (prefers-reduced-motion: reduce) {
   :root {
@@ -343,6 +377,7 @@ textarea:focus-visible {
 .app.bare .bottom,
 .app.bare .tb-right,
 .app.bare .tb-open,
+.app.bare .tb-left > :not(.hum-brand, .src),
 .app.bare .ph-open,
 .app.bare .ph-tabs,
 .app.bare .ph-sheet {
@@ -404,18 +439,10 @@ textarea:focus-visible {
   width: 230px;
   flex: none;
 }
-.brand-mark {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  /* the song's accent, lit from the top left: the same mark in every colour */
-  background: radial-gradient(
-    circle at 35% 35%,
-    color-mix(in oklab, var(--accent) 52%, var(--orb-light)),
-    var(--accent) 60%,
-    color-mix(in oklab, var(--accent) 68%, var(--orb-shade))
-  );
-  box-shadow: inset 0 0 0 0.5px color-mix(in oklab, var(--accent) 70%, var(--orb-shade));
+/* the brand is the word itself */
+.brand-word {
+  position: relative;
+  letter-spacing: -0.025em;
 }
 .src {
   position: relative;
@@ -2846,9 +2873,6 @@ html.perform-idle * {
   .tb-div {
     display: none;
   }
-  .brand-word {
-    display: none;
-  }
   .src {
     flex: 1 1 auto;
   }
@@ -3293,19 +3317,15 @@ html.perform-idle * {
 }
 
 /* ───────── loading: the start screen carried on (Loading.tsx) ─────────
-   The same veiled stage and the same drawn line as the start screen (welcome.css): the line's dot is
-   the progress, one display line above it says what Hum is doing, the lyrics lookup in small print. */
+   The same scene under the same shade (.ld-shade is in welcome.css), coming alight as Hum listens; what
+   Hum is doing in the bottom corner, where the question was, and a thin line for how far along it is. */
 .loading-stage {
   position: absolute;
   inset: 0;
   z-index: 3;
   container-type: size;
-  display: grid;
-  place-items: center;
   pointer-events: none;
 }
-/* the fade is on the pieces, not the whole: an ancestor with opacity would stop the veil's blur
-   from seeing the stage behind it */
 .loading-stage > * {
   transition: opacity 0.4s ease;
 }
@@ -3320,47 +3340,36 @@ html.perform-idle * {
     opacity: 0;
   }
 }
-.ld-veil {
-  position: absolute;
-  inset: 0;
-  background: color-mix(in srgb, var(--canvas) 86%, transparent);
-  -webkit-backdrop-filter: blur(32px) saturate(0.6);
-  backdrop-filter: blur(32px) saturate(0.6);
-}
 .ld-main {
-  position: relative;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  text-align: center;
+  position: absolute;
+  inset: auto 0 0;
+  padding: 0 clamp(18px, 3cqi, 32px) clamp(18px, 3cqi, 30px);
+  color: #fff;
 }
 .ld-now {
   margin: 0;
-  font-family: var(--font-display);
-  font-weight: 400;
-  font-size: clamp(26px, 4.6cqi, 44px);
-  line-height: 1.05;
-  letter-spacing: -0.01em;
-  color: var(--ink);
-}
-/* the line: full stage width, edge to edge, the same band as on the start screen */
-.ld-line {
-  position: relative;
-  width: 100%;
-  height: clamp(56px, 15cqh, 140px);
-  margin: clamp(8px, 3cqh, 28px) 0;
-}
-.ld-line canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+  font-weight: 500;
+  font-size: clamp(22px, 3.2cqi, 40px);
+  line-height: 1.15;
+  letter-spacing: -0.022em;
 }
 .ld-sub {
-  margin: 0;
-  font-size: var(--fs-2);
-  color: var(--ink-3);
+  margin: 4px 0 0;
+  font-size: var(--fs-4);
+}
+.ld-line {
+  height: 2px;
+  margin-top: 14px;
+  border-radius: 1px;
+  overflow: hidden;
+  background: rgb(255 255 255 / 0.28);
+}
+.ld-line span {
+  display: block;
+  height: 100%;
+  background: #fff;
+  transform: scaleX(0);
+  transform-origin: left;
 }
 /* the song is ready but the browser wants a tap before it makes a sound */
 .tap-play {
@@ -3633,7 +3642,7 @@ html.perform-idle * {
   text-decoration: none;
 }
 
-/* ───────── access gate: the start screen's island again, over the same veil ───────── */
+/* ───────── access gate: a panel over a blurred page ───────── */
 .gate-scrim {
   position: fixed;
   inset: 0;

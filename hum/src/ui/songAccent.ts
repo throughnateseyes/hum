@@ -1,20 +1,33 @@
 /**
- * The UI's accent follows the song: it takes the colour of the look that is playing (its palette's
- * accent), tuned so it reads on the panels in the theme on screen, and sets the five accent tokens on
- * <html>. With no song, or a look whose accent is close to a grey, the brand blue in index.css stays.
+ * Hum has no colour of its own: the UI takes its colour from the look on the stage. The accent is the
+ * look's accent, tuned so it reads on the panels in the theme on screen, and the surfaces (the canvas,
+ * the panels, the wells) keep their lightness but lean a little toward the look's ground, so a navy night
+ * and a peach autumn each make their own room. Both are tokens set on <html>. A look with no colour to
+ * speak of leaves the neutrals in index.css.
  *
  * It changes only when the look or the theme does (never per frame), a moment after the change so a
- * pointer passing over looks doesn't flicker the panels, and index.css eases the tokens over 600ms
+ * pointer passing over looks doesn't flicker the panels, and index.css eases the tokens (600ms, the surfaces slower)
  * (they're registered with @property), so the UI warms from one colour to the next as the video moves
  * through its parts. It never touches the stage or a render: those draw from the palette itself.
  */
 import { useStudio } from '../state/store';
 import { useTheme, type ResolvedTheme } from '../state/theme';
 
-const PANEL: Record<ResolvedTheme, string> = { light: '#f7f6f2', dark: '#17171a' };
+const PANEL: Record<ResolvedTheme, string> = { light: '#f6f6f6', dark: '#17171a' };
+/** each surface: how light it is (index.css's own value) and how much of the look's hue it takes (OKLCH chroma) */
+const SURFACES = {
+  '--canvas': { light: ['#ebebeb', 0.011], dark: ['#0e0e10', 0.014] },
+  '--panel': { light: ['#f6f6f6', 0.005], dark: ['#17171a', 0.016] },
+  '--panel-2': { light: ['#f0f0f0', 0.007], dark: ['#1d1d21', 0.018] },
+  '--sel': { light: ['#e3e3e3', 0.012], dark: ['#2a2a2f', 0.022] },
+  '--well': { light: ['#e7e7e7', 0.01], dark: ['#232327', 0.02] },
+  '--well-hover': { light: ['#dfdfdf', 0.013], dark: ['#2a2a2f', 0.022] },
+} as const satisfies Record<string, Record<ResolvedTheme, readonly [string, number]>>;
+/** below this the look's ground is a black, a white or a grey, with no hue worth taking */
+const MIN_GROUND = 0.012;
 /** text in the accent (the next step, a chosen tile) wants this much contrast on the panel */
 const MIN_CONTRAST = 4.5;
-/** below this OKLCH chroma a colour reads as a grey: keep the brand blue */
+/** below this OKLCH chroma a colour reads as a grey: keep the neutral accent */
 const MIN_CHROMA = 0.045;
 const TOKENS = ['--accent', '--accent-soft', '--accent-hover', '--accent-tint', '--on-accent'] as const;
 
@@ -79,7 +92,7 @@ const contrast = (a: RGB, b: RGB) => {
 };
 const mix = (a: RGB, b: RGB, t: number): RGB => a.map((v, i) => v + (b[i] - v) * t) as RGB;
 
-/** the five tokens for a palette accent in a theme, or null to keep the brand blue */
+/** the five tokens for a palette accent in a theme, or null to keep the neutral one */
 export function accentTokens(hex: string | undefined, theme: ResolvedTheme): Record<(typeof TOKENS)[number], string> | null {
   const src = hex ? hexRgb(hex) : null;
   if (!src) return null;
@@ -106,6 +119,22 @@ export function accentTokens(hex: string | undefined, theme: ResolvedTheme): Rec
   };
 }
 
+/** the surfaces for a look in a theme, leaning toward its ground (or its accent, on a plain ground); null for neutral */
+export function surfaceTokens(ground: string, accent: string, theme: ResolvedTheme): Record<keyof typeof SURFACES, string> | null {
+  const g = hexRgb(ground);
+  const a = hexRgb(accent);
+  const [, gc, gh] = g ? oklch(g) : [0, 0, 0];
+  const [, ac, ah] = a ? oklch(a) : [0, 0, 0];
+  if (gc < MIN_GROUND && ac < MIN_CHROMA) return null;
+  const h = gc >= MIN_GROUND ? gh : ah;
+  return Object.fromEntries(
+    Object.entries(SURFACES).map(([k, v]) => {
+      const [base, chroma] = v[theme];
+      return [k, rgbHex(inGamut(oklch(hexRgb(base)!)[0], chroma, h))];
+    }),
+  ) as Record<keyof typeof SURFACES, string>;
+}
+
 /* ── keeping <html> in step ── */
 
 let shown = '';
@@ -114,23 +143,28 @@ let settle: ReturnType<typeof setTimeout> | undefined;
 
 function want(): string {
   const s = useStudio.getState();
-  return `${s.track ? s.palette.accent : ''}|${useTheme.getState().resolved}`;
+  return `${s.palette.accent}|${s.palette.bg}|${useTheme.getState().resolved}`;
 }
 
 function apply() {
   const key = want();
   if (key === shown) return;
   shown = key;
-  const [hex, theme] = key.split('|') as [string, ResolvedTheme];
-  const t = accentTokens(hex || undefined, theme);
+  const [hex, ground, theme] = key.split('|') as [string, string, ResolvedTheme];
+  const t = accentTokens(hex, theme);
+  const g = surfaceTokens(ground, hex, theme);
   const root = document.documentElement;
   for (const k of TOKENS) {
     if (t) root.style.setProperty(k, t[k]);
     else root.style.removeProperty(k);
   }
+  for (const k of Object.keys(SURFACES) as (keyof typeof SURFACES)[]) {
+    if (g) root.style.setProperty(k, g[k]);
+    else root.style.removeProperty(k);
+  }
   // canvases that read the tokens (themeColors.cssVar) cache them; a new key once the ease is over
   clearTimeout(settle);
-  settle = setTimeout(() => (root.dataset.accent = t?.['--accent'] ?? 'brand'), 650);
+  settle = setTimeout(() => (root.dataset.accent = `${t?.['--accent'] ?? 'plain'} ${g?.['--panel'] ?? ''}`), 650);
 }
 
 function schedule(delay: number) {

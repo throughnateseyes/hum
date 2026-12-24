@@ -15,7 +15,7 @@ import { EDGE_EVERY } from './edges';
 import { depthOf, loadDepth, type DepthDevice } from './estimate';
 import { FrameReader, Shrinker, takeTurn } from './frames';
 import { fromByte, toByte, type QuickIn, type QuickOut } from './quick';
-import { keep, keyOfClip, keyOfPhoto, recall, type Reading } from './store';
+import { keep, keyOfClip, keyOfPhoto, recall, type How, type Reading } from './store';
 import { lowered, raised, type SampleIn, type StretchOut } from './stretch';
 import { slid, unslid } from './track';
 import { EYE, type ClipScene, type Slide, type View } from './types';
@@ -45,6 +45,8 @@ export interface ReadOptions {
   onProgress?: (p: ReadProgress) => void;
   /** seconds of the clip to read as soon as the first look is done (as `need` would) */
   stretches?: [number, number][];
+  /** how it was read when the video was made (kept with the project): read the same way, it draws the same */
+  how?: How;
   /** for tests */
   device?: DepthDevice;
 }
@@ -149,19 +151,23 @@ export async function readPhoto(photo: PhotoAsset, opts: ReadOptions = {}): Prom
 /** Take a first look at a clip. What comes back can be asked for more. */
 export async function readClip(asset: Pick<ClipAsset, 'id' | 'url' | 'file' | 'duration'>, opts: ReadOptions = {}): Promise<ClipReader> {
   const key = await keyOfClip(asset.file, asset.duration);
-  const kept = await recall(key, asset.id);
+  const { how } = opts;
+  const had = await recall(key, asset.id);
+  // (a clip read further since then is the same up to there)
+  const kept = had && (!how || how.every((x, i) => x.join() === had.how?.[i]?.join())) ? had : null;
   const r = kept ? new ClipReader(asset, key, kept, opts) : await look(asset, key, opts);
+  if (how && !kept) r.again(how);
   if (opts.stretches?.length) r.need(opts.stretches, { onProgress: opts.onProgress }).catch(() => undefined);
   return r;
 }
 
-async function look(asset: Pick<ClipAsset, 'id' | 'url'>, key: string, opts: ReadOptions): Promise<ClipReader> {
+async function look(asset: Pick<ClipAsset, 'id' | 'url' | 'file'>, key: string, opts: ReadOptions): Promise<ClipReader> {
   const { signal, onProgress: say } = opts;
   await loadDepth({ signal, device: opts.device, onDownload: (frac) => say?.({ stage: 'download', frac }) });
   return takeTurn(async () => {
     const fr = new FrameReader(signal);
     try {
-      await fr.open(asset.url);
+      await fr.open(asset.url, asset.file);
       const { width, height } = fr.shrinker;
       const n = Math.max(1, Math.floor((fr.duration - 0.03) / STEP) + 1);
       const times = Array.from({ length: n }, (_, i) => i * STEP);
@@ -190,7 +196,7 @@ async function look(asset: Pick<ClipAsset, 'id' | 'url'>, key: string, opts: Rea
         scene.maps[i] = quick.maps[k];
         scene.views[i] = toView(quick.views[k], scene.aspect);
       });
-      const reading: Reading = { scene, scale: quick.scale, lift: 0, settled: false, done: times.map(() => false), speed: quick.speed };
+      const reading: Reading = { scene, scale: quick.scale, lift: 0, settled: false, done: times.map(() => false), speed: quick.speed, how: [] };
       const r = new ClipReader(asset, key, reading, opts);
       r.fill();
       void keep(key, reading, looks);
@@ -215,7 +221,7 @@ export class ClipReader {
   private turn: Promise<void> = Promise.resolve();
 
   constructor(
-    private asset: Pick<ClipAsset, 'id' | 'url'>,
+    private asset: Pick<ClipAsset, 'id' | 'url' | 'file'>,
     private key: string,
     private r: Reading,
     private opts: ReadOptions,
@@ -225,6 +231,27 @@ export class ClipReader {
 
   get scene(): ClipScene {
     return this.r.scene;
+  }
+
+  /** the stretches it was read in, in order */
+  get how(): How | undefined {
+    return this.r.how;
+  }
+
+  /** read it in these stretches, before anything asked for from now on */
+  again(how: How) {
+    const signal = this.stop.signal;
+    this.turn = this.turn
+      .then(async () => {
+        for (const [a, b, every] of how) {
+          const device = await loadDepth({ signal, device: this.opts.device });
+          this.scene.step = Math.max(STEP, every * STEP);
+          await takeTurn(() => this.piece(a, Math.min(b, this.scene.times.length - 1), device === 'wasm' ? Math.max(EVERY.wasm, every) : every, signal, () => undefined));
+        }
+      })
+      .catch((err) => {
+        if (!signal.aborted) console.warn('[hum] a clip could not be read again the way it was', err);
+      });
   }
 
   /** are these seconds all read? */
@@ -264,7 +291,7 @@ export class ClipReader {
       if (!want[i] || done[i]) continue;
       let j = i;
       // a gap of a few samples is not worth stopping for
-      for (let k = i; k < n && k < j + 8 && k - i < PIECE; k++) if (want[k] && !done[k]) j = k;
+      for (let k = i; k < n && k < j + 8 && k - i < PIECE && !done[k]; k++) if (want[k]) j = k;
       // too short to tell anything from: take a little more of the clip
       let a = i;
       while (j - a < 8 && (j < n - 1 || a > 0)) {
@@ -308,7 +335,7 @@ export class ClipReader {
     await takeTurn(async () => {
       const fr = new FrameReader(signal);
       try {
-        await fr.open(this.asset.url);
+        await fr.open(this.asset.url, this.asset.file);
         for (const i of want) {
           await fr.at(i * STEP + NUDGE);
           await lookForEdges(scene, i, fr.shrinker, signal);
@@ -328,13 +355,16 @@ export class ClipReader {
     // carry on from the sample before, and meet the sample after
     const first = from > 0 && done[from - 1] && scene.maps[from - 1] ? from - 1 : from;
     const last = to < n - 1 && done[to + 1] && scene.maps[to + 1] ? to + 1 : to;
+    // what was read before stays as it is (a shot already drawn from it must not change): only as far as that is new
+    const met = done.indexOf(true, from);
+    const upto = met >= 0 && met <= to ? met - 1 : to;
     const key = nextKey++;
     const fr = new FrameReader(signal);
     const inScale = (i: number) => Float32Array.from(scene.maps[i]!, (b) => raised(fromByte(b), this.r.lift) * scale.max);
     const fresh = new Set<number>();
     let finished = false;
     try {
-      await fr.open(this.asset.url);
+      await fr.open(this.asset.url, this.asset.file);
       let like: { map: Float32Array; luma: Float32Array } | undefined;
       if (first === from) {
         // the nearest sample already on the clip's scale
@@ -353,11 +383,11 @@ export class ClipReader {
       const maps = new Map<number, Uint8Array>();
       for (let i = first; i <= last; i++) {
         stopIf(signal);
-        const placed = (i === first && first < from) || (i === last && last > to);
+        const placed = (i === first && first < from) || (i === last && last > to) || (i > upto && done[i] && !!scene.maps[i]);
         const want = placed || i === first || (i - first) % every === 0 || i === last;
         const real = await fr.at(i * STEP + NUDGE);
         const t = i > 0 && real <= scene.times[i - 1] ? i * STEP : real;
-        if (i >= from && i <= to) scene.times[i] = t;
+        if (i >= from && i <= upto) scene.times[i] = t;
         const luma = fr.shrinker.luma();
         if (i % EDGE_EVERY === 0 && i >= from && i <= to && !scene.edges?.[i]) waiting.push(lookForEdges(scene, i, fr.shrinker, signal).catch(() => undefined));
         const pic = want && !placed ? await fr.shrinker.picture() : null;
@@ -373,7 +403,7 @@ export class ClipReader {
           const map = placed ? inScale(i) : depth ? (await depth).map : null;
           const p = await desk.ask<{ map: Uint8Array | null; slide: Slide }>({ type: 'push', key, sample: { t, map, luma, soon, placed } }, [], signal);
           slides.set(i, p.slide);
-          if (i < from || i > to) return;
+          if (i < from || i > upto) return;
           scene.slides[i] = p.slide;
           if (p.map) {
             maps.set(i, p.map);
@@ -390,7 +420,8 @@ export class ClipReader {
       await Promise.all(waiting);
       const { out } = await desk.ask<{ out: StretchOut }>({ type: 'finish', key }, [], signal);
       finished = true;
-      this.join(first, from, to, last, out);
+      this.join(first, from, upto, upto < to ? upto + 1 : last, out);
+      this.r.how?.push([from, to, every]);
     } finally {
       if (!finished) desk.tell({ type: 'drop', key });
       fr.close();
@@ -421,10 +452,8 @@ export class ClipReader {
       // a moment of it standing still doesn't undo what the first look saw over the whole clip
       if (to - from >= 25 || scene.camera !== 'ahead') scene.camera = out.camera;
       scene.sure = { ...out.sure };
-    } else {
-      const part = (to - from + 1) / Math.max(1, to - from + 1 + done.filter(Boolean).length);
-      for (const k of ['horizon', 'slide', 'ahead'] as const) scene.sure[k] += (out.sure[k] - scene.sure[k]) * part;
     }
+    // (how sure it is stays as it was found then: a shot must not change because another part of its clip was read)
     const views = out.views.map((v) => toView(v, scene.aspect));
     // a view never jumps where two stretches meet: what they differ by fades away over half a second
     const fade = (at: number, side: 1 | -1) => {

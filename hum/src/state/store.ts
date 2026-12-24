@@ -23,6 +23,7 @@ import { presetToLook, lookToPreset, type LookState } from '../presets/apply';
 import { PRESETS } from '../presets';
 import { loadPlaced, NOTHING, savePlaced, type Placed } from '../arrange/types';
 import { loadDrawParts, saveDrawParts } from '../draw/parts';
+import { GRADE_IDS, type GradeSetting } from '../shot/develop';
 import { cleanGraphics, type GraphicId } from '../shot/graphics';
 import { cleanInks, INK_DEFAULT, type InkColors } from '../shot/inks';
 import { loadSongName, saveSongName, type SongName } from './songName';
@@ -207,6 +208,10 @@ export interface StudioState extends LookState {
   mix: Mix;
   /** clips running slowly glide between their frames (shot/slowmo.ts) */
   smoothSlow: boolean;
+  /** footage and photos are developed: their light and colour put right and matched (state/develop.ts); null: as the video was made */
+  develop: boolean | null;
+  /** the grade over all of them */
+  grade: GradeSetting;
   /** what may not cover the picture, in the whole video (shot/graphics.ts) */
   graphicsOff: GraphicId[];
   /** the colours the drawn and printed finishes use (shot/inks.ts) */
@@ -316,6 +321,8 @@ export function cleanSettings(j: any): Partial<StudioState> {
     pace: j.pace === 'slow' || j.pace === 'fast' || j.pace === 'song' ? (j.pace as Pace) : undefined,
     mix: isMix(j.mix) ? j.mix : undefined,
     smoothSlow: typeof j.smoothSlow === 'boolean' ? j.smoothSlow : undefined,
+    develop: typeof j.develop === 'boolean' ? j.develop : undefined,
+    grade: GRADE_IDS.includes(j.grade as GradeSetting) ? (j.grade as GradeSetting) : undefined,
     graphicsOff: cleanGraphics(j.graphicsOff),
     inkColors: cleanInks(j.inkColors),
     transition: j.transition === 'auto' || isTransitionId(j.transition) ? j.transition : undefined,
@@ -382,6 +389,8 @@ export function settingsOf(s: StudioState) {
     pace: s.pace,
     mix: s.mix,
     smoothSlow: s.smoothSlow,
+    ...(s.develop !== null ? { develop: s.develop } : {}),
+    grade: s.grade,
     graphicsOff: s.graphicsOff,
     inkColors: s.inkColors,
     transition: s.transition,
@@ -594,6 +603,8 @@ export const useStudio = create<StudioState>((set, get) => ({
   pace: persisted.pace ?? 'song',
   mix: persisted.mix ?? 'most',
   smoothSlow: persisted.smoothSlow ?? true,
+  develop: persisted.develop ?? null,
+  grade: persisted.grade ?? 'auto',
   graphicsOff: persisted.graphicsOff ?? [],
   inkColors: persisted.inkColors ?? INK_DEFAULT,
   transition: persisted.transition ?? 'auto',
@@ -760,7 +771,7 @@ export const useStudio = create<StudioState>((set, get) => ({
     set(patch);
     // (a choice being tried on is never saved: tryOn above)
     if (trying) return;
-    if ('aspect' in patch || 'sensitivity' in patch || 'quality' in patch || 'impact' in patch || 'volume' in patch || 'muted' in patch || 'directorOpen' in patch || 'directorHeight' in patch || 'lyricStyle' in patch || 'lyricsOnBoards' in patch || 'lyricFont' in patch || 'typeKit' in patch || 'lyricsAutoSync' in patch || 'hand' in patch || 'popups' in patch || 'windowKind' in patch || 'songColors' in patch || 'pace' in patch || 'mix' in patch || 'smoothSlow' in patch || 'graphicsOff' in patch || 'inkColors' in patch || 'transition' in patch || 'transitionBeats' in patch || 'finish' in patch || 'oneTap' in patch || 'drawOverlay' in patch || 'drawInScene' in patch) persist(get());
+    if ('aspect' in patch || 'sensitivity' in patch || 'quality' in patch || 'impact' in patch || 'volume' in patch || 'muted' in patch || 'directorOpen' in patch || 'directorHeight' in patch || 'lyricStyle' in patch || 'lyricsOnBoards' in patch || 'lyricFont' in patch || 'typeKit' in patch || 'lyricsAutoSync' in patch || 'hand' in patch || 'popups' in patch || 'windowKind' in patch || 'songColors' in patch || 'pace' in patch || 'mix' in patch || 'smoothSlow' in patch || 'develop' in patch || 'grade' in patch || 'graphicsOff' in patch || 'inkColors' in patch || 'transition' in patch || 'transitionBeats' in patch || 'finish' in patch || 'oneTap' in patch || 'drawOverlay' in patch || 'drawInScene' in patch) persist(get());
   },
   setPartPops: (i, level) => {
     const a = get().analysis;

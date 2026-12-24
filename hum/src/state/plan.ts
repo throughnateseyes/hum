@@ -33,7 +33,7 @@ import { seedDemoPlan } from './demoPlans';
 import { carryEdits, putOn, skipPlayingPart } from './flatPlan';
 import { beatOffset } from '../audio/frameDsp';
 import { inMood, moodById, moodFilter, type Mood, type MoodId } from '../presets/moods';
-import { clipCount, mayPlan, mediaReady, photoCount, playsClips } from '../director/footage';
+import { clipCount, mayPlan, mediaReady, photoCount, playsClips, styledClips } from '../director/footage';
 import { curvesFor, curvesNow, feelingNow } from '../director/feeling';
 import type { Art, VideoArt } from '../director/footageArt';
 import { framesNoted } from '../director/footageNotice';
@@ -102,6 +102,8 @@ export interface VideoPlan {
   paint?: string;
   /** what the drawings standing in its shots are about (director/footageArt.ts); where each stands is on `shots` */
   art?: VideoArt;
+  /** its footage is developed (state/develop.ts); missing on videos made before that, which stay as they were */
+  develop?: true;
   /** how much of it is the person's own footage, when that was asked for (director/mix.ts); missing: footage carries it, with a cutaway or two */
   mix?: Mix;
   /** what the song's words feel like, as it was known when the plan was made (src/feeling); a flat plan's is on `flat.src` */
@@ -1016,7 +1018,8 @@ export function localPlan(a: TrackAnalysis, opts: { seed?: number; mood?: MoodId
   // the person's clips (director/footage.ts): with some, footage carries most parts (footageCut, below)
   // and the roles here become the cutaways; without, footage looks don't exist for the plan. Either way
   // no role is ever a footage look.
-  const footage = mediaReady() ? planLooks().filter(playsClips) : [];
+  // (the places clips are shown in are dealt once the song is cut into shots: flatPlan.ts)
+  const footage = mediaReady() ? planLooks().filter(styledClips) : [];
   const ok = (p: Preset) => !playsClips(p) && (!allow || allow(p));
   // rotations may also reach the footage, whatever the mood (plannerWorld)
   const world = allow ? (p: Preset) => allow(p) || footage.includes(p) : undefined;
@@ -1115,6 +1118,7 @@ export function localPlan(a: TrackAnalysis, opts: { seed?: number; mood?: MoodId
     pops,
     interludes,
     rotate,
+    develop: true,
     ...(mix !== 'most' ? { mix } : {}),
   }, a);
   // footage cuts and moves by what each section feels like (src/moments); no footage, nothing changes
@@ -1622,6 +1626,7 @@ export async function requestVideoPlan(a: TrackAnalysis, lyr: Lyrics | null, off
           ? moodDirection(a, mood, picked.map((id) => findLook(id)), r.direction?.type)
           : (r.direction ?? localDirection(a, r.looks.map((id, i) => findLook(id ?? offline.looks[i])), lyricSeed)),
         ...(mood ? { mood: mood.id } : {}),
+        develop: true,
         ...(mix !== 'most' ? { mix } : {}),
       }, a);
     } else reason = r.reason;

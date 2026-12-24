@@ -188,7 +188,8 @@ export class Collage {
       if (fw * fh === 1) k = kind < 0.55 ? 2 : kind < 0.8 ? 3 : 0;
       else if (kind < 0.4) k = 0;
       else if (kind < 0.68) k = 1;
-      else if (kind < 0.84) k = 2;
+      // a big piece shows a picture: bare colour comes in small patches only
+      else if (kind < 0.84) k = 0;
       else k = 4;
       // a strip runs the width of a few columns and is thin
       if (k === 4) {

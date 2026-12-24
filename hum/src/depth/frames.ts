@@ -6,6 +6,7 @@
  *                 depth model) and its brightness (for seeing what moved)
  *   takeTurn      wait until no other clip is being read
  */
+import { decodedLike, type FrameSource } from '../shot/frameSource';
 
 /** the longest side the model's picture is taken at */
 const PICTURE = 1288;
@@ -51,6 +52,8 @@ const sheet = (w: number, h: number, inMemory = false) => {
   c.height = h;
   const g = (inMemory ? c.getContext('2d', { willReadFrequently: true }) : c.getContext('2d'))!;
   g.imageSmoothingQuality = 'high';
+  // a picture takes the last one's place; drawn over it, that one would show through along the edges
+  g.globalCompositeOperation = 'copy';
   return { c, g };
 };
 
@@ -67,7 +70,9 @@ export class Shrinker {
     const k = Math.min(1, (lightOnly ? SMALL * 2 : PICTURE) / Math.max(w, h));
     this.big = sheet(Math.max(2, Math.round(w * k)), Math.max(2, Math.round(h * k)), lightOnly);
     [this.width, this.height] = smallSize(w, h);
-    this.small = sheet(this.width, this.height, lightOnly);
+    // (a canvas read often is moved off the graphics chip sooner or later, and shrinks a little differently
+    // from then on: off it from the start, a picture always gives the same numbers)
+    this.small = sheet(this.width, this.height, true);
   }
 
   take(src: CanvasImageSource) {
@@ -92,7 +97,7 @@ export class Shrinker {
     const k = Math.min(1, FINE / Math.max(W, H));
     const w = Math.max(2, Math.round(W * k));
     const h = Math.max(2, Math.round(H * k));
-    this.fine ??= sheet(w, h);
+    this.fine ??= sheet(w, h, true);
     this.fine.g.drawImage(this.big.c, 0, 0, w, h);
     return { luma: brightness(this.fine.g, w, h), width: w, height: h };
   }
@@ -111,13 +116,16 @@ export class FrameReader {
   private real = 0;
   /** what a seek costs lately, ms: clips with few whole frames decode a long run-up for each */
   private cost = 0;
+  /** the clip decoded in order: the same picture for a second however busy the computer is (a player may be a moment late) */
+  private frames: FrameSource | null = null;
 
   constructor(
     private signal?: AbortSignal,
     private lightOnly = false,
   ) {}
 
-  async open(url: string) {
+  /** `file`: the clip itself, to decode it where that shows what a player does */
+  async open(url: string, file?: Blob) {
     const v = this.v;
     v.muted = true;
     v.playsInline = true;
@@ -128,6 +136,8 @@ export class FrameReader {
     this.duration = v.duration;
     this.aspect = v.videoWidth / Math.max(1, v.videoHeight);
     this.shrinker = new Shrinker(v.videoWidth, v.videoHeight, this.lightOnly);
+    if (file) this.frames = await decodedLike(file, v).catch(() => null);
+    if (this.signal?.aborted) throw gone();
   }
 
   /**
@@ -139,6 +149,9 @@ export class FrameReader {
     const v = this.v;
     if (this.signal?.aborted) throw gone();
     const want = Math.max(0, Math.min(this.duration - 0.02, t));
+    const seen = this.frames ? await this.decoded(want) : null;
+    if (this.signal?.aborted) throw gone();
+    if (seen !== null) return (this.real = Math.abs(seen - want) < 0.2 ? seen : want);
     const ahead = want - v.currentTime;
     if (this.cost > 70 && ahead > 0.005 && ahead < 0.4 && !document.hidden) {
       const got = await this.playTo(want);
@@ -166,6 +179,22 @@ export class FrameReader {
     this.shrinker.take(v);
     this.real = Math.abs(real - want) < 0.2 ? real : want;
     return this.real;
+  }
+
+  /** take the decoded picture of a second; null when it can't be had, and the player is used from then on */
+  private async decoded(want: number): Promise<number | null> {
+    try {
+      const f = await this.frames!.at(want);
+      const at = f.timestamp / 1e6;
+      this.shrinker.take(f);
+      f.close();
+      return at;
+    } catch (err) {
+      if (!this.signal?.aborted) console.warn('[hum] a clip being read could not be decoded; its player is used instead', err);
+      this.frames?.close();
+      this.frames = null;
+      return null;
+    }
   }
 
   /** play up to a second and take the first frame from there on; null if it didn't come, or too much went by */
@@ -204,6 +233,7 @@ export class FrameReader {
   }
 
   close() {
+    this.frames?.close();
     this.v.pause();
     this.v.removeAttribute('src');
     this.v.load();

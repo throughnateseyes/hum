@@ -1,7 +1,6 @@
-/* ───────── the start screen (ui/Welcome.tsx): one headline, one line, one button, in open space ─────────
-   No island: the text sits straight on a veiled stage, centred, with the drawn line (ui/humLine.ts)
-   breathing across the full width between what Hum is and the button that starts it. The demo songs
-   and the access section are quiet text, so a song of your own is the obvious thing to do. */
+/* ───────── the start screen (ui/Welcome.tsx): one of Hum's scenes filling the window, one question ─────────
+   The words sit in the bottom corner, straight on the picture, white over a shade that only darkens the
+   edge they stand on. White is fixed here, not a theme token: the picture is the background, in both themes. */
 
 @keyframes wl-fade {
   from {
@@ -15,14 +14,88 @@
   }
 }
 
-/* the live picture stays behind, blurred and mostly washed out, so the words are what you read. It
-   covers from the first frame: a fade let the look playing behind show for a moment on a phone */
-.wl-veil {
+/* the scene takes the whole window, under the bar */
+.app.bare {
+  --wl-edge: 32px;
+  grid-template-rows: 0 minmax(0, 1fr);
+}
+.app.bare .stage-wrap {
+  padding: 0;
+  background: #0c0d11;
+}
+.app.bare .stage-frame {
+  border-radius: 0;
+  box-shadow: none;
+  outline: none;
+  background: #0c0d11;
+}
+.app.bare .topbar {
+  position: absolute;
+  inset: 0 0 auto;
+  z-index: 30;
+  height: 68px;
+  padding: 0 calc(var(--wl-edge) - 8px) 0 var(--wl-edge);
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+.app.bare .topbar :is(.hum-brand, .src) {
+  pointer-events: auto;
+}
+.app.bare .hum-btn {
+  color: #fff;
+  font-size: 19px;
+}
+.app.bare .hum-btn .hum-caret {
+  color: rgb(255 255 255 / 0.75);
+}
+.app.bare .hum-btn:hover,
+.app.bare .hum-btn.open,
+.app.bare .trackpill:hover,
+.app.bare .trackpill.open {
+  background: rgb(255 255 255 / 0.16);
+}
+/* the other ways to give Hum a song (a mic, a tab), across from the name */
+.app.bare .src {
+  margin-left: auto;
+}
+.app.bare .src .menu {
+  left: auto;
+  right: 0;
+}
+.app.bare .trackpill {
+  padding: 0 8px 0 10px;
+  background: none;
+}
+.app.bare .trackpill :is(.dot, .meta) {
+  display: none;
+}
+.app.bare .trackpill .name {
+  color: #fff;
+  font-size: 14px;
+  font-weight: 400;
+}
+.app.bare .trackpill .caret {
+  color: rgb(255 255 255 / 0.75);
+}
+.app.bare .topbar button:focus-visible,
+.wl-layer button:focus-visible {
+  outline: 2px solid #fff;
+  outline-offset: 2px;
+}
+
+/* dark where the words stand (the bottom, and a little in the top corners), clear everywhere else */
+.wl-shade,
+.ld-shade {
   position: absolute;
   inset: 0;
-  background: color-mix(in srgb, var(--canvas) 86%, transparent);
-  -webkit-backdrop-filter: blur(32px) saturate(0.6);
-  backdrop-filter: blur(32px) saturate(0.6);
+  background:
+    linear-gradient(to top, rgb(0 0 0 / 0.84), rgb(0 0 0 / 0.72) 10%, rgb(0 0 0 / 0.42) 21%, rgb(0 0 0 / 0.12) 36%, transparent 48%),
+    radial-gradient(420px 170px at 0 0, rgb(0 0 0 / 0.6), transparent),
+    radial-gradient(420px 170px at 100% 0, rgb(0 0 0 / 0.6), transparent);
+}
+.empty.wl-layer {
+  padding: 0;
 }
 
 .wl-layer .welcome {
@@ -30,158 +103,137 @@
   pointer-events: auto;
   display: flex;
   flex-direction: column;
-  align-items: center;
   width: 100%;
   height: 100%;
   overflow-y: auto;
   scrollbar-width: none;
-  text-align: center;
-  color: var(--ink);
+  color: #fff;
 }
 .wl-main {
-  flex: 1 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
+  margin-top: auto;
   width: 100%;
-  padding: clamp(16px, 5cqh, 48px) var(--s-5) var(--s-4);
+  padding: 88px var(--wl-edge) 30px;
 }
-/* each piece arrives a beat after the last */
 .wl-main > * {
   animation: wl-in 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
 .wl-main > :nth-child(2) {
-  animation-delay: 0.06s;
-}
-.wl-main > :nth-child(3) {
-  animation: wl-fade 1.2s 0.15s ease-out both;
-}
-.wl-main > :nth-child(4) {
-  animation-delay: 0.2s;
-}
-.wl-main > :nth-child(n + 5) {
-  animation-delay: 0.26s;
+  animation-delay: 0.08s;
 }
 
 .wl-layer .wl-title {
+  display: grid;
   margin: 0;
-  max-width: 14em;
-  font-family: 'Instrument Serif', Georgia, serif;
-  font-weight: 400;
-  font-size: clamp(40px, 8.2cqi, 88px);
-  line-height: 1;
-  letter-spacing: -0.012em;
-  color: var(--ink);
+  font-weight: 500;
+  font-size: clamp(30px, 3.2cqi, 46px);
+  line-height: 1.15;
+  letter-spacing: -0.022em;
   text-wrap: balance;
 }
-.wl-layer .wl-title em {
-  font-style: italic;
-  color: var(--accent);
-  /* the italic leans out of its box: a hair of room so it never touches "like" */
-  padding-right: 0.04em;
+/* a file held over the page: the question becomes the answer */
+.wl-title > span {
+  grid-area: 1 / 1;
+  transition: opacity 0.2s;
 }
-.wl-layer .wl-lede {
-  margin: clamp(10px, 2cqh, 16px) 0 0;
-  max-width: 34em;
-  font-size: 16px;
-  line-height: 1.5;
-  color: var(--ink-2);
-  text-wrap: balance;
+.wl-over,
+.dropzone-over .wl-idle {
+  opacity: 0;
 }
-
-/* the drawn line: full stage width, edge to edge */
-.wl-line {
-  display: block;
-  flex: none;
-  width: calc(100% + 2 * var(--s-5));
-  margin: clamp(4px, 2.5cqh, 24px) calc(-1 * var(--s-5));
-  height: clamp(56px, 15cqh, 140px);
-  position: relative;
+.dropzone-over .wl-over {
+  opacity: 1;
 }
-/* the canvas fills its box and never sizes it, so its pixel size can't feed back into the layout */
-.wl-line canvas {
-  position: absolute;
-  inset: 0;
-  width: 100%;
-  height: 100%;
+/* the screen itself answers, so the page's dashed outline steps aside */
+.dropzone-over:has(.wl-layer .welcome)::after {
+  content: '';
+  border-color: transparent;
+  background: none;
 }
 
-/* your clips beside the song: the optional one first, the button that starts it all last */
+.wl-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: 16px 24px;
+  margin-top: 22px;
+}
 .wl-actions {
   display: flex;
-  flex-wrap: wrap;
   align-items: center;
-  justify-content: center;
   gap: 10px;
 }
-
-/* your clips or photos: a quiet well the same height as the button, never a second primary */
-.wl-media {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  height: 46px;
-  border-radius: 999px;
-  background: var(--well);
-  box-shadow: inset 0 0 0 1px var(--line);
-  transition:
-    background 0.15s,
-    box-shadow 0.15s;
-}
-.wl-media:hover {
-  background: var(--well-hover);
-}
-.wl-media.has {
-  background: var(--panel);
-  box-shadow:
-    inset 0 0 0 1px var(--line),
-    var(--shadow);
-}
-.wl-media-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 9px;
-  height: 100%;
-  padding: 0 20px 0 16px;
+.wl-choose {
+  flex: none;
+  height: 44px;
+  padding: 0 20px;
   border: 0;
-  border-radius: inherit;
+  border-radius: 9px;
+  background: #fff;
+  color: #111;
+  font: inherit;
+  font-size: 15px;
+  font-weight: 600;
+  letter-spacing: -0.005em;
+  cursor: pointer;
+  transition: transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+.wl-choose:active {
+  transform: scale(0.98);
+}
+
+/* plain words you can press: the demos, your clips, the access line */
+.wl-link,
+.wl-media-btn,
+.wl-foot-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  padding: 0 12px;
+  border: 0;
+  border-radius: 9px;
   background: none;
   font: inherit;
-  color: var(--ink);
+  font-size: 15px;
+  color: #fff;
+  white-space: nowrap;
   cursor: pointer;
+  transition: background 0.15s;
 }
-.wl-media.has .wl-media-btn {
-  padding: 0 6px 0 7px;
+.wl-link:hover,
+.wl-media-btn:hover,
+.wl-foot-toggle:hover {
+  background: rgb(255 255 255 / 0.16);
+}
+.wl-side {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  /* the words line up with the edge, not their hover shape */
+  margin-right: -12px;
+}
+.wl-demos {
+  display: flex;
+}
+
+/* your clips or photos, once some are in: what's there, and a way to take them out */
+.wl-media {
+  display: inline-flex;
+  align-items: center;
 }
 .wl-media-btn:disabled {
   cursor: progress;
-}
-.wl-media-btn:focus-visible,
-.wl-media-x:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-}
-.wl-media-btn > svg {
-  flex: none;
-  color: var(--ink-2);
 }
 .wl-media-text {
   display: flex;
   align-items: baseline;
   gap: 6px;
-  white-space: nowrap;
-  font-size: 14px;
 }
 .wl-media-text b {
   font-weight: 600;
 }
-.wl-media-text span {
-  color: var(--ink-3);
-  font-size: var(--fs-2);
-}
 .wl-tiles {
   display: inline-flex;
+  gap: 3px;
   flex: none;
 }
 .wl-tile {
@@ -189,16 +241,11 @@
   place-items: center;
   width: 32px;
   height: 32px;
-  border-radius: 50%;
+  border-radius: 5px;
   overflow: hidden;
-  background: var(--well);
-  box-shadow: 0 0 0 2px var(--panel);
+  background: rgb(255 255 255 / 0.2);
   font-size: 11px;
   font-weight: 600;
-  color: var(--ink-2);
-}
-.wl-tile + .wl-tile {
-  margin-left: -9px;
 }
 .wl-tile img,
 .wl-tile canvas {
@@ -211,157 +258,21 @@
   display: grid;
   place-items: center;
   flex: none;
-  width: 28px;
-  height: 28px;
-  margin-right: 9px;
+  width: 32px;
+  height: 32px;
   border: 0;
-  border-radius: 50%;
+  border-radius: 9px;
   background: none;
-  color: var(--ink-3);
+  color: #fff;
   cursor: pointer;
-  transition:
-    background 0.12s,
-    color 0.12s;
 }
 .wl-media-x:hover {
-  background: var(--well-hover);
-  color: var(--ink);
+  background: rgb(255 255 255 / 0.16);
 }
 
-.wl-choose {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  height: 46px;
-  padding: 0 26px;
-  border: 0;
-  border-radius: 999px;
-  background: var(--accent);
-  color: var(--on-accent);
-  font: inherit;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.005em;
-  cursor: pointer;
-  box-shadow: 0 0 0 0 var(--accent-soft);
-  transition:
-    background 0.15s,
-    transform 0.15s cubic-bezier(0.2, 0.8, 0.2, 1),
-    box-shadow 0.25s;
-}
-.wl-choose:hover {
-  background: var(--accent-hover);
-  transform: translateY(-1px);
-}
-.wl-choose:active {
-  transform: translateY(0) scale(0.98);
-}
-.wl-choose:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 3px;
-}
-
-.wl-hint {
-  display: grid;
-  margin: 12px 0 0;
-  font-size: var(--fs-2);
-  line-height: 1.45;
-  color: var(--ink-3);
-}
-.wl-hint > span {
-  grid-area: 1 / 1;
-  transition: opacity 0.15s;
-}
-.wl-over {
-  opacity: 0;
-  color: var(--accent);
-  font-weight: 600;
-}
-
-/* the demo songs: a quiet row of text links, never a second button */
-.wl-demos {
-  margin: 4px 0 0;
-  font-size: var(--fs-2);
-  line-height: 1.45;
-  color: var(--ink-3);
-}
-.wl-dot {
-  color: var(--ink-3);
-}
-.wl-demo {
-  padding: 0;
-  border: 0;
-  background: none;
-  font: inherit;
-  color: var(--ink-2);
-  text-decoration: underline;
-  text-decoration-color: var(--line-2);
-  text-underline-offset: 3px;
-  cursor: pointer;
-  transition:
-    color 0.12s,
-    text-decoration-color 0.12s;
-}
-.wl-demo:hover {
-  color: var(--ink);
-  text-decoration-color: var(--accent);
-}
-.wl-demo:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 2px;
-  border-radius: 2px;
-}
-
-/* a file held over the page: the line lifts (humLine.ts), the button opens a ring, the hint says let go */
-.dropzone-over .wl-choose {
-  box-shadow: 0 0 0 7px var(--accent-soft);
-}
-.dropzone-over .wl-idle {
-  opacity: 0;
-}
-.dropzone-over .wl-over {
-  opacity: 1;
-}
-/* over the start screen the screen itself answers, so the page's dashed outline steps aside */
-.dropzone-over:has(.wl-layer .welcome)::after {
-  content: '';
-  border-color: transparent;
-  background: none;
-}
-
-/* ── the bottom line: the AI access section (ui/AccessSection.tsx), folded away ── */
+/* ── the AI access section (ui/AccessSection.tsx), folded into one line; it opens upward ── */
 .wl-foot {
-  flex: none;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: var(--s-2);
-  width: 100%;
-  padding: 0 var(--s-4) var(--s-4);
-  font-size: var(--fs-2);
-  color: var(--ink-3);
-  animation: wl-fade 0.6s 0.4s ease-out both;
-}
-.wl-foot-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 4px 6px;
-  border: 0;
-  border-radius: var(--r-sm);
-  background: none;
-  font: inherit;
-  color: var(--ink-3);
-  cursor: pointer;
-  transition: color 0.12s;
-}
-.wl-foot-toggle:hover,
-.wl-foot.open .wl-foot-toggle {
-  color: var(--ink);
-}
-.wl-foot-toggle:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+  position: relative;
 }
 .wl-foot-toggle svg {
   transition: transform 0.2s;
@@ -369,18 +280,26 @@
 .wl-foot.open .wl-foot-toggle svg {
   transform: rotate(180deg);
 }
-.wl-foot-body {
-  width: min(400px, 100%);
+.wl-foot-body,
+.wl-foot > .wl-access:not(.acc-line) {
+  width: min(400px, calc(100cqw - 2 * var(--wl-edge)));
   padding: 14px 16px;
   border-radius: var(--r-lg);
   background: var(--panel);
-  border: 1px solid var(--line);
+  color: var(--ink-2);
+  font-size: var(--fs-3);
   text-align: left;
+  box-shadow: var(--shadow-pop);
+}
+.wl-foot-body {
+  position: absolute;
+  right: 12px;
+  bottom: calc(100% + 4px);
   animation: wl-in 0.25s cubic-bezier(0.2, 0.8, 0.2, 1) both;
 }
-.wl-foot .wl-access {
-  font-size: var(--fs-3);
-  color: var(--ink-2);
+.wl-layer .wl-foot-body button:focus-visible,
+.wl-layer .wl-access:not(.acc-line) button:focus-visible {
+  outline-color: var(--accent);
 }
 /* the line that opened it already says "Claude is off on this site" */
 .wl-foot-body .acc-off .acc-label {
@@ -389,39 +308,28 @@
 .wl-foot-body .acc-note {
   margin: 0;
 }
-/* a saved code, or none needed: the section's own calm line, as quiet as the rest of the foot */
 .wl-foot > .acc-line {
-  justify-content: center;
-  font-size: var(--fs-2);
-  color: var(--ink-3);
+  min-height: 36px;
+  padding: 0 12px;
+  font-size: var(--fs-3);
+  color: #fff;
 }
 .wl-foot > .acc-line .acc-quiet {
   margin-left: 4px;
-}
-/* "Change code" swapped in the field: give it the same ground as the opened section */
-.wl-foot > .wl-access:not(.acc-line) {
-  width: min(400px, 100%);
-  padding: 14px 16px;
-  border-radius: var(--r-lg);
-  background: var(--panel);
-  border: 1px solid var(--line);
-  text-align: left;
+  color: #fff;
 }
 
-/* after a reload, while the saved song comes back: one quiet line instead of the start screen */
+/* after a reload, while the saved song comes back: one line where the question would be */
 .wl-back {
-  position: relative;
+  position: absolute;
+  left: var(--wl-edge, 24px);
+  right: var(--wl-edge, 24px);
+  bottom: 30px;
   display: flex;
   align-items: center;
   gap: 10px;
-  max-width: 100%;
-  padding: 10px 16px;
-  border-radius: 999px;
-  background: var(--panel);
-  border: 1px solid var(--line);
-  box-shadow: var(--shadow);
-  font-size: var(--fs-3);
-  color: var(--ink-2);
+  font-size: 15px;
+  color: #fff;
   animation: wl-fade 0.3s 0.25s ease-out both;
 }
 .wl-back > span:last-child {
@@ -432,74 +340,93 @@
 }
 .wl-back b {
   font-weight: 600;
-  color: var(--ink);
 }
 
-/* a short stage (a small window, a phone): the same screen, closer together */
-@container (max-height: 560px) {
-  .wl-layer .wl-title {
-    font-size: clamp(36px, min(8.2cqi, 11cqh), 72px);
+/* a narrow window or a phone: one thing under another, the song first */
+@container (max-width: 720px) {
+  .wl-row {
+    flex-direction: column;
+    align-items: stretch;
   }
-  .wl-layer .wl-lede {
-    font-size: 15px;
+  .wl-side {
+    align-items: flex-start;
+    margin: 0 0 0 -12px;
   }
-  .wl-choose,
-  .wl-media {
-    height: 42px;
-  }
-}
-@container (max-height: 420px) {
-  .wl-line {
-    height: 44px;
-    margin-block: 4px;
-  }
-  .wl-hint {
-    margin-top: 8px;
+  .wl-foot-body {
+    left: 12px;
+    right: auto;
   }
 }
-/* a narrow stage (a phone): the formats wait for a wider screen */
 @container (max-width: 520px) {
-  .wl-main {
-    padding-inline: var(--s-4);
+  .wl-row {
+    gap: 4px;
   }
-  .wl-line {
-    width: calc(100% + 2 * var(--s-4));
-    margin-inline: calc(-1 * var(--s-4));
-  }
-  .wl-formats {
-    display: none;
-  }
-  /* one above the other, the song last where the thumb is, both the same width */
   .wl-actions {
     flex-direction: column;
     align-items: stretch;
-    width: min(300px, 100%);
+    gap: 4px;
+  }
+  .wl-choose {
+    height: 50px;
+    font-size: 16px;
   }
   .wl-media {
-    justify-content: center;
+    margin-left: -12px;
   }
-  .wl-media.has {
-    justify-content: space-between;
+}
+@media (max-width: 720px) {
+  .app.bare {
+    --wl-edge: 20px;
   }
-  .wl-layer .wl-lede {
-    max-width: 30ch;
-  }
+}
+/* the phone: the picture runs under the notch and the home bar, the words stay clear of them */
+.app.phone.bare {
+  padding: 0;
+}
+.app.phone.bare .topbar.ph-top {
+  position: absolute;
+  height: calc(56px + env(safe-area-inset-top));
+  padding: env(safe-area-inset-top) calc(var(--wl-edge) - 8px + env(safe-area-inset-right)) 0 calc(var(--wl-edge) + env(safe-area-inset-left));
+  border: 0;
+}
+.app.phone.bare .ph-top .src {
+  flex: 0 1 auto;
+}
+.app.phone.bare .ph-top .src .menu {
+  left: auto;
+  right: 0;
+  width: min(300px, calc(100vw - 2 * var(--wl-edge)));
+}
+.app.phone.bare .wl-main {
+  padding-bottom: calc(18px + env(safe-area-inset-bottom));
+  padding-left: calc(var(--wl-edge) + env(safe-area-inset-left));
+  padding-right: calc(var(--wl-edge) + env(safe-area-inset-right));
+}
+.app.phone.land.bare {
+  display: flex;
+}
+.app.phone.land.bare::before {
+  content: none;
+}
+.app.phone.land.bare .center {
+  display: grid;
+  flex: 1;
+}
+.app.phone.land.bare .center > .stage-wrap {
+  grid-area: 1 / 1;
+  padding: 0;
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .wl-veil,
   .wl-back,
   .wl-main > *,
-  .wl-foot,
   .wl-foot-body {
     animation: none;
   }
+  .wl-title > span,
   .wl-choose,
   .wl-foot-toggle svg {
     transition: none;
-  }
-  .wl-choose:hover {
-    transform: none;
   }
 }
 
@@ -557,5 +484,36 @@
 @media (prefers-reduced-motion: reduce) {
   .welcome.wl-gate {
     animation: none;
+  }
+}
+
+/* no video on the start screen yet, so nothing to rate, turn down or take full screen */
+.app.bare .stage-frame > :is(.stage-vol, .taste-hud, .stage-fs) {
+  display: none;
+}
+
+/* a narrow window stacks the studio and scrolls (index.css); the start screen still just fills it */
+@media (max-width: 760px) {
+  .app.bare:not(.phone) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 0 minmax(0, 1fr);
+    grid-template-areas: none;
+    height: 100dvh;
+    min-height: 0;
+  }
+  .app.bare:not(.phone) .center {
+    grid-area: 2 / 1;
+    height: auto;
+    min-height: 0;
+  }
+  .app.bare:not(.phone) .topbar {
+    flex-wrap: nowrap;
+  }
+  .app.bare:not(.phone) .src {
+    flex: 0 1 auto;
+  }
+  .app.bare:not(.phone) .trackpill {
+    width: auto;
   }
 }

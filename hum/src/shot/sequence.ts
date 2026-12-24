@@ -67,6 +67,8 @@ export interface Shot {
   motion?: MotionId;
   /** what the shot is meant to feel like (src/moments): its speed and camera; missing: as ever */
   moment?: MomentId;
+  /** Inside: colour takes most of the picture here */
+  full?: boolean;
   /** Inside: the words that stand in the picture when nothing is sung */
   say?: string;
   /** Inside: a drawing that stands in the picture */

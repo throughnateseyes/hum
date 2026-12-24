@@ -15,14 +15,16 @@
 import * as THREE from 'three';
 import { FULLSCREEN_VERT } from '../core/glsl';
 import type { MotionId } from './motion';
+import { keepSize, rendering, SCALED, sizeOf } from './scale';
 import { clamp01, since } from './time';
 import { unit } from './treatments/common';
 
 /** slots per second of song time, and how many are kept */
 export const RATE = 30;
 export const SLOTS = 16;
-/** the longest side a slot is kept at */
-const MAX_SIDE = 960;
+/** the most pixels a slot holds: live, and in a render (sixteen of them are kept, so 16 GB machines get on with it) */
+const MOST_LIVE = 1280 * 720;
+const MOST = 6e6;
 /** ghosts behind the picture in Echo */
 const GHOSTS = 4;
 /** the most strips Slices cuts */
@@ -33,6 +35,8 @@ precision highp float;
 varying vec2 vUv;
 uniform sampler2D tNow, tG0, tG1, tG2, tG3;
 uniform vec4 uFade;
+uniform vec2 uPer;
+${SCALED}
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 vec3 ghost(vec3 col, vec3 now, sampler2D g, float fade) {
   vec3 c = texture2D(g, vUv).rgb;
@@ -41,7 +45,7 @@ vec3 ghost(vec3 col, vec3 now, sampler2D g, float fade) {
   return mix(col, c, d * fade);
 }
 void main() {
-  vec3 now = texture2D(tNow, vUv).rgb;
+  vec3 now = uPer.x > 0.0 ? scaled(tNow, vUv, uPer) : texture2D(tNow, vUv).rgb;
   vec3 col = now;
   // oldest first, so the newer ghosts sit on the older ones
   col = ghost(col, now, tG3, uFade.w);
@@ -57,21 +61,23 @@ const STRIP = /* glsl */ `
 precision highp float;
 varying vec2 vUv;
 uniform sampler2D tSrc;
+uniform vec2 uPer;
+${SCALED}
 uniform vec4 uBox;
 uniform vec2 uEdge;
 void main() {
   // one strip: inside its box the clip at its own moment, with a dark hairline down its leading edge
   if (vUv.x < uBox.x || vUv.x > uBox.z || vUv.y < uBox.y || vUv.y > uBox.w) discard;
-  vec3 col = texture2D(tSrc, vUv).rgb;
+  vec3 col = uPer.x > 0.0 ? scaled(tSrc, vUv, uPer) : texture2D(tSrc, vUv).rgb;
   float edge = uEdge.x > 0.0 ? step(vUv.x, uBox.x + uEdge.x) : step(vUv.y, uBox.y + uEdge.y);
   gl_FragColor = vec4(mix(col, col * 0.25, edge), 1.0);
 }
 `;
 
-const COPY = /* glsl */ `precision highp float; varying vec2 vUv; uniform sampler2D tMap; void main() { gl_FragColor = vec4(texture2D(tMap, vUv).rgb, 1.0); }`;
+const COPY = /* glsl */ `precision highp float; varying vec2 vUv; uniform sampler2D tMap; uniform vec2 uPer; ${SCALED} void main() { gl_FragColor = vec4(uPer.x > 0.0 ? scaled(tMap, vUv, uPer) : texture2D(tMap, vUv).rgb, 1.0); }`;
 
 interface Slot {
-  rt: THREE.WebGLRenderTarget;
+  rt: THREE.WebGLRenderTarget | null;
   /** the tick it holds (-1: nothing), and which shot it belongs to */
   tick: number;
   key: string;
@@ -89,6 +95,8 @@ export interface RingFrame {
   clipAspect: number;
   frameAspect: number;
   zoom: number;
+  /** the middle of what the frame shows, in the clip (missing: the clip's own middle) */
+  mid?: { x: number; y: number };
 }
 
 export class FrameRing {
@@ -100,14 +108,15 @@ export class FrameRing {
   private readonly copyMat: THREE.ShaderMaterial;
   private readonly echoMat: THREE.ShaderMaterial;
   private readonly stripMat: THREE.ShaderMaterial;
+  private aspect = 0;
   private w = 0;
   private h = 0;
 
   constructor(private readonly renderer: THREE.WebGLRenderer) {
     const mat = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false });
-    this.copyMat = mat(COPY, { tMap: { value: null } });
-    this.echoMat = mat(ECHO, { tNow: { value: null }, tG0: { value: null }, tG1: { value: null }, tG2: { value: null }, tG3: { value: null }, uFade: { value: new THREE.Vector4() } });
-    this.stripMat = mat(STRIP, { tSrc: { value: null }, uBox: { value: new THREE.Vector4() }, uEdge: { value: new THREE.Vector2() } });
+    this.copyMat = mat(COPY, { tMap: { value: null }, uPer: { value: new THREE.Vector2() } });
+    this.echoMat = mat(ECHO, { tNow: { value: null }, tG0: { value: null }, tG1: { value: null }, tG2: { value: null }, tG3: { value: null }, uFade: { value: new THREE.Vector4() }, uPer: { value: new THREE.Vector2() } });
+    this.stripMat = mat(STRIP, { tSrc: { value: null }, uBox: { value: new THREE.Vector4() }, uEdge: { value: new THREE.Vector2() }, uPer: { value: new THREE.Vector2() } });
     this.mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.copyMat);
     this.mesh.frustumCulled = false;
     this.scene.add(this.mesh);
@@ -118,17 +127,36 @@ export class FrameRing {
     return this.out?.texture ?? null;
   }
 
-  /** size the slots for a clip of this shape; a new shape empties the ring */
-  fit(aspect: number, side = MAX_SIDE) {
-    const w = Math.max(2, Math.round(aspect >= 1 ? side : side * aspect));
-    const h = Math.max(2, Math.round(aspect >= 1 ? side / aspect : side));
-    if (w === this.w && h === this.h) return;
+  /** a clip of this shape is coming; a new shape empties the ring */
+  fit(aspect: number) {
+    if (Math.abs(aspect - this.aspect) < 1e-6) return;
     this.dispose();
+    this.aspect = aspect;
+  }
+
+  /** size the slots for this clip and the picture being made (the first time it is copied) */
+  private open(tex: THREE.Texture) {
+    const [sw, sh] = sizeOf(tex);
+    if (!sw || !sh) return;
+    const [w, h] = keepSize(this.renderer, sw, sh, rendering() ? MOST : MOST_LIVE);
+    if (w === this.w && h === this.h) return;
+    for (const s of this.slots) s.rt?.dispose();
+    this.out?.dispose();
     this.w = w;
     this.h = h;
-    const make = () => new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
-    this.slots = Array.from({ length: SLOTS }, () => ({ rt: make(), tick: -1, key: '' }));
-    this.out = make();
+    this.slots = Array.from({ length: SLOTS }, () => ({ rt: null, tick: -1, key: '' }));
+    this.out = this.make();
+  }
+
+  private make() {
+    return new THREE.WebGLRenderTarget(this.w, this.h, { depthBuffer: false, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter, generateMipmaps: false });
+  }
+
+  /** how a picture is read into the ring's size: as it is, or resized properly */
+  private per(tex: THREE.Texture, m: THREE.ShaderMaterial) {
+    const [w, h] = sizeOf(tex);
+    const same = !w || (w === this.w && h === this.h);
+    (m.uniforms.uPer.value as THREE.Vector2).set(same ? 0 : w / this.w, same ? 0 : h / this.h);
   }
 
   private draw(m: THREE.ShaderMaterial, target: THREE.WebGLRenderTarget) {
@@ -144,10 +172,13 @@ export class FrameRing {
 
   /** put the clip as it is now into the slot of `tick` */
   capture(tex: THREE.Texture, tick: number, key: string) {
+    this.open(tex);
     if (!this.slots.length) return;
     const s = this.slots[((tick % SLOTS) + SLOTS) % SLOTS];
+    s.rt ??= this.make();
     const was = this.renderer.getRenderTarget();
     this.copyMat.uniforms.tMap.value = tex;
+    this.per(tex, this.copyMat);
     this.draw(this.copyMat, s.rt);
     this.renderer.setRenderTarget(was);
     s.tick = tick;
@@ -156,7 +187,7 @@ export class FrameRing {
 
   /** the slot holding `tick`, else the newest one at or before it, else null (use the clip) */
   private at(tick: number, key: string, newest: number): THREE.Texture | null {
-    for (let k = tick; k <= newest; k++) if (this.has(k, key)) return this.slots[((k % SLOTS) + SLOTS) % SLOTS].rt.texture;
+    for (let k = tick; k <= newest; k++) if (this.has(k, key)) return this.slots[((k % SLOTS) + SLOTS) % SLOTS].rt?.texture ?? null;
     return null;
   }
 
@@ -175,6 +206,7 @@ export class FrameRing {
     if (motion === 'echo') {
       const u = this.echoMat.uniforms;
       u.tNow.value = now;
+      this.per(now, this.echoMat);
       const fades = [0.8, 0.6, 0.42, 0.26];
       ['tG0', 'tG1', 'tG2', 'tG3'].forEach((name, i) => {
         u[name].value = this.at(tick - offs[i + 1], key, tick) ?? now;
@@ -186,18 +218,23 @@ export class FrameRing {
       const n = offs.length;
       const across = stripsAcross(f);
       const seen = seenShare(f.clipAspect, f.frameAspect, across, f.zoom);
-      const lo = 0.5 - seen / 2;
+      const lo = Math.min(1 - seen, Math.max(0, (across ? (f.mid?.x ?? 0.5) : (f.mid?.y ?? 0.5)) - seen / 2));
       const u = this.stripMat.uniforms;
       const edge = u.uEdge.value as THREE.Vector2;
-      this.renderer.setRenderTarget(this.out);
+      const hair = 1.5 / 960;
+      // (the app's renderer wipes the picture before each draw: only the last strip was ever left)
+      const autoClear = this.renderer.autoClear;
+      this.renderer.autoClear = false;
       for (let i = 0; i < n; i++) {
         u.tSrc.value = i === 0 ? now : (this.at(tick - offs[i], key, tick) ?? now);
+        this.per(u.tSrc.value as THREE.Texture, this.stripMat);
         const a = i === 0 ? 0 : lo + (seen * i) / n;
         const b = i === n - 1 ? 1 : lo + (seen * (i + 1)) / n;
         (u.uBox.value as THREE.Vector4).set(across ? a : 0, across ? 0 : a, across ? b : 1, across ? 1 : b);
-        edge.set(across && i > 0 ? 1.5 / this.w : 0, !across && i > 0 ? 1.5 / this.h : 0);
+        edge.set(across && i > 0 ? hair / Math.min(1, f.clipAspect) : 0, !across && i > 0 ? hair * Math.max(1, f.clipAspect) : 0);
         this.draw(this.stripMat, this.out);
       }
+      this.renderer.autoClear = autoClear;
     }
     this.renderer.setRenderTarget(was);
     return this.out.texture;
@@ -205,7 +242,7 @@ export class FrameRing {
 
   /** draw every material once (compiles them ahead of the first cut) */
   warm(tex: THREE.Texture) {
-    this.fit(16 / 9, 32);
+    this.fit(16 / 9);
     const f: RingFrame = { t: 1, beat: 0.5, kicks: [], loud: 0.5, layout: 1, clipAspect: 16 / 9, frameAspect: 9 / 16, zoom: 1 };
     this.capture(tex, 30, 'warm');
     this.compose('echo', f, tex, 'warm');
@@ -213,11 +250,11 @@ export class FrameRing {
   }
 
   dispose() {
-    for (const s of this.slots) s.rt.dispose();
+    for (const s of this.slots) s.rt?.dispose();
     this.slots = [];
     this.out?.dispose();
     this.out = null;
-    this.w = this.h = 0;
+    this.w = this.h = this.aspect = 0;
   }
 
   release() {

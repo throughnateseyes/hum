@@ -16,6 +16,7 @@ import { recallNotes, bringNotes } from '../director/media';
 import { bringFeeling } from '../director/feeling';
 import { drawOpen } from '../draw/session';
 import { download } from '../render/recorder';
+import { tellHow } from '../inside/readings';
 import { getScene, registerScene } from '../scenes';
 import { makeCustomShaderScene } from '../scenes/custom';
 import { loadPhoto } from '../scenes/photo/loadPhoto';
@@ -124,7 +125,7 @@ function readLink(): Link | null {
 
 /* ───────── following what the person changes ───────── */
 
-const WATCH = ['plan', 'planOn', 'partPops', 'partHand', 'partWords', 'partShot', 'soloShot', 'tweaks', 'drawParts', 'songName', 'placed', 'text', 'lyrics', 'drawings', 'drawTrash', 'clips', 'photos', 'analysis', 'aspect', 'sensitivity', 'impact', 'lyricStyle', 'lyricsOnBoards', 'lyricFont', 'typeKit', 'hand', 'popups', 'windowKind', 'songColors', 'pace', 'mix', 'smoothSlow', 'graphicsOff', 'inkColors', 'transition', 'transitionBeats', 'finish', 'drawOverlay', 'drawInScene'] as const satisfies readonly (keyof StudioState)[];
+const WATCH = ['plan', 'planOn', 'partPops', 'partHand', 'partWords', 'partShot', 'soloShot', 'tweaks', 'drawParts', 'songName', 'placed', 'text', 'lyrics', 'drawings', 'drawTrash', 'clips', 'photos', 'analysis', 'aspect', 'sensitivity', 'impact', 'lyricStyle', 'lyricsOnBoards', 'lyricFont', 'typeKit', 'hand', 'popups', 'windowKind', 'songColors', 'pace', 'mix', 'smoothSlow', 'develop', 'grade', 'graphicsOff', 'inkColors', 'transition', 'transitionBeats', 'finish', 'drawOverlay', 'drawInScene'] as const satisfies readonly (keyof StudioState)[];
 
 useStudio.subscribe((s, prev) => {
   if (opening) return;
@@ -433,6 +434,7 @@ async function openWith(read: Read, where: { place: 'folder' | 'file' | null; di
     for (const [i, c] of f.clips.slice(0, MAX_CLIPS).entries()) {
       step('Opening the clips', 0.1 + (0.4 * i) / f.clips.length);
       const b = await blobOf(c.file);
+      if (c.how) tellHow(c.id, c.how);
       if (b) clips.push(clipFrom(c, b));
     }
     const photos: PhotoAsset[] = [];
@@ -468,7 +470,7 @@ async function openWith(read: Read, where: { place: 'folder' | 'file' | null; di
     for (const p of s0.photos) if (!p.builtin) s0.removePhoto(p.id);
     useStudio.setState((s) => ({ clips, photos: [...s.photos, ...photos] }));
     const set = Object.fromEntries(Object.entries(cleanSettings(f.settings)).filter(([, v]) => v !== undefined));
-    s0.set({ finish: 'hand', finishPicked: false, lyricStyle: 'auto', lyricStylePicked: false, hand: HAND_DEFAULT, graphicsOff: [], inkColors: INK_DEFAULT, ...set });
+    s0.set({ finish: 'hand', finishPicked: false, lyricStyle: 'auto', lyricStylePicked: false, hand: HAND_DEFAULT, graphicsOff: [], inkColors: INK_DEFAULT, grade: 'auto', develop: f.video.plan || set.grade ? null : false, ...set });
     await bringNotes(f.notes);
     bringDrawings(f);
     bringFeeling(f.lyrics.lyrics, f.feeling);

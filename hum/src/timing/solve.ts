@@ -13,6 +13,7 @@
  *
  * Pure: the same song, cut and clips always give the same answer.
  */
+import { clearParts, hiddenIn, stayClear, stayIn } from '../log/stay';
 import type { MediaNotes, PartShot, TrackAnalysis } from '../core/types';
 import type { Curves } from '../feeling';
 import { dropAt, isMoment, type MomentId } from '../moments';
@@ -38,6 +39,8 @@ export interface TimedPart {
   /** the clips it may show instead (none: the one it has) */
   free?: string[];
   wanted?: Wanted;
+  /** Hum chose its second, not Claude: it may start elsewhere, where the clip shows it better */
+  dealt?: boolean;
   /** its clip and second are the person's: they are cut around, never changed */
   fixed?: boolean;
 }
@@ -47,7 +50,7 @@ export interface TimingInput {
   analysis: TrackAnalysis;
   parts: TimedPart[];
   /** a clip's length (s), how it moves (null: not read), what was seen in it */
-  clipOf: (id: string) => { length: number; motion: ClipMotion | null; notes?: MediaNotes };
+  clipOf: (id: string) => { length: number; motion: ClipMotion | null; notes?: MediaNotes; takes?: MediaNotes['takes']; blocked?: [number, number][] };
   feel: Curves | null;
   /** how well a clip suits a moment, from what was seen in it (0 when it wasn't) */
   fits?: (n: MediaNotes, m: MomentId) => number;
@@ -183,24 +186,36 @@ function optionsOf(i: number, p: TimedPart, o: TimingInput): Option[] {
   const m: MomentId = isMoment(shot.moment) ? shot.moment : 'drift';
   const still = first.motion === 'reverse' || first.motion === 'stutter';
   const accents = p.fixed || still ? [] : accentsOf(o.analysis, i, seq, m, o.feel);
+  const opens = i === 0 || dropAt(o.analysis, o.analysis.sections[i].start) >= 0.3;
   const ids = p.fixed || !p.free?.length ? [p.clip] : p.free;
   const out: Option[] = [];
   const spans = new Map<string, { before: number; after: number }>();
   for (const id of ids) {
-    const { length, motion, notes } = o.clipOf(id);
+    const { length, motion, notes, takes = notes?.takes, blocked } = o.clipOf(id);
     const usable = Math.max(0.5, length - 0.25);
     const base = p.free?.length && notes && o.fits ? -0.8 * o.fits(notes, m) : 0;
     const need = footageNeed(seq, first);
+    const ours = !!p.dealt || !!p.free?.length;
+    // something in front of the lens spoils a shot, unless Claude chose that second knowing it
+    const known = ours || first.clipFrom === undefined || id !== p.clip ? 0 : hiddenIn(blocked, first.clipFrom, need, opens);
+    const hides = (from: number, to: number) => 2.2 * clamp01((hiddenIn(blocked, from, to - from, opens) - known) / 0.6);
     const start = (from: number, cost: number) => {
-      const f = Math.max(0.05, Math.min(from, usable - need));
+      const near = Math.max(0.05, Math.min(from, usable - need));
+      // moved as little as keeps it inside one of the clip's own shots (and out from behind whatever passes)
+      const f = !takes?.length ? near : ours && blocked ? (stayClear(takes, blocked, near, need, opens) ?? near) : takes.length > 1 ? (stayIn(takes, near, need) ?? near) : near;
       const to = Math.min(usable, f + need);
       // a picture that does nothing in a part that should move (and the other way about)
       const busy = motion ? over(motion, f, to, (k) => motion.act[k]) : 0.4;
       const e = o.analysis.sections[i].energy;
-      out.push({ clip: id, hit: null, from: f, to, cost: base + cost + torn(motion, f, to) + 0.3 * Math.abs(busy - clamp01(e)), big: false });
+      out.push({ clip: id, hit: null, from: f, to, cost: base + cost + torn(motion, f, to) + hides(f, to) + 0.3 * Math.abs(busy - clamp01(e)), big: false });
+      return f;
     };
-    if (id === p.clip && first.clipFrom !== undefined) start(first.clipFrom, 0);
+    const put = id === p.clip && first.clipFrom !== undefined ? start(first.clipFrom, 0) : undefined;
     if (p.fixed) continue;
+    // where parts of it are blocked, its other clear stretches will do as well (or every part would land on the same one)
+    if (p.dealt && blocked && put !== undefined)
+      for (const t of takes ?? [])
+        for (const c of clearParts(blocked, t.from, t.to, need)) for (let k = 0; k < 4 && c.from + 0.05 + k * 1.8 + need < c.to; k++) start(c.from + 0.05 + k * 1.8, 0.05);
     if (p.free?.length) {
       const ins = notes?.ins.length ? notes.ins.map((x) => x.at) : [0.05, usable * 0.34, usable * 0.67];
       ins.forEach((at, k) => start(at, notes?.ins.length ? 0.04 * k : 0.05));
@@ -234,7 +249,7 @@ function optionsOf(i: number, p: TimedPart, o: TimingInput): Option[] {
           hit: { clip: r3(e.at), on: r3(acc.on), ramp },
           from,
           to,
-          cost: base - gain - asked + off + (1 - k) * 0.9 + (bent ? 0.14 : 0.02) + torn(motion, from, to) + 0.3 * Math.abs(busy - clamp01(o.analysis.sections[i].energy)),
+          cost: base - gain - asked + off + (1 - k) * 0.9 + (bent ? 0.14 : 0.02) + torn(motion, from, to) + hides(from, to) + 0.3 * Math.abs(busy - clamp01(o.analysis.sections[i].energy)),
           big: bent && ramp !== 'sink',
         });
       }

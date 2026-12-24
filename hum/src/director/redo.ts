@@ -20,7 +20,7 @@ import { useAccessGate } from './access';
 import { allChoices, endPreview, type Choice } from './choices';
 import { requestStep } from './client';
 import { cutBody, readShot, withTiming } from './footageDirector';
-import { playsClips } from './footage';
+import { styledClips } from './footage';
 import { readClips, timeCut } from './footageTiming';
 import { notesOf, recallNotes } from './media';
 import { laidAt, partNow, playingVideo, type PartNow, type Playing } from './partNow';
@@ -114,7 +114,7 @@ async function ask(v: Playing, parts: number[], wish: string, signal: AbortSigna
   say(parts.length > 1 ? 'Choosing the parts again' : 'Choosing the part again');
   const a = v.analysis;
   // the video as it plays: what the run dealt is written down, so every part says what it shows
-  const told: VideoPlan = { ...v.plan, shots: a.sections.map((_, i) => (playsClips(v.plan.looks[i] ? findLook(v.plan.looks[i]!) : undefined) ? partNow(v, i).shot : null)) };
+  const told: VideoPlan = { ...v.plan, shots: a.sections.map((_, i) => (styledClips(v.plan.looks[i] ? findLook(v.plan.looks[i]!) : undefined) ? partNow(v, i).shot : null)) };
   const { body, seen } = cutBody({ plan: told, analysis: a, hand: null, kept: a.sections.map((_, i) => !parts.includes(i)) }, null, s.lyrics, wish, (i) => now.get(i)?.shot ?? null);
   if (!seen.length && footage.length) return none('Claude hasn’t seen your footage yet.');
   const kept = a.sections.flatMap((_, i) => (v.plan.kept?.[i] && !parts.includes(i) ? [i] : []));

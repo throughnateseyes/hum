@@ -29,6 +29,7 @@ import { audioEngine } from '../audio/engine';
 import { finishName, isFinishId } from '../core/direction';
 import { TRANSITIONS } from '../core/transitionList';
 import type { PartShot, TrackAnalysis } from '../core/types';
+import { GRADE_NAMES } from '../shot/develop';
 import { STYLE_NAMES } from '../shot/styles';
 import { findLook, partNames, sectionNames, type VideoPlan } from './plan';
 import { duringRecut, keepPlan, originalOf } from './planCache';
@@ -71,6 +72,8 @@ const FIELDS = [
   'placed',
   'drawOverlay',
   'smoothSlow',
+  'develop',
+  'grade',
   'graphicsOff',
   'inkColors',
 ] as const satisfies readonly (keyof StudioState)[];
@@ -418,6 +421,8 @@ function describe(a: Values, b: Values): string {
   if (a.drawTrash !== b.drawTrash) out.push(b.drawTrash.length > a.drawTrash.length ? (b.drawTrash.length - a.drawTrash.length > 1 ? 'deleted drawings' : 'deleted a drawing') : 'brought back a drawing');
   if (a.drawParts !== b.drawParts) out.push('the drawings in a part');
   if (a.placed !== b.placed && a.partPops === b.partPops && !out.length) out.push(placedLabel(a.placed, b.placed));
+  if (a.develop !== b.develop) out.push(b.develop === false ? 'Footage as filmed' : 'Balanced footage');
+  if (a.grade !== b.grade) out.push(`Grade: ${GRADE_NAMES[b.grade]}`);
   if (a.smoothSlow !== b.smoothSlow) out.push(`Smooth slow motion ${b.smoothSlow ? 'on' : 'off'}`);
   if (a.inkColors !== b.inkColors) out.push('ink colours');
   if (a.graphicsOff !== b.graphicsOff) out.push('what may cover the picture');

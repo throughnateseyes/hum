@@ -6,7 +6,7 @@
 import * as THREE from 'three';
 import { Cells } from './cells';
 import { Collage } from './collage';
-import { Quad, type TreatFrame } from './common';
+import { Quad, subjectAt, type TreatFrame } from './common';
 import type { TreatmentId } from './index';
 import { Mosh, type MoshPlan } from './mosh';
 import { Readout } from './readout';
@@ -56,6 +56,8 @@ export class TreatPass {
     (u.uRes.value as THREE.Vector2).set(this.width, this.height);
     u.uFlash.value = f.flash;
     (u.uPaper.value as THREE.Color).set(f.scheme.paper);
+    const at = subjectAt(f);
+    (u.uFocus.value as THREE.Vector2).set(at.x, at.y);
   }
 
   /** break the bed down into `target` */

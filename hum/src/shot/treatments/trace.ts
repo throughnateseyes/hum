@@ -383,8 +383,8 @@ export class Trace {
       let cy = 0.5;
       if (focus >= 0) [cx, cy] = anchorsOf(src)[focus];
       else if (i === 0) {
-        cx = f.focus.x;
-        cy = f.focus.y;
+        cx = (f.aim ?? f.focus).x;
+        cy = (f.aim ?? f.focus).y;
       }
       const dx = (unit(f.layout, bar, i, 19) - 0.5) * 0.03 * into;
       cx = Math.min(1 - cw / 2, Math.max(cw / 2, cx + dx));

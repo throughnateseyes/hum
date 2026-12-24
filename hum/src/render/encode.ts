@@ -5,7 +5,9 @@
 import { Mp4Muxer } from './mp4';
 
 const AUDIO_RATE = 48000;
-const AUDIO_BITRATE = 192_000;
+/** the sound's bitrate: the first of these the browser can write (some stop at 192) */
+const AUDIO_BITRATES = [256_000, 192_000];
+let audioBitrate = AUDIO_BITRATES[0];
 /** a short fade in and out so the cut doesn't click (as the live clip export does) */
 const FADE_IN = 0.04;
 const FADE_OUT = 0.35;
@@ -21,11 +23,18 @@ const LEVELS: { id: number; fs: number; mbps: number; br: number }[] = [
   { id: 0x34, fs: 36864, mbps: 2073600, br: 300e6 },
 ];
 
-/** about 18 Mbps for 1080p at 30 fps, scaled by the picture's area and a little more for 60 fps */
+/**
+ * 24 Mbps for 1080p at 30 fps, about 51 for 4K, and a third more for 60 fps. Measured on busy street footage
+ * against the frames that went in: at 18 fine movement went soft (VMAF 95, its worst frames 91), at 28 it
+ * was as good as it gets (98). A larger picture needs less for each pixel.
+ */
 export function videoBitrate(w: number, h: number, fps: number): number {
-  const v = 18e6 * ((w * h) / (1920 * 1080)) * (fps > 30 ? 1.35 : 1);
-  return Math.round(Math.min(28e6, Math.max(6e6, v)));
+  const v = 24e6 * ((w * h) / (1920 * 1080)) ** 0.55 * (fps > 30 ? 1.35 : 1);
+  return Math.round(Math.max(8e6, v));
 }
+
+/** about how large a file comes out, in bytes */
+export const fileSize = (w: number, h: number, fps: number, seconds: number): number => ((videoBitrate(w, h, fps) + audioBitrate) / 8) * seconds;
 
 /** the smallest H.264 level that fits this size, frame rate and bitrate */
 export function avcLevel(w: number, h: number, fps: number, bitrate: number): number {
@@ -73,15 +82,20 @@ export async function videoConfig(w: number, h: number, fps: number): Promise<Vi
 }
 
 export function audioConfig(): AudioEncoderConfig {
-  return { codec: 'mp4a.40.2', sampleRate: AUDIO_RATE, numberOfChannels: 2, bitrate: AUDIO_BITRATE };
+  return { codec: 'mp4a.40.2', sampleRate: AUDIO_RATE, numberOfChannels: 2, bitrate: audioBitrate };
 }
 
 /** Can this browser make videos without playing them (H.264 + AAC through WebCodecs)? Null when yes, else why not. */
 export async function offlineBlocker(): Promise<string | null> {
   if (typeof VideoEncoder === 'undefined' || typeof AudioEncoder === 'undefined' || typeof VideoFrame === 'undefined') return "This browser can't encode video by itself (no WebCodecs).";
   try {
-    const a = await AudioEncoder.isConfigSupported(audioConfig());
-    if (!a.supported) return "This browser can't write AAC sound.";
+    let can = false;
+    for (const rate of AUDIO_BITRATES) {
+      audioBitrate = rate;
+      can = !!(await AudioEncoder.isConfigSupported(audioConfig())).supported;
+      if (can) break;
+    }
+    if (!can) return "This browser can't write AAC sound.";
   } catch {
     return "This browser can't write AAC sound.";
   }
@@ -99,24 +113,57 @@ export interface EncodedAudio {
   length: number;
 }
 
+/**
+ * Fill `out` (48 kHz) with a song kept at another rate, from its sample `s0` on. Each new sample counts 32 of the
+ * old ones (a windowed sinc): a straight line between two of them dulls everything above about 8 kHz.
+ */
+function resample(ch: Float32Array, s0: number, rate: number, out: Float32Array) {
+  const HALF = 16;
+  const gcd = (a: number, b: number): number => (b ? gcd(b, a % b) : a);
+  const g = gcd(Math.round(rate), AUDIO_RATE);
+  // the new samples fall on this many different places between two old ones, over and over
+  const places = AUDIO_RATE / g;
+  const step = Math.round(rate) / g;
+  const cut = Math.min(1, AUDIO_RATE / rate) * 0.97;
+  const taps = new Float32Array(places * HALF * 2);
+  for (let p = 0; p < places; p++) {
+    let sum = 0;
+    for (let k = 0; k < HALF * 2; k++) {
+      const x = k - HALF + 1 - p / places;
+      const w = Math.abs(x) >= HALF ? 0 : 0.42 + 0.5 * Math.cos((Math.PI * x) / HALF) + 0.08 * Math.cos((2 * Math.PI * x) / HALF);
+      const v = w * (x === 0 ? cut : Math.sin(Math.PI * cut * x) / (Math.PI * x));
+      taps[p * HALF * 2 + k] = v;
+      sum += v;
+    }
+    for (let k = 0; k < HALF * 2; k++) taps[p * HALF * 2 + k] /= sum;
+  }
+  let at = s0 - HALF + 1;
+  let p = 0;
+  for (let i = 0; i < out.length; i++) {
+    let v = 0;
+    const row = p * HALF * 2;
+    const from = Math.max(0, -at);
+    const to = Math.min(HALF * 2, ch.length - at);
+    for (let k = from; k < to; k++) v += ch[at + k] * taps[row + k];
+    out[i] = v;
+    p += step;
+    while (p >= places) {
+      p -= places;
+      at++;
+    }
+  }
+}
+
 /** the song from `start` to `end` (s) at 48 kHz stereo, with the fades */
 export function sliceSong(buf: { channels: Float32Array[]; sampleRate: number }, start: number, end: number): Float32Array[] {
   const n = Math.max(1, Math.round((end - start) * AUDIO_RATE));
   const src = buf.channels;
-  const ratio = buf.sampleRate / AUDIO_RATE;
   const out = [new Float32Array(n), new Float32Array(n)];
+  const s0 = Math.round(start * buf.sampleRate);
   for (let c = 0; c < 2; c++) {
     const ch = src[Math.min(c, src.length - 1)];
-    const o = out[c];
-    const s0 = start * buf.sampleRate;
-    for (let i = 0; i < n; i++) {
-      const x = s0 + i * ratio;
-      const j = Math.floor(x);
-      const f = x - j;
-      const a = j >= 0 && j < ch.length ? ch[j] : 0;
-      const b = j + 1 >= 0 && j + 1 < ch.length ? ch[j + 1] : 0;
-      o[i] = ratio === 1 ? a : a + (b - a) * f;
-    }
+    if (buf.sampleRate === AUDIO_RATE) out[c].set(ch.subarray(Math.min(ch.length, s0), Math.min(ch.length, s0 + n)));
+    else resample(ch, s0, buf.sampleRate, out[c]);
   }
   const fi = Math.round(FADE_IN * AUDIO_RATE);
   const fo = Math.min(n, Math.round(FADE_OUT * AUDIO_RATE));
@@ -213,6 +260,82 @@ function toBytes(d: AllowSharedBufferSource): Uint8Array {
 }
 
 /**
+ * The stream's own colour note made to say what the file's says (BT.709 throughout). Browsers note the light curve
+ * of the canvas (sRGB) inside the stream, and a player or a site that goes by the stream and not by the file would
+ * shift the colours a little. The note is one byte in the stream description; anything unexpected is left alone.
+ */
+export function tagged(avcC: Uint8Array): Uint8Array {
+  try {
+    const at = 8;
+    const len = (avcC[6] << 8) | avcC[7];
+    if ((avcC[5] & 31) !== 1 || (avcC[at] & 31) !== 7) return avcC;
+    // the description without the bytes put in to keep it from looking like the start of something; where each came from
+    const raw: number[] = [];
+    const from: number[] = [];
+    for (let i = 1; i < len; i++) {
+      if (i > 2 && avcC[at + i] === 3 && !avcC[at + i - 1] && !avcC[at + i - 2]) continue;
+      raw.push(avcC[at + i]);
+      from.push(at + i);
+    }
+    let bit = 0;
+    const u = (n: number) => {
+      let v = 0;
+      for (let i = 0; i < n; i++, bit++) {
+        if (bit >> 3 >= raw.length) throw new Error('past the end');
+        v = v * 2 + ((raw[bit >> 3] >> (7 - (bit & 7))) & 1);
+      }
+      return v;
+    };
+    const ue = () => {
+      let n = 0;
+      while (!u(1)) n++;
+      return 2 ** n - 1 + (n ? u(n) : 0);
+    };
+    const profile = u(8);
+    u(16);
+    ue();
+    if (profile === 100) {
+      // ordinary 8 bit 4:2:0, no scaling lists
+      if (ue() !== 1 || ue() || ue()) return avcC;
+      u(1);
+      if (u(1)) return avcC;
+    }
+    ue();
+    const order = ue();
+    if (order === 0) ue();
+    else if (order === 1) return avcC;
+    ue();
+    u(1);
+    ue();
+    ue();
+    if (!u(1)) u(1);
+    u(1);
+    if (u(1)) for (let i = 0; i < 4; i++) ue();
+    if (!u(1)) return avcC;
+    if (u(1) && u(8) === 255) u(32);
+    if (u(1)) u(1);
+    // video signal type, then colour description: primaries, light curve, matrix
+    if (!u(1)) return avcC;
+    u(4);
+    if (!u(1) || u(8) !== 1) return avcC;
+    const curve = bit;
+    if (u(8) !== 13) return avcC;
+    const out = avcC.slice();
+    for (let i = 0; i < 8; i++) {
+      const b = curve + i;
+      const mask = 1 << (7 - (b & 7));
+      if (i === 7) out[from[b >> 3]] |= mask;
+      else out[from[b >> 3]] &= ~mask;
+    }
+    // the change must not have made a run of zeros that a reader would trip over
+    for (let i = at + 2; i < at + len; i++) if (out[i] <= 3 && !out[i - 1] && !out[i - 2] && !(out[i] === 3 && avcC[i] === 3)) return avcC;
+    return out;
+  } catch {
+    return avcC;
+  }
+}
+
+/**
  * One video file being made: frames go in (with backpressure so memory stays flat), an MP4 comes out.
  */
 export class VideoFileWriter {
@@ -235,7 +358,7 @@ export class VideoFileWriter {
         const d = new Uint8Array(chunk.byteLength);
         chunk.copyTo(d);
         const desc = meta?.decoderConfig?.description;
-        if (desc && !this.avcC) this.avcC = toBytes(desc);
+        if (desc && !this.avcC) this.avcC = tagged(toBytes(desc));
         this.take({ data: d, pts: Math.round((chunk.timestamp / 1e6) * this.timescale), key: chunk.type === 'key' });
       },
       error: (e) => {
@@ -284,7 +407,7 @@ export class VideoFileWriter {
     this.mux.setVideo({ width: this.cfg.width, height: this.cfg.height, timescale: this.timescale, avcC: this.avcC });
     const a = this.audio;
     if (a) {
-      this.mux.setAudio({ sampleRate: AUDIO_RATE, channels: 2, asc: a.asc, priming: a.priming, length: a.length, avgBitrate: AUDIO_BITRATE });
+      this.mux.setAudio({ sampleRate: AUDIO_RATE, channels: 2, asc: a.asc, priming: a.priming, length: a.length, avgBitrate: audioBitrate });
       for (const c of a.chunks) this.mux.addAudio(c, 1024);
     }
     return this.mux.finish();

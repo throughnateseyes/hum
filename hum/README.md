@@ -17,10 +17,11 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
 
 ## Using it
 
-- **The start screen** asks for one thing: a song. Drop audio anywhere (mp3 / wav / m4a / flac), press
-  the big target to pick a file, or try a demo (*Pressure*, 140 bpm halftime bass with a build and a
-  drop; *Driftwood*, 72 bpm rain and piano). The microphone and another browser tab are in the song
-  menu in the top bar. Under that, the screen asks for an **AI access code** when the site wants one:
+- **The start screen** is one of Hum's scenes, live, and one question. The scene goes by the time of day
+  (`src/state/startScene.ts`) and lights up when a song is on its way. Drop audio anywhere (mp3 / wav /
+  m4a / flac), press **Choose a song**, or try a demo (*Pressure*, 140 bpm halftime bass with a build and a
+  drop; *Driftwood*, 72 bpm rain and piano). The microphone and another browser tab are in the
+  menu at the top right. Above the demos, the screen asks for an **AI access code** when the site wants one:
   with a code Claude directs the video, without one Hum's built-in director does, and everything else
   works the same. The code is kept in this browser; change or forget it under Video → More.
 - **Save it as a project** (the folder button in the top bar, ⌘S; `src/project`). In Chrome and Edge a
@@ -50,8 +51,8 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
   note instead of the start screen. Loading another song replaces the saved one; removing a clip
   forgets it.
 - **One tap.** Drop a song (or pick a file or a demo) and that's it: Hum listens to it, plans the
-  video and plays it from the top, with one calm progress note on the stage ("Listening to the
-  song", then "Planning the video") instead of a stack of messages. It starts on the offline plan
+  video and plays it from the top, with the start screen's scene lighting up meanwhile ("Listening",
+  then "Planning the video") instead of a stack of messages. It starts on the offline plan
   straight away and never waits on the network; meanwhile lyrics are looked up and Claude makes a
   take of its own in the background (when the director is reachable and allowed, without asking
   for an access code). Claude's plan takes over at the next part change (two seconds early, so the

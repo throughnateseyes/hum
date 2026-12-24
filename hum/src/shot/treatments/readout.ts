@@ -1,13 +1,13 @@
 /**
- * Readout: the subject as an analysis readout (reference: two figures as coarse magenta pixels on
- * grey paper, thin numbered boxes on them, small captions and a timestamp in mono type).
+ * Readout: the picture as a machine looks at it (reference: figures on grey paper, some of it in coarse
+ * pixels of one colour, thin numbered boxes on them, small captions and a timestamp in mono type).
  *
- * The rule: the frame is read as coarse pixels whose size steps with the beat. The pixels are split
- * by brightness at the level that best separates the picture into two (Otsu's method), and the side
- * that covers less of the frame is the subject: it is drawn in ONE accent colour, in two or three
- * shades, on a flat grey paper with a little grain; pixels just short of the cut are a pale tint of
- * the accent. The two or three largest connected blobs of the subject get a thin numbered box each,
- * locked onto them frame by frame, with a caption that says something true about the song.
+ * The rule: the picture is printed in one ink on grey, so everything in it still reads. A thin numbered box
+ * is locked onto the subject, and one or two more onto what stands out besides, and inside a box the
+ * picture is as it was filmed. Off the subject, rows of coarse pixels are being read: they step through the
+ * frame with the beat. The pixels are split by brightness at the level that best separates the picture into
+ * two (Otsu's method), and the side that covers less of the frame takes the accent; its largest connected
+ * blobs are what the other boxes sit on. A caption says something true about the song.
  *
  * Every frame reads the coarse pixels back (a few hundred bytes) to find the cut and the blobs, so
  * the boxes are a function of the picture on screen and nothing else. Live, the read is asynchronous
@@ -18,7 +18,7 @@
  * time), still read synchronously.
  */
 import * as THREE from 'three';
-import { HEAD_GLSL, TAIL_GLSL, barOf, clock, headUniforms, makeMaterial, strictFor, unit, type TreatFrame } from './common';
+import { HEAD_GLSL, TAIL_GLSL, arcOf, barOf, clock, headUniforms, makeMaterial, nth, strictFor, subjectAt, unit, type TreatFrame } from './common';
 import { ATLAS_GLSL, TEXT_GLSL, TextLines, atlasTexture } from './glyphs';
 
 const COARSE = /* glsl */ `
@@ -49,9 +49,9 @@ ${TEXT_GLSL}
 ${TAIL_GLSL}
 uniform sampler2D tCoarse;
 uniform vec2 uGrid, uCoarseSize, uOff;
-uniform float uPx, uCut, uPol, uSpan, uSeed, uBeatN, uGrain;
+uniform float uPx, uCut, uPol, uSpan, uSeed, uBeatN, uGrain, uArc, uTop;
 uniform vec2 uBand;
-uniform vec3 uField, uAccent, uLine;
+uniform vec3 uField, uAccent, uLine, uInk;
 uniform vec4 uBox[3];
 uniform float uBoxes;
 
@@ -85,37 +85,35 @@ void main() {
   vec4 b = bed(vUv);
   vec2 cell = floor((px - uOff) / uPx);
   float l = soft(clamp(cell, vec2(0.0), uGrid - 1.0));
-  // how far into the subject this pixel is, in units of the picture's spread
+  // how far into the brighter (or darker) side this coarse pixel is, in units of the picture's spread
   float s = (uPol > 0.5 ? l - uCut : uCut - l) / max(0.04, uSpan);
 
-  // paper: flat grey with a fine grain
-  float grain = (hash(floor(px)) - 0.5) * uGrain + (vnoise(px * 0.35) - 0.5) * uGrain * 0.8;
-  vec3 col = uField * (1.0 + grain);
-  if (s > 0.0) {
-    // the subject: one colour in three shades, deeper toward its core; the shades split the subject
-    // into thirds (uBand), so a busy picture whose subject sits close to the cut still gets all three
-    float shade = s > uBand.y ? 1.0 : s > uBand.x ? 0.8 : 0.58;
-    col = mix(uField, uAccent, shade);
-    col = mix(col, uAccent * 1.12, step(uBand.y, s) * 0.5);
-    // a few coarse pixels hold a scrap of fine texture, changing on the beat
-    float h = hash(cell + floor(uBeatN) * 0.37 + uSeed);
-    if (h < 0.05) {
-      vec2 sub = floor(fract((px - uOff) / uPx) * 5.0);
-      col = mix(col, mix(uField, uAccent, 0.4 + 0.6 * hash(sub + cell)), 0.85);
-    }
-  } else if (s > -0.35) {
-    // just short of the cut: a pale tint of the accent, the haze round the subject
-    col = mix(uField, uAccent, 0.3 + 0.25 * step(-0.15, s));
-  }
-  col *= 1.0 + grain * 0.6;
+  // the picture itself, printed in one ink on grey paper
+  float grain = (hash(floor(px)) - 0.5) * uGrain;
+  float pl = smoothstep(0.0, max(0.55, uTop), luma(b.rgb));
+  vec3 col = mix(uInk, uField * 1.25, pl) * (1.0 + grain);
 
+  // some of its coarse pixels are being read: they step through the frame with the beat, off the subject
+  vec2 at = (uOff + (cell + 0.5) * uPx) / uRes;
+  float lane = hash(vec2(floor(cell.y / 2.0), floor(uBeatN) * 0.37 + uSeed));
+  float reads = step(0.3, away(at)) * step(hash(cell * 1.3 + floor(uBeatN) * 0.71 + uSeed), lane < 0.4 ? 0.62 : 0.07);
+  vec3 coarse = mix(uInk, uField * 1.25, smoothstep(0.0, max(0.55, uTop), l));
+  if (s > 0.0) coarse = mix(coarse, uAccent, s > uBand.y ? 0.95 : s > uBand.x ? 0.75 : 0.5);
+  col = mix(col, coarse, reads * uArc);
+
+  // what is in a box is seen as it was filmed
   for (int i = 0; i < 3; i++) {
     if (float(i) >= uBoxes) break;
-    col = mix(col, uLine, boxLine(px, uBox[i], 1.6));
+    vec4 r = uBox[i];
+    if (px.x > r.x && px.x < r.z && px.y > r.y && px.y < r.w) col = b.rgb;
+  }
+  for (int i = 0; i < 3; i++) {
+    if (float(i) >= uBoxes) break;
+    col = mix(col, uLine, boxLine(px, uBox[i], max(1.5, min(uRes.x, uRes.y) / 420.0)));
   }
   col = textOver(px, col);
-  // the paper covers the whole picture, fields and all, except where the style printed a solid field
-  gl_FragColor = finish(col, b);
+  // it comes over the picture, and goes again
+  gl_FragColor = finish(mix(b.rgb, col, smoothstep(0.0, 0.5, uArc)), b);
 }
 `;
 
@@ -129,6 +127,7 @@ interface Blob {
 
 /** the beat's pixel size, as a share of the short side: big on the bar line, smaller after */
 const STEPS = [1, 0.72, 0.86, 0.6];
+const PIXEL = 0.036;
 
 export class Readout {
   readonly coarse: THREE.ShaderMaterial;
@@ -159,6 +158,9 @@ export class Readout {
       uSeed: { value: 0 },
       uBeatN: { value: 0 },
       uGrain: { value: 0.06 },
+      uArc: { value: 1 },
+      uTop: { value: 0.9 },
+      uInk: { value: new THREE.Color() },
       uField: { value: new THREE.Color() },
       uAccent: { value: new THREE.Color() },
       uLine: { value: new THREE.Color() },
@@ -170,7 +172,7 @@ export class Readout {
   /** the coarse texture, big enough for the smallest pixel size at this frame size */
   private target(w: number, h: number): THREE.WebGLRenderTarget {
     const short = Math.min(w, h);
-    const px = Math.max(4, Math.round(short * 0.042 * Math.min(...STEPS)));
+    const px = Math.max(4, Math.round(short * PIXEL * Math.min(...STEPS)));
     const cw = Math.ceil(w / px) + 2;
     const ch = Math.ceil(h / px) + 2;
     if (!this.rt || this.rt.width !== cw || this.rt.height !== ch) {
@@ -185,7 +187,7 @@ export class Readout {
   update(f: TreatFrame, w: number, h: number, renderer: THREE.WebGLRenderer, bedTex: THREE.Texture, draw: (m: THREE.Material, t: THREE.WebGLRenderTarget) => void) {
     const short = Math.min(w, h);
     const beatN = Math.floor((f.t - f.shotStart) / f.beat + 1e-4);
-    const px = Math.max(4, Math.round(short * 0.042 * STEPS[beatN % STEPS.length]));
+    const px = Math.max(4, Math.round(short * PIXEL * nth(STEPS, beatN)));
     const cols = Math.ceil(w / px);
     const rows = Math.ceil(h / px);
     const off = new THREE.Vector2(Math.floor((w - cols * px) / 2), Math.floor((h - rows * px) / 2));
@@ -339,8 +341,22 @@ export class Readout {
       return { ...bl, x0, x1: x0 + side - 1, y0: Math.max(0, y1 - side + 1), y1 };
     });
 
+    // the first box is the subject's; the others keep off it
+    const arc = arcOf('pass', f);
+    const at = subjectAt(f);
+    const bw = short * 0.4;
+    const bh = short * 0.5;
+    const own = { x0: Math.min(w - bw - 4, Math.max(4, at.x * w - bw / 2)), y0: Math.min(h - bh - 4, Math.max(4, at.y * h - bh / 2)) };
+    const boxes = [
+      { x0: own.x0, y0: own.y0, x1: own.x0 + bw, y1: own.y0 + bh },
+      ...top.map((bl) => ({ x0: off.x + bl.x0 * px - 2, y0: off.y + bl.y0 * px - 2, x1: off.x + (bl.x1 + 1) * px + 2, y1: off.y + (bl.y1 + 1) * px + 2 })),
+    ];
+    const clear = boxes.filter((q, i) => boxes.slice(0, i).every((p) => q.x0 > p.x1 + px || q.x1 < p.x0 - px || q.y0 > p.y1 + px || q.y1 < p.y0 - px)).slice(0, 3);
+
     const s = strictFor(f.scheme, f.palette, f.colour);
     const u = this.material.uniforms;
+    u.uArc.value = arc;
+    u.uTop.value = f.scheme.cuts[1] * 1.5;
     // the coarse pixels are this frame's grid; the cut, the boxes and captions come from the last read
     u.tCoarse.value = rt.texture;
     (u.uGrid.value as THREE.Vector2).set(curCols, curRows);
@@ -357,6 +373,7 @@ export class Readout {
     // grey paper, leaning very slightly to the scheme's paper; the subject in one colour
     const paper = new THREE.Color(f.scheme.paper);
     (u.uField.value as THREE.Color).setRGB(0.66, 0.66, 0.67).lerp(paper.multiplyScalar(0.7), 0.15);
+    (u.uInk.value as THREE.Color).set(f.scheme.ink).lerp(new THREE.Color('#0d0d10'), 0.6);
     (u.uAccent.value as THREE.Color).copy(f.colour === 'clean' ? s.b : s.a);
     (u.uLine.value as THREE.Color).copy(f.colour === 'clean' ? s.c : new THREE.Color(f.scheme.ink).lerp(s.b, 0.6));
 
@@ -364,36 +381,30 @@ export class Readout {
     L.clear();
     const cap = Math.max(9, Math.round(short * 0.026));
     const ink = new THREE.Color(f.scheme.ink);
-    top.forEach((bl, i) => {
-      // the box sits on the coarse grid, a hair outside the blob's pixels (y counts up from the bottom)
-      const x0 = off.x + bl.x0 * px - 2;
-      const x1 = off.x + (bl.x1 + 1) * px + 2;
-      const y0 = off.y + bl.y0 * px - 2;
-      const y1 = off.y + (bl.y1 + 1) * px + 2;
-      this.boxes[i].set(x0, y0, x1, y1);
-      L.add(String(i + 1), x0 - cap * 0.8, y1 - cap * 0.4, cap, ink);
+    const type = new THREE.Color('#f4f3ee');
+    clear.forEach((q, i) => {
+      this.boxes[i].set(q.x0, q.y0, q.x1, q.y1);
+      if (arc > 0.35) L.add(String(i + 1), q.x0 + cap * 0.4, q.y1 - cap * 1.4, cap, type, ink);
     });
-    u.uBoxes.value = top.length;
+    u.uBoxes.value = clear.length;
     // captions: true things about the song, beside the first two boxes
     const bar = barOf(f);
     const captions = [f.labels.part, f.labels.tempo, `BAR ${String(bar).padStart(3, '0')}`];
-    top.slice(0, 2).forEach((bl, i) => {
-      const right = off.x + (bl.x1 + 1) * px + cap * 0.6;
-      const left = off.x + bl.x0 * px - cap * 0.6;
+    clear.slice(0, 2).forEach((q, i) => {
       const text = captions[(i + Math.floor(unit(f.layout, 3) * 3)) % captions.length];
       const width = text.length * cap * 0.62;
-      const x = right + width < w - cap ? right : Math.max(cap, left - width);
-      L.add(text, x, off.y + (bl.y1 + 1) * px - cap * 1.1, cap, ink);
+      const x = q.x1 + cap * 0.6 + width < w - cap ? q.x1 + cap * 0.6 : Math.max(cap, q.x0 - cap * 0.6 - width);
+      if (arc > 0.35) L.add(text, x, q.y1 - cap * 1.1, cap, type, ink);
     });
     // the stamp across the top: the song, the time, the bar
     const m = Math.round(short * 0.035);
     const stamp = Math.max(10, Math.round(short * 0.03));
     const title = f.labels.title.slice(0, 16);
     const time = clock(f.t, true);
-    L.add(title, m, h - m - stamp, stamp, ink);
-    L.add(time, Math.round(w / 2 - (time.length * stamp * 0.62) / 2), h - m - stamp, stamp, ink);
+    if (arc > 0.35) L.add(title, m, h - m - stamp, stamp, type, ink);
+    if (arc > 0.35) L.add(time, Math.round(w / 2 - (time.length * stamp * 0.62) / 2), h - m - stamp, stamp, type, ink);
     const no = String(bar).padStart(3, '0');
-    L.add(no, w - m - no.length * stamp * 0.62, h - m - stamp, stamp, ink);
+    if (arc > 0.35) L.add(no, w - m - no.length * stamp * 0.62, h - m - stamp, stamp, type, ink);
     L.without(f.taken, w, h);
     L.commit();
     u.uLines.value = L.count;

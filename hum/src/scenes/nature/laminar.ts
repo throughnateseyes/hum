@@ -121,6 +121,7 @@ uniform vec4 uLamps[8];
 uniform float uEnvT, uFocus, uAperture;
 uniform vec4 uBok;        // x gain, y sparkle seed, z sparkle amount, w drop flare
 uniform float uBokAp, uBokLite;
+uniform float uTall;      // 0..1: how much of a tall frame's sky there is to fill
 uniform vec3 uBokWarm, uBokCool, uBokRed, uBokWhite;
 
 // far root of a vertical cylinder around (c.x, c.y) in xz (we are inside it)
@@ -408,12 +409,63 @@ vec3 lmStudio(vec3 ro, vec3 rd) {
   return col;
 }
 
+// A tall frame is nearly half sky, so out of doors strings of bulbs hang over the pool: a canopy at one
+// height, running back from almost overhead to the trees, sharp close by and melting into discs further off.
+// Between them a few stars.
+vec3 lmCanopy(vec3 ro, vec3 rd) {
+  vec3 acc = vec3(0.0);
+  if (rd.y < 0.16 || rd.z > -0.05) return acc;
+  int n = uBokLite < 0.5 ? 5 : 3;
+  for (int i = 0; i < 5; i++) {
+    if (i >= n) break;
+    float fi = float(i);
+    float z = 0.35 - 1.3 * fi - 0.12 * fi * fi;
+    float t = (z - ro.z) / rd.z;
+    if (t <= 0.0) continue;
+    vec3 p = ro + rd * t;
+    // each string hangs a little differently, and sways
+    float x0 = 1.7 * hash11(fi * 3.7 + 1.0);
+    float u = fract((p.x - x0) / 3.6) * 2.0 - 1.0;
+    float y = 3.5 + 0.18 * hash11(fi * 5.1) - (0.5 + 0.15 * hash11(fi * 9.3)) * (1.0 - u * u) + 0.02 * sin(uEnvT * 0.6 + fi);
+    if (abs(p.y - y) > 0.9) continue;
+    // the wire
+    float blur = lmCoc(t) + 0.0016 * t;
+    acc -= vec3(0.5) * min(0.006 / blur, 0.6) * smoothstep(blur, 0.0, abs(p.y - y));
+    float k0 = floor(p.x / 0.44 + 0.5);
+    for (int q = -1; q <= 1; q++) {
+      float k = k0 + float(q);
+      float x = k * 0.44;
+      float v = fract((x - x0) / 3.6) * 2.0 - 1.0;
+      vec3 L = vec3(x, 3.44 + 0.18 * hash11(fi * 5.1) - (0.5 + 0.15 * hash11(fi * 9.3)) * (1.0 - v * v) + 0.02 * sin(uEnvT * 0.6 + fi), z);
+      float id = k + fi * 31.0;
+      acc += (hash11(id * 1.9) < 0.86 ? uBokWarm : uBokWhite) * lmDisc(ro, rd, L, (0.5 + 0.35 * hash11(id * 2.3)) * lmTw(id), 3.0, 0.8);
+    }
+  }
+  return acc * uTall;
+}
+vec3 lmStars(vec3 rd) {
+  vec2 g = vec2(atan(rd.x, -rd.z), rd.y) * 26.0;
+  vec2 c = floor(g);
+  float h = hash21(c + 3.7);
+  if (h < 0.72) return vec3(0.0);
+  vec2 at = c + 0.2 + 0.6 * hash22(c);
+  float d = length(g - at);
+  float b = (h - 0.72) / 0.28;
+  return uKeyCol * exp(-d * d * 800.0) * (0.12 + 0.6 * b * b * b) * (0.75 + 0.25 * sin(uEnvT * (0.7 + h) + h * 90.0)) * smoothstep(0.26, 0.5, rd.y) * uTall;
+}
+
 // anything above the water: the setting's surroundings (0 dusk, 1 night, 2 city, 3 studio)
 vec3 lmUp(vec3 ro, vec3 rd) {
-  if (uSetting < 0.5) return lmDusk(ro, rd);
-  if (uSetting < 1.5) return lmNight(ro, rd);
-  if (uSetting < 2.5) return lmCity(ro, rd);
-  return lmStudio(ro, rd);
+  if (uSetting > 2.5) return lmStudio(ro, rd);
+  vec3 col = uSetting < 0.5 ? lmDusk(ro, rd) : uSetting < 1.5 ? lmNight(ro, rd) : lmCity(ro, rd);
+  if (uTall > 0.01) {
+    if (rd.y > 0.26) col += lmStars(rd);
+    if (uBok.x + uBok.w > 0.001) {
+      vec3 hung = lmCanopy(ro, rd);
+      col = col * (1.0 + min(hung, 0.0)) + max(hung, 0.0);
+    }
+  }
+  return col;
 }
 // any direction (used by the rods): rays going down meet dark water that mirrors the sky
 vec3 lmAll(vec3 ro, vec3 rd) {
@@ -1522,6 +1574,7 @@ export const laminar: SceneDef = {
       uBok: { value: new THREE.Vector4() },
       uBokAp: { value: 0.1 },
       uBokLite: { value: 0 },
+      uTall: { value: 0 },
       uBokWarm: { value: new THREE.Vector3() },
       uBokCool: { value: new THREE.Vector3() },
       uBokRed: { value: new THREE.Vector3() },
@@ -1867,6 +1920,11 @@ export const laminar: SceneDef = {
 
     // the arc height everything is scaled by now (song size, build, the drop's boost)
     let hScale = 1;
+    // the frame decides how high the water goes: in a tall picture the arcs stand up into it, or the whole
+    // fountain is a thin strip across the middle of an empty sky and an empty pool
+    let tallness = 0;
+    const reach = () => 1.2 + 1.0 * tallness;
+    const highest = () => 2.1 + 0.9 * tallness;
 
     /** take up a part where the jet already stands */
     const adopt = (j: Jet, s: Spec, delay: number) => {
@@ -1893,7 +1951,7 @@ export const laminar: SceneDef = {
       j.noz.set(s.x, 0, s.z);
       j.yaw = s.yaw + s.sweepA * Math.sin(clock * s.sweepW + s.sweepP);
       j.R = s.R;
-      j.H = Math.min(1.9, s.H * hScale);
+      j.H = Math.min(highest(), s.H * hScale);
       j.light *= 0.3;
       adopt(j, s, 0.05 + rnd() * 0.35);
       launchVel(j, j.vel);
@@ -2007,7 +2065,7 @@ export const laminar: SceneDef = {
       if (j.segs.length >= MAX_SEG) return false;
       j.yaw = j.yawT + (rnd() * 2 - 1) * jit * (0.3 + 0.7 * surprise);
       j.R = j.RT * (1 + (rnd() - 0.5) * 0.35 * surprise);
-      j.H = Math.min(1.9, j.HT * hScale * (0.9 + 0.3 * rnd() * surprise));
+      j.H = Math.min(highest(), j.HT * hScale * (0.9 + 0.3 * rnd() * surprise));
       launchVel(j, j.vel);
       j.prevVel.copy(j.vel);
       j.dir.set(Math.cos(j.yaw), Math.sin(j.yaw));
@@ -2150,7 +2208,8 @@ export const laminar: SceneDef = {
       const an = frame.analysis;
       seedBase = (an ? Math.round(an.duration * 1000 + an.bpm * 7) : 7) + 131 * Math.max(0, SETTINGS.indexOf(str(frame.params, 'setting', 'dusk')));
       rnd = rngOf(seedBase + 1);
-      hScale = num(frame.params, 'arc', 1);
+      tallness = clamp((1 - frame.aspect) / 0.45, 0, 1);
+      hScale = num(frame.params, 'arc', 1) * reach();
       const key = phraseKey(frame);
       const tier = frame.audio.playing ? tierOf(frame, I, tension) : 'quiet';
       pickPattern(tier, key, maxJ, cap, surprise, cuts, true);
@@ -2215,7 +2274,8 @@ export const laminar: SceneDef = {
         if (ev.snare) heard.snare = clock;
         if (ev.hat) heard.hat = clock;
         if (ev.onset) heard.onset = clock;
-        const arc = num(p, 'arc', 1);
+        tallness = clamp((1 - frame.aspect) / 0.45, 0, 1);
+        const arc = num(p, 'arc', 1) * reach();
         dropBoost = Math.max(0, dropBoost - dt * 0.12);
         hScale = arc * (0.86 + 0.22 * I + 0.32 * tension * builds + 0.3 * dropBoost * builds);
 
@@ -2232,26 +2292,31 @@ export const laminar: SceneDef = {
           }
         }
         if (preDrop && toDrop > 1.5) preDrop = false; // the drop never came (seek, or a miss)
-        // the drop: a volley of bolts from every jet, then a new pattern two beats later
+        // the drop: a volley of bolts from every jet, held high for three beats, then a new pattern while the last
+        // of it is still coming down
         if (drop.since === 0) {
           preDrop = false;
           dropBoost = 1;
           hScale = arc * (0.86 + 0.22 * I + 0.32 * tension * builds + 0.3 * builds);
           for (const j of jets) {
             if (!j.active || j.pend) continue;
-            if (j.hop) fire(j, 'none', 'none', 1.4, 0.25);
-            else {
-              j.H = Math.min(1.9, j.HT * hScale * 1.1);
+            if (j.hop) {
+              // twice, two beats apart, so there is water in the air until the new pattern has risen
+              fire(j, 'none', 'none', 2.2, 0.25);
+              j.fireAt = clock + beatS * 2;
+              j.fireSrc = 'none';
+            } else {
+              j.H = Math.min(highest(), j.HT * hScale * 1.35);
               launchVel(j, j.vel);
               j.prevVel.copy(j.vel);
               closeJet(j);
               openJet(j);
-              j.closeAt = clock + (cuts > 0.05 ? 0.32 / tscale : 1e9);
-              j.openAt = clock + beatS * 2;
+              j.closeAt = clock + (cuts > 0.05 ? Math.max(0.62 / tscale, beatS * 3) : 1e9);
+              j.openAt = clock + beatS * 4;
             }
           }
           for (let q = 0; q < 8; q++) addDrop((rnd() - 0.5) * 4.5, -0.2 - rnd() * 2.8, 0.16, 0.02);
-          pat.at = clock + beatS * 2;
+          pat.at = clock + beatS * 3;
         }
 
         /* ── a new pattern each phrase ── */
@@ -2309,7 +2374,7 @@ export const laminar: SceneDef = {
           j.R = approach(j.R, j.RT, 1.2, dt);
           // each jet breathes on its own slow pressure swell, so no two arcs move in step
           const breathe = 1 + 0.07 * Math.sin(clock * (0.17 + 0.05 * ji) + ji * 1.9) + 0.03 * Math.sin(clock * (0.61 + 0.13 * ji) + ji * 4.1);
-          j.H = approach(j.H, Math.min(j.HT * hScale * breathe, 1.9), 1.6, dt);
+          j.H = approach(j.H, Math.min(j.HT * hScale * breathe, highest()), 1.6, dt);
           launchVel(j, j.vel);
           j.dir.set(Math.cos(j.yaw), Math.sin(j.yaw));
         }
@@ -2369,10 +2434,11 @@ export const laminar: SceneDef = {
         const glow = num(p, 'glow', 1);
         const pair = bool(p, 'pair', false);
         // winding up thins the streams; the drop and loud parts fill them out again
-        const thin = clamp(1 - 0.42 * tension * builds, 0.55, 1) * (1 + 0.14 * dEnv + 0.06 * I);
+        const thin = clamp(1 - 0.42 * tension * builds, 0.55, 1) * (1 + 0.3 * dEnv + 0.12 * I) * (1.15 + 0.35 * tallness);
+        // at dusk the rods stand in front of a pale sky and have to hold their own against it;
         // at night a few jets in a quiet passage carry the whole picture, so they burn brighter than
         // each of the many in a chorus; bright sounds run them hotter
-        const lift = night ? 1.5 - 0.6 * I : 0.7 + 0.3 * I;
+        const lift = night ? 1.5 - 0.6 * I : studio ? 0.7 + 0.3 * I : 1.7 + 0.4 * I;
         const lightLvl = glow * (night ? 0.9 : studio ? 0.45 : 0.5) * (lift + 0.3 * dEnv + 0.12 * kickEnv) * (0.85 + 0.3 * a.brightness);
         for (let ji = 0; ji < J; ji++) {
           const j = jets[ji];
@@ -2458,6 +2524,7 @@ export const laminar: SceneDef = {
         const bokeh = studio ? 0 : num(p, 'bokeh', 1);
         envU.uBok.value.set(bokeh * bokG, sparkSeed, sparkAmt, bokeh * 0.45 * dEnv);
         envU.uBokLite.value = lite ? 1 : 0;
+        envU.uTall.value = tallness;
         envU.uBokAp.value = night ? 0.085 : 0.075;
         envU.uAperture.value = night ? 0.07 : setting === 0 ? 0.06 : 0.05;
 
@@ -2465,15 +2532,15 @@ export const laminar: SceneDef = {
         const drift = num(p, 'drift', 0.4);
         const tanY0 = Math.tan((30 * Math.PI) / 360);
         // on a tall screen, fit the pool a little tighter (halfW keeps every jet inside 0.42 of depth,
-        // under the 46-degree fit) and tilt up less, so the water fills the frame instead of the sky
-        const tall = clamp((1 - frame.aspect) / 0.45, 0, 1);
+        // under the 46-degree fit) and tilt up with the higher arcs, so the water stands in the middle of the frame
+        const tall = tallness;
         const needY = Math.tan(((54 - 8 * tall) * Math.PI) / 360) / Math.max(frame.aspect, 0.1);
         const ty = Math.min(Math.max(tanY0, needY), Math.tan((96 * Math.PI) / 360));
         const fov = (Math.atan(ty) * 360) / Math.PI;
         camera.fov = fov;
         camera.aspect = frame.aspect;
         camera.position.set(Math.sin(clock * 0.045) * 0.22 * drift, 0.36 + Math.sin(clock * 0.07) * 0.03 * drift, 3.5 - 0.12 * tension * builds);
-        const lookY = 0.42 + (ty - tanY0) * (0.9 - 0.45 * tall);
+        const lookY = 0.42 + (ty - tanY0) * (0.9 + 0.1 * tall);
         camera.lookAt(Math.sin(clock * 0.045 + 0.6) * 0.1 * drift, lookY, -0.9);
         camera.updateProjectionMatrix();
         camera.updateMatrixWorld();
@@ -2576,7 +2643,7 @@ export const laminar: SceneDef = {
         (ju.uViewProj.value as THREE.Matrix4).copy(viewProj);
         ju.uAtt.value = night ? 0.35 : 0.55;
         // at night the guided light carries further along the arc
-        ju.uCoreFade.value = night ? 3.5 : 5;
+        ju.uCoreFade.value = night ? 3.5 : studio ? 5 : 2.8;
         // dusk has no dark sky for the rods to stand out against: they read by their glints
         ju.uSpecK.value = setting === 0 ? 0.15 : 0.1;
         ju.uMicro.value = 0.022 + 0.2 * (1 - ord) * (1 - ord);

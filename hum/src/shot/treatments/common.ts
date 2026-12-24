@@ -37,6 +37,8 @@ export interface TreatFrame {
   labels: Labels;
   /** the focus point, 0..1 from the bottom-left */
   focus: { x: number; y: number };
+  /** and the same point in the shot's own clip */
+  aim?: { x: number; y: number };
   /** does a lyric stand there? (a normalized box, y from the top): small type under one is left out */
   taken: (r: Rect) => boolean;
   /** the shot's speed (1 real time) at t */
@@ -72,8 +74,41 @@ export const clock = (t: number, tenths = false) => {
   return `${String(m).padStart(2, '0')}:${tenths ? s.toFixed(2).padStart(5, '0') : String(Math.floor(s)).padStart(2, '0')}`;
 };
 
+/* ───────── how a treatment comes and goes ───────── */
+
+/**
+ * The picture is never left broken for a whole shot. `land`: all of it on the cut, then the picture pulls
+ * itself together. `grow`: the picture as filmed, breaking up toward the cut. `pass`: comes over it and goes.
+ */
+export type Arc = 'land' | 'grow' | 'pass';
+
+/** a long shot does it again about every two bars: seconds from one time to the next */
+export const roundOf = (length: number, beat: number) => length / Math.max(1, Math.round(length / (beat * 8)));
+
+const ease01 = (a: number, b: number, x: number) => {
+  const u = Math.max(0, Math.min(1, (x - a) / (b - a)));
+  return u * u * (3 - 2 * u);
+};
+
+/** how far the picture is broken up, 0..1, `tau` seconds into a shot of `length` */
+export function arcAt(kind: Arc, tau: number, length: number, beat: number): number {
+  const each = roundOf(length, beat);
+  const at = Math.max(0, Math.min(length - 1e-4, tau));
+  const u = (at % each) / each;
+  if (kind === 'land') return 1 - ease01(0.1, 0.7, u);
+  if (kind === 'grow') return ease01(0.1, 0.92, u);
+  return ease01(0, 0.2, u) * (1 - ease01(0.72, 0.97, u));
+}
+export const arcOf = (kind: Arc, f: TreatFrame) => arcAt(kind, f.tau, f.shotEnd - f.shotStart, f.beat);
+
+/** where the subject is in the frame (the stage follows it, and says where it has got to) */
+export const subjectAt = (f: TreatFrame) => ({ x: f.focus.x, y: f.focus.y });
+
 /** the song's bar at t, counted from 1 at the part's start */
 export const barOf = (f: TreatFrame, t = f.t) => Math.floor((t - f.partStart) / (f.beat * 4) + 1e-4) + 1;
+
+/** the i-th of a list, round and round (a cut a moment ahead of its part is in bar -1) */
+export const nth = <T>(list: readonly T[], i: number): T => list[((i % list.length) + list.length) % list.length];
 
 /* ───────── the strict palette ───────── */
 
@@ -128,6 +163,7 @@ uniform sampler2D tBed;
 uniform vec2 uRes;
 uniform float uFlash;
 uniform vec3 uPaper;
+uniform vec2 uFocus;
 float hash(vec2 p) { vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
 float hash1(float x) { return hash(vec2(x, x * 0.7123 + 1.13)); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -138,6 +174,13 @@ float vnoise(vec2 p) {
   f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + vec2(1.0, 1.0)), f.x), f.y);
 }
+// how far from the subject a point is, in short sides of the frame (a little taller than wide, its edge uneven)
+float away(vec2 uv) {
+  vec2 p = (uv - uFocus) * uRes / min(uRes.x, uRes.y);
+  return length(p * vec2(1.2, 0.85)) + (vnoise(uv * uRes / min(uRes.x, uRes.y) * 7.0) - 0.5) * 0.12;
+}
+// 1 on the subject, which is left as filmed, 0 away from it
+float keep(vec2 uv) { return 1.0 - smoothstep(0.17, 0.4, away(uv)); }
 `;
 
 /** the end of every treatment: the fields the style laid stay as they were, then the white-out */
@@ -153,6 +196,7 @@ export function headUniforms() {
     uRes: { value: new THREE.Vector2(1, 1) },
     uFlash: { value: 0 },
     uPaper: { value: new THREE.Color('#ffffff') },
+    uFocus: { value: new THREE.Vector2(0.5, 0.5) },
   };
 }
 

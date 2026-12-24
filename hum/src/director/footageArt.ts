@@ -22,7 +22,7 @@ import { findLook, validPlan, type VideoPlan } from '../state/plan';
 import { songCredit } from '../state/songName';
 import { useStudio } from '../state/store';
 import { requestStep } from './client';
-import { playsClips } from './footage';
+import { styledClips } from './footage';
 import { curvesNow } from './feeling';
 import { cutBody, type Chosen, type MakeRun, type Story } from './footageDirector';
 
@@ -263,7 +263,7 @@ export async function reviewArt(art: VideoArt): Promise<void> {
     const d = layShot(plan.shots?.[i], s.partShot?.[i])?.drawn;
     const asset = d ? drawingNow(d.id, here) : null;
     // (one the person put somewhere stays there)
-    return d && asset && !byHand(d) && !plan.kept?.[i] && playsClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined) ? [{ part: i, name: asset.name, put: d.put as DrawnPut, size: d.size, why: d.why ?? '', id: d.id, ratio: ratioOf({ asset }) }] : [];
+    return d && asset && !byHand(d) && !plan.kept?.[i] && styledClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined) ? [{ part: i, name: asset.name, put: d.put as DrawnPut, size: d.size, why: d.why ?? '', id: d.id, ratio: ratioOf({ asset }) }] : [];
   });
   if (!parts.length) return;
   const some = parts.slice(0, MOST_STILLS);
@@ -339,7 +339,7 @@ async function rehouse(mine: () => boolean, signal: AbortSignal) {
   const here = drawingsHere(s);
   const shotAt = (i: number) => layShot(plan.shots?.[i], s.partShot?.[i]);
   // (a part marked Keep keeps its drawing where it is, and takes no other's)
-  const inside = a.sections.map((_, i) => i).filter((i) => !plan.kept?.[i] && shotAt(i)?.style === 'inside' && playsClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined));
+  const inside = a.sections.map((_, i) => i).filter((i) => !plan.kept?.[i] && shotAt(i)?.style === 'inside' && styledClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined));
   const placed = inside.flatMap((part) => {
     const d = shotAt(part)!.drawn;
     const asset = d && drawingNow(d.id, here);

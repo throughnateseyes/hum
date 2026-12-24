@@ -41,12 +41,15 @@ import { curvesFor } from '../../director/feeling';
 import * as THREE from 'three';
 import type { ClipAsset, FrameContext, ParamDef, ParamValues, PartShot, PhotoAsset, PrepareContext, SceneDef, SceneInit, SceneInstance, TrackAnalysis } from '../../core/types';
 import { audioEngine } from '../../audio/engine';
+import { allLogged, clipLogOf } from '../../log';
 import { bool, num, str } from '../../core/uniforms';
+import { patiently } from '../patiently';
+import { faceIn, typeFaces } from '../../shot/faceIn';
 import { Footage } from '../../shot/footage';
 import { MOTION_HINT, MOTION_IDS, MOTION_NAMES } from '../../shot/motion';
 import { paletteFromPixels } from '../../shot/palette';
 import { shotOfPart } from '../../shot/partShots';
-import { MAX_OPEN, MAX_STILLS, addedAt, footageRun, planParts, runPartOf, sigOf, withOwn, type Run, type RunPart } from '../../shot/run';
+import { MAX_STILLS, addedAt, footageRun, madeBefore, mostClips, planParts, runPartOf, sigOf, withOwn, type Run, type RunPart } from '../../shot/run';
 import { footageNeed, partSequence, planFootage, type PartOptions, type Sequence } from '../../shot/sequence';
 import { SLOW, slowMotion } from '../../shot/slowmo';
 import { ShotStage, warmShots, type StageClip } from '../../shot/stage';
@@ -63,8 +66,11 @@ import { drawnKey } from '../../inside/drawnIds';
 import { readingHeld, readingOf } from '../../inside/readings';
 import { STYLE_IDS, STYLE_NAMES } from '../../shot/styles';
 import { TREATMENT_IDS, TREATMENT_NAMES, isSubjectTreatment, type TreatmentId } from '../../shot/treatments';
+import { developDeck, developReady } from '../../state/develop';
 import { originalOf, parentsOf } from '../../state/planCache';
 import { useStudio } from '../../state/store';
+import { lookQuietly, sightOf } from '../../sight/read';
+import type { Focus } from '../../shot/framer';
 
 const params: ParamDef[] = [
   {
@@ -125,8 +131,10 @@ const params: ParamDef[] = [
     ],
   },
   { id: 'words', label: 'Title in type', type: 'bool', default: true },
-  { id: 'focusX', label: 'Focus across', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5 },
+  { id: 'focusX', label: 'Focus across', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5, hint: 'Where in your clips the frame stays. Left in the middle, it finds the subject itself.' },
   { id: 'focusY', label: 'Focus up', type: 'number', min: 0, max: 1, step: 0.01, default: 0.55 },
+  { id: 'follow', label: 'Follow the subject', type: 'bool', default: true, hint: 'The frame keeps whoever the clip is about in the picture as they move.' },
+  { id: 'steady', label: 'Steady shaky clips', type: 'bool', default: true, hint: 'Takes the shake out of handheld clips. Clips that are steady already are left alone.' },
 ];
 
 /** the run's key for a part: its settings and its own pictures */
@@ -143,6 +151,16 @@ function framingOf(own: PartShot | null, p: ParamValues): { x: number; y: number
     y: clamp(own?.focusY ?? num(p, 'focusY', 0.55), 0, 1),
     zoom: clamp(own?.zoom ?? 1, 1, 3),
   };
+}
+
+/** who chose the point a part is framed on: the person's own stays put; what the plan says (whoever watched the clip) is where to begin looking */
+function byWhom(part: number, p: ParamValues): Focus['by'] {
+  const s = useStudio.getState();
+  const own = part >= 0 ? s.partShot?.[part] : s.soloShot;
+  if (own?.focusX !== undefined || own?.focusY !== undefined) return 'hand';
+  if (num(p, 'focusX', 0.5) !== 0.5 || num(p, 'focusY', 0.55) !== 0.55) return 'hand';
+  const plan = part >= 0 ? partShotAt(part) : null;
+  return plan?.focusX !== undefined || plan?.focusY !== undefined ? 'seen' : undefined;
 }
 
 /** the footage shot that ends where part i starts (a moshed cut carries on from it), if there is one */
@@ -223,6 +241,7 @@ export function stillClip(p: PhotoAsset): StageClip {
     name: p.name,
     id: p.id,
     reading: readingOf(p),
+    sight: p.builtin ? null : sightOf(p),
   };
   stills.set(p.id, { photo: p, clip });
   // photos taken out of the store let go of their entry
@@ -379,13 +398,16 @@ function flatRun(a: TrackAnalysis, deck: StageClip[], deckIds: string[], words: 
   const fp = planParts(a, deckIds);
   if (!fp) return null;
   const durations = deck.map((c) => Math.round(c.duration * 100) / 100);
+  // each clip's own shots, once it has been logged: no stretch runs across one of a clip's own cuts
+  const takes = deckIds.map((id) => clipLogOf(id)?.takes);
   const s = useStudio.getState();
   const feel = curvesFor(s.plan, a, s.lyrics);
-  const key = `${feel?.id ?? 0}|${fp.parts.map((p) => (p ? partKey(p) : '-')).join(',')}|${durations.join(',')}|${deckIds.join(',')}|${words.join(' ')}`;
+  const blocked = madeBefore() ? undefined : deckIds.map((id) => clipLogOf(id)?.blocked);
+  const key = `${feel?.id ?? 0}|${blocked?.map((x) => x?.length ?? 0).join('.') ?? ''}|${fp.parts.map((p) => (p ? partKey(p) : '-')).join(',')}|${durations.join(',')}|${deckIds.join(',')}|${takes.map((x) => x?.length ?? '-').join('.')}|${words.join(' ')}`;
   const had = runs.get(a);
   if (had?.key === key) return had.flat;
   const orig = originalOf(a);
-  const run = footageRun({ analysis: a, sections: orig.sections, parents: parentsOf(a), parts: fp.parts, clips: durations, words, feel });
+  const run = footageRun({ analysis: a, sections: orig.sections, parents: parentsOf(a), parts: fp.parts, clips: durations, takes, blocked, words, feel });
   const flat = { run, key, parts: fp.parts, sigs: fp.sigs };
   runs.set(a, { key, flat });
   return flat;
@@ -477,6 +499,8 @@ useStudio.subscribe((s) => {
   slowMotion.on = s.smoothSlow;
 });
 
+lookQuietly();
+
 let born = 0;
 /** whether each part opens on a clip running slowly, worked out once */
 const slowOpenings = new WeakMap<Sequence, boolean>();
@@ -501,10 +525,13 @@ class FootageLook implements SceneInstance {
   private part = -1;
   /** song time prepare() last put the clips on (a render), or null */
   private preparedFor: number | null = null;
+  private logged: Promise<void> | null = null;
   /** the shots whose depth a render has waited for */
   private depthFor = '';
+  /** the deck whose light a render has waited for */
+  private litFor = '';
   private gone = false;
-  private readonly focus = { x: 0.5, y: 0.55 };
+  private readonly focus: Focus = { x: 0.5, y: 0.55 };
   private zoom = 1;
 
   constructor(init: SceneInit) {
@@ -513,6 +540,7 @@ class FootageLook implements SceneInstance {
     this.height = init.height;
     this.stage = new ShotStage(init.renderer, init.width, init.height);
     this.stage.who = this.who;
+    void typeFaces();
   }
 
   private poolKey(id: string, echo: boolean) {
@@ -525,7 +553,7 @@ class FootageLook implements SceneInstance {
    */
   private syncDeck(clips: ClipAsset[], photos: PhotoAsset[]) {
     // the deck's order is the order of deckIdsOf (src/shot/run.ts), with the clips still opening left out
-    const wanted = clips.slice(0, MAX_OPEN);
+    const wanted = clips.slice(0, mostClips());
     // with one clip, Split shows two moments of it: a second player on it
     const keys = new Map<string, ClipAsset>();
     for (const c of wanted) keys.set(this.poolKey(c.id, false), c);
@@ -543,7 +571,7 @@ class FootageLook implements SceneInstance {
       changed = true;
     }
     if (changed) prune(this.renderer, new Set(clips.map((c) => c.id)), `${this.width}x${this.height}`);
-    const asClip = (c: ClipAsset, p: Player): StageClip => ({ id: c.id, footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c) });
+    const asClip = (c: ClipAsset, p: Player): StageClip => ({ id: c.id, footage: p.footage, texture: p.footage.texture, aspect: p.footage.aspect, duration: p.footage.duration, palette: c.palette, name: c.name, reading: readingOf(c), sight: sightOf(c) });
     const ready = wanted.filter((c) => this.held.get(this.poolKey(c.id, false))?.ready);
     const allReady = ready.length === wanted.length;
     const echoReady = wanted.length === 1 && !!this.held.get(this.poolKey(wanted[0].id, true))?.ready;
@@ -559,7 +587,7 @@ class FootageLook implements SceneInstance {
     if (!allReady && this.deckKey && ready.length) return;
     this.deckKey = key;
     this.deck = items.map((x) => {
-      if (!x.clip) return stillClip(x.photo!);
+      if (!x.clip) return { ...stillClip(x.photo!) };
       const st = clipStill(x.clip);
       return { ...asClip(x.clip, this.held.get(this.poolKey(x.id, false))!), still: st.full ?? st.thumb, anchors: st.anchors };
     });
@@ -579,6 +607,16 @@ class FootageLook implements SceneInstance {
       const st = clipStill(c);
       d.still = st.full ?? st.thumb;
       d.anchors = st.anchors;
+    });
+  }
+
+  /** each picture's colours: as it was filmed, or as it is developed */
+  private syncPalettes(clips: ClipAsset[], photos: PhotoAsset[], dev: ReturnType<typeof developDeck>) {
+    this.deck.forEach((d, i) => {
+      const id = this.deckIds[i];
+      const photo = d.footage ? undefined : photos.find((x) => x.id === id);
+      const own = d.footage ? clips.find((x) => x.id === id)?.palette : photo && stillClip(photo).palette;
+      d.palette = dev?.palette(id) ?? own ?? d.palette;
     });
   }
 
@@ -612,6 +650,7 @@ class FootageLook implements SceneInstance {
     this.syncDeck(clips, photos);
     if (!this.deck.length) return false;
     this.syncThumbs(clips);
+    const dev = developDeck(this.deckIds);
     const words = bool(p, 'words', true) ? titleWords() : [];
     const title = songTitle().toUpperCase();
     const flat = flatRun(a, this.deck, this.deckIds, words);
@@ -632,7 +671,7 @@ class FootageLook implements SceneInstance {
     this.part = index;
     const size = `${this.width}x${this.height}`;
     const paint = paintNow(p, a).id;
-    const say = `${wordsKey()}|${inksKey(t)}`;
+    const say = `${wordsKey()}|${inksKey(t)}|${dev?.key ?? ''}|${faceIn()}`;
     const off = offIn(flat ? shotOfPart(index) : solo, useStudio.getState().graphicsOff);
     const key = flat ? `f|${flat.key}|${off.join(' ')}|${index}|${title}|${this.deckKey}|${size}|${paint}|${say}` : `${a.duration}|${a.sections.length}|${off.join(' ')}|${index}|${partKey(mine)}|${words.join(' ')}|${title}|${this.deckKey}|${size}|${paint}|${say}`;
     // the first footage look on this renderer compiles every shader the shots use, once
@@ -645,11 +684,15 @@ class FootageLook implements SceneInstance {
       // a part of a video plan that isn't footage (this look is on its way out or in): its neighbour's shots
       if (!seq) return this.builtKey !== '';
       this.builtKey = key;
+      this.syncPalettes(clips, photos, dev);
       seq = drawnWith(seq, off);
       const { partStart } = seq;
       const t0 = performance.now();
-      this.stage.build({ seq, analysis: a, clips: this.deck, echo: (i) => this.echo[i] ?? null, title, lookId: '', tellStore: false, live: true, before: flat ? beforeOf(flat, index) : undefined, inks: (pal, at) => graphicInks(at, pal), inside: { palette: paintNow(p, a), words: (shot) => wordsIn(shot, bool(p, 'words', true) ? titleWords(true) : [], Math.abs(shot.start - partStart) < 0.05), drawn: drawnIn, form: (shot, clip) => formIn(shot, a, this.deckIds[this.deck.indexOf(clip)] ?? null), camera: cameraIn }, lyrics: lyricsOver });
+      this.stage.build({ seq, analysis: a, clips: this.deck, echo: (i) => this.echo[i] ?? null, title, lookId: '', tellStore: false, live: true, before: flat ? beforeOf(flat, index) : undefined, inks: (pal, at) => graphicInks(at, pal), develop: dev ? (clip, second, shot) => dev.recipe(clip.id, second, a, shot.start + 0.01, shot.colour) : undefined, inside: { palette: paintNow(p, a), words: (shot) => wordsIn(shot, bool(p, 'words', true) ? titleWords(true) : [], Math.abs(shot.start - partStart) < 0.05), drawn: drawnIn, form: (shot, clip) => formIn(shot, a, this.deckIds[this.deck.indexOf(clip)] ?? null), camera: cameraIn }, lyrics: lyricsOver });
       for (const { clip, range } of this.stage.insideNeeds()) void clip.reading?.need([range]);
+      for (const c of this.stage.photoNeeds()) void c.reading?.need([[0, 0]]);
+      // (gently: it plays on meanwhile, and a shot on screen keeps its framing)
+      for (const { clip, range } of this.stage.sightNeeds()) void clip.sight?.need(range[0], range[1], !audioEngine.playing);
       if (import.meta.env.DEV) {
         const sh = seq.shots[0];
         const last = seq.shots[seq.shots.length - 1];
@@ -680,7 +723,10 @@ class FootageLook implements SceneInstance {
     const fr = framingOf(flat ? partShotAt(index) : solo, p);
     this.focus.x = fr.x;
     this.focus.y = fr.y;
+    this.focus.by = byWhom(flat ? index : -1, p);
     this.zoom = fr.zoom;
+    this.stage.camera.follow = bool(p, 'follow', true);
+    this.stage.camera.steady = bool(p, 'steady', true);
     return true;
   }
 
@@ -741,24 +787,34 @@ class FootageLook implements SceneInstance {
 
   async prepare(songTime: number, frame: PrepareContext) {
     this.preparedFor = songTime;
+    // which seconds of a clip a shot shows depends on the clip's own shots: they are known before the first frame
+    await (this.logged ??= frame.hold(allLogged()));
     // a render's first frames arrive before the players have opened: start them and wait
     this.syncDeck(useStudio.getState().clips, frame.photos);
     const waiting = [...this.held.values()].filter((e) => !e.ready).map((e) => e.footage.whenLoaded);
     if (waiting.length) {
-      await Promise.allSettled(waiting);
+      await frame.hold(Promise.allSettled(waiting));
       this.syncDeck(useStudio.getState().clips, frame.photos);
+    }
+    await frame.hold(typeFaces());
+    // how each picture is lit is known before the first of them is drawn
+    if (this.litFor !== this.deckKey) {
+      this.litFor = this.deckKey;
+      await frame.hold(developReady(this.deckIds));
+      if (this.gone) return;
     }
     // the clips are asked for frame by frame from here on
     for (const p of this.held.values()) if (p.ready) p.footage.byFrame();
     if (!this.sync(frame.analysis, frame.params, frame.photos, songTime)) return;
-    await this.stillsReady(useStudio.getState().clips);
+    await patiently(this.stillsReady(useStudio.getState().clips), frame);
     // the depth was read before the render began; what it could not know of (auto-pilot cutting here) is read now
     if (this.depthFor !== this.builtKey) {
       this.depthFor = this.builtKey;
-      await frame.hold(this.stage.readInside());
+      await frame.hold(Promise.all([this.stage.readInside(), this.stage.lookThrough(), this.stage.readPhotos()]).then(() => undefined));
     }
     if (this.gone) return;
-    await this.stage.settle(songTime);
+    await patiently(this.stage.readMasks(songTime), frame);
+    await patiently(this.stage.settle(songTime), frame);
   }
 
   shown() {
@@ -787,6 +843,11 @@ class FootageLook implements SceneInstance {
     this.held.clear();
   }
 }
+
+// the players and stills, for the other scenes that show the person's clips (src/scenes/reel)
+export { clipStill, lease, prune, release, type Player };
+/** a new picture's place in the queue for a shared player (the newest steers it) */
+export const newPicture = () => ++born;
 
 export const footage: SceneDef = {
   id: 'footage',

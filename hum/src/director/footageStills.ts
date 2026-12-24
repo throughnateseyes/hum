@@ -9,6 +9,7 @@
 import { curvesFor } from './feeling';
 import * as THREE from 'three';
 import type { ClipAsset, PartShot, PhotoAsset, TrackAnalysis } from '../core/types';
+import { clipLogOf } from '../log';
 import { dryRun } from '../render/warmup';
 import { drawnWith, offIn } from '../shot/graphics';
 import { songTitle, stillClip, titleWords } from '../scenes/footage';
@@ -21,6 +22,7 @@ import type { Shot } from '../shot/sequence';
 import { insidePalette } from '../inside/palettes';
 import { readingOf } from '../inside/readings';
 import { ShotStage, type StageClip } from '../shot/stage';
+import { developDeck, developReady } from '../state/develop';
 import { findLook, type VideoPlan } from '../state/plan';
 import { originalOf, parentsOf } from '../state/planCache';
 import { useStudio } from '../state/store';
@@ -156,7 +158,7 @@ function runOf(cut: Cut, deckIds: string[], deck: StageClip[]) {
     if (!look || look.sceneId !== 'footage') return null;
     return withOwn(runPartOf({ ...(look.sceneParams ?? {}), ...(s.tweaks[look.id]?.sceneParams ?? {}) }), cut.shotAt(i), deckIds);
   });
-  return footageRun({ analysis: cut.analysis, sections: originalOf(cut.analysis).sections, parents: parentsOf(cut.analysis), parts: all, clips: deck.map((c) => Math.round(c.duration * 100) / 100), words: titleWords(), feel: curvesFor(cut.plan, cut.analysis, s.lyrics) });
+  return footageRun({ analysis: cut.analysis, sections: originalOf(cut.analysis).sections, parents: parentsOf(cut.analysis), parts: all, clips: deck.map((c) => Math.round(c.duration * 100) / 100), takes: deckIds.map((id) => clipLogOf(id)?.takes), blocked: deckIds.map((id) => clipLogOf(id)?.blocked), words: titleWords(), feel: curvesFor(cut.plan, cut.analysis, s.lyrics) });
 }
 
 const wordsFor = (seq: { partStart: number }) => (sh: Shot) => wordsIn(sh, titleWords(true), Math.abs(sh.start - seq.partStart) < 0.05);
@@ -183,18 +185,23 @@ export async function stillSheets(cut: Cut, parts: number[], signal: AbortSignal
     if (signal.aborted) throw new DOMException('Cancelled', 'AbortError');
   };
   try {
+    // the pictures as the video shows them: their light put right
+    await developReady(deckIds);
+    stop();
+    const dev = developDeck(deckIds);
     const deck: StageClip[] = [];
     for (const m of media) {
       if (isClip(m)) {
         const t = await thumbOf(m);
         thumbs.push(t);
-        deck.push({ footage: null, texture: t, aspect: m.width / Math.max(1, m.height), duration: m.duration, palette: m.palette, still: t, name: m.name, reading: readOnly(m) });
+        deck.push({ id: m.id, footage: null, texture: t, aspect: m.width / Math.max(1, m.height), duration: m.duration, palette: dev?.palette(m.id) ?? m.palette, still: t, name: m.name, reading: readOnly(m) });
       } else if (m) {
         // a texture of its own, so this small picture leaves nothing hanging on the photo when it goes
         const t = m.texture.clone();
         t.needsUpdate = true;
         thumbs.push(t);
-        deck.push({ ...stillClip(m), texture: t, reading: readOnly(m) });
+        const still = stillClip(m);
+        deck.push({ ...still, id: m.id, texture: t, palette: dev?.palette(m.id) ?? still.palette, reading: readOnly(m) });
       }
     }
     if (!deck.length) return [];
@@ -235,7 +242,7 @@ export async function stillSheets(cut: Cut, parts: number[], signal: AbortSignal
         if (f) here[c % deck.length] = { ...deck[c % deck.length], footage: f, texture: f.texture, aspect: f.aspect, duration: f.duration };
       }
       stop();
-      stage.build({ seq, analysis: cut.analysis, clips: here, title, lookId: '', tellStore: false, live: true, inside: { palette: insidePalette(cut.plan.paint, Math.round(cut.analysis.duration * 10)), words: wordsFor(seq), drawn: drawnIn } });
+      stage.build({ seq, analysis: cut.analysis, clips: here, title, lookId: '', tellStore: false, live: true, develop: dev ? (c, second, sh) => dev.recipe(c.id, second, cut.analysis, sh.start + 0.01, sh.colour) : undefined, inside: { palette: insidePalette(cut.plan.paint, Math.round(cut.analysis.duration * 10)), words: wordsFor(seq), drawn: drawnIn } });
       await stage.settle(t);
       const own = cut.shotAt(i);
       const focus = { x: own?.focusX ?? 0.5, y: own?.focusY ?? 0.55 };

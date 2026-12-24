@@ -30,7 +30,10 @@ export interface Reading {
   done: boolean[];
   /** world units a second, for the parts not read yet */
   speed: number;
+  /** the stretches it was read in, in order (first and last sample, a map every so many): read again the same way, it comes out the same */
+  how?: How;
 }
+export type How = [number, number, number][];
 
 interface Kept extends Omit<Reading, 'scene'> {
   key: string;
@@ -133,7 +136,7 @@ export async function recall(key: string, id: string): Promise<Reading | null> {
       maps[i] = m;
     }
     void ask([SCENES], 'readwrite', (tx) => tx.objectStore(SCENES).put({ ...k, used: Date.now() }));
-    return { scene: { ...k.scene, id, maps }, scale: k.scale, lift: k.lift, settled: k.settled, done: k.done, speed: k.speed };
+    return { scene: { ...k.scene, id, maps }, scale: k.scale, lift: k.lift, settled: k.settled, done: k.done, speed: k.speed, how: k.how };
   } catch {
     return null;
   }
@@ -153,7 +156,7 @@ export async function keep(key: string, r: Reading, fresh: Iterable<number>): Pr
     const { maps, id: _id, ...rest } = scene;
     const have = maps.map((m, i) => (m ? i : -1)).filter((i) => i >= 0);
     const each = packed.length ? packed.reduce((s, p) => s + p[1].length, 0) / packed.length : old && old.have.length ? old.bytes / old.have.length : 0;
-    const record: Kept = { key, v: READING, used: Date.now(), bytes: each * have.length, scene: rest, have, scale: r.scale, lift: r.lift, settled: r.settled, done: r.done, speed: r.speed };
+    const record: Kept = { key, v: READING, used: Date.now(), bytes: each * have.length, scene: rest, have, scale: r.scale, lift: r.lift, settled: r.settled, done: r.done, speed: r.speed, how: r.how };
     await ask([SCENES, MAPS], 'readwrite', (tx) => {
       for (const [i, p] of packed) tx.objectStore(MAPS).put(p, `${key}:${i}`);
       tx.objectStore(SCENES).put(record);

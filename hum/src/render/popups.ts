@@ -1,3 +1,4 @@
+import { quality } from './quality';
 import * as THREE from 'three';
 import type { FrameContext, TrackAnalysis } from '../core/types';
 import { createFullscreenQuad } from '../core/sceneHelpers';
@@ -359,7 +360,7 @@ export class PopupLayer {
   render(r: THREE.WebGLRenderer, base: Omit<FrameContext, 'params'>, target: THREE.WebGLRenderTarget | null = null, level: PopLevel = popLevelAt, keep: KeepOut = NO_KEEP_OUT, show = 4) {
     const a = base.audio;
     const song = a.time;
-    const scale = Math.min(1, 1920 / Math.max(base.width, base.height, 1));
+    const scale = Math.min(1, (quality.isFrozen ? 3840 : 1920) / Math.max(base.width, base.height, 1));
     const W = Math.max(2, Math.round(base.width * scale));
     const H = Math.max(2, Math.round(base.height * scale));
     if (this.canvas.width !== W || this.canvas.height !== H) {

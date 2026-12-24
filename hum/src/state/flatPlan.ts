@@ -28,6 +28,7 @@ import {
   findLook,
   partEdits,
   planBase,
+  planLooks,
   planShots,
   popsOf,
   recutParts,
@@ -41,7 +42,12 @@ import {
   type VideoPlan,
 } from './plan';
 import { curvesFor } from '../director/feeling';
+import { styledClips } from '../director/footage';
 import { momentShots } from '../director/footageShots';
+import { withPlace } from '../director/places';
+import { dropAt } from '../moments';
+import { fitScore } from '../presets/fit';
+import { getScene } from '../scenes';
 import { cueAt, shotsFromCues, type ShotCue } from '../shot/partShots';
 import { useStudio, type Pace } from './store';
 import { affinityIn, contextFor, onKeep, record } from './taste';
@@ -86,11 +92,12 @@ export function flattenPlan(plan: VideoPlan, a: TrackAnalysis, pace: Pace, lyric
   // only the person's footage was asked for: whatever the planning let through, no other look fills a part
   const only = p.mix === 'only' ? worldOf(p) : undefined;
   const stand = only ? p.looks.find((id) => !!id && !!findLook(id) && only(findLook(id)!)) : undefined;
-  const looks = parts.map((x) => {
+  const dealt = parts.map((x) => {
     const id = x.shot?.lookId ?? null;
     const look = id && stand ? findLook(id) : undefined;
     return look && !only!(look) ? stand! : id;
   });
+  const looks = inPlace(dealt, cut);
   const base = p.base!;
   // a section the person had already changed (a plan made before flattening) stays marked as changed
   const baseLooks = looks.map((id, k) => (base.looks[from[k]] !== p.looks[from[k]] ? base.looks[from[k]] : id));
@@ -117,6 +124,23 @@ export function flattenPlan(plan: VideoPlan, a: TrackAnalysis, pace: Pace, lyric
   delete flat.shotBars;
   if (!flat.lyricPlan) delete flat.lyricPlan;
   return { plan: flat, analysis: cut };
+}
+
+/** the looks with a stretch of the person's footage shown in a place, once in the song (director/places.ts) */
+function inPlace(looks: (string | null)[], cut: TrackAnalysis): (string | null)[] {
+  const song = originalOf(cut);
+  const isPlace = (l: Preset | undefined) => !!l && !!getScene(l.sceneId)?.ownPlace;
+  const parts = cut.sections.map((sec, k) => {
+    const look = looks[k] ? findLook(looks[k]) : undefined;
+    return { start: sec.start, end: sec.end, footage: styledClips(look), place: isPlace(look), drop: k ? dropAt(song, sec.start) : 0 };
+  });
+  return withPlace(looks, parts, (k) => {
+    // the one that suits the part, and by the song where they suit it about as well
+    const places = planLooks().filter((l) => !l.custom && isPlace(l)).sort((x, y) => (x.id < y.id ? -1 : 1));
+    const turn = Math.round(song.duration * 10);
+    const suits = (l: Preset, i: number) => fitScore(l, cut.sections[k].label) + ((turn + i) % 2 ? 0.3 : 0);
+    return places.map((l, i) => ({ id: l.id, s: suits(l, i) })).sort((x, y) => y.s - x.s)[0]?.id;
+  });
 }
 
 /** the reasons and the way the words appear that came with the director's shots, put on the flat plan's parts */

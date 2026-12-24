@@ -17,8 +17,13 @@ import { finished, lyricsOn, noteCut, noteType } from '../render/typeRoom';
 import { dryRun } from '../render/warmup';
 import { FULLSCREEN_VERT } from '../core/glsl';
 import type { Palette, TrackAnalysis } from '../core/types';
+import type { Recipe } from './develop';
+import { developOn, developUsers } from './developPass';
 import type { Footage, FootageState } from './footage';
 import { FootagePass } from './footage';
+import { coverOf, onBox, pushedIn, windowOf, type Aim, type Window } from './frame';
+import { FitShape, fitFor } from './fit';
+import { Framing, type Focus, type Framer, type FramerOptions } from './framer';
 import { Ground } from './ground';
 import { frameGrid } from './grid';
 import { CAM_Z, FOV, frameSize, toneOf, type Bed, type Labels, type StyleContext, type StyleShot } from './kit';
@@ -29,6 +34,7 @@ import { inkInside, inkScheme } from './inkDress';
 import type { InkSet } from './inks';
 import { schemeFor, type Scheme, type ShotPalette } from './palette';
 import { usesRing, withMotion, type MotionCurve, type MotionId } from './motion';
+import { photoDepth, photoMove, PhotoPass } from './photoMove';
 import { FrameRing, RATE, type RingFrame } from './ring';
 import { planFootage, shownOf, type Sequence, type Shot } from './sequence';
 import { SLOW, slowMotionOf, slowMotionUsers, stepping, type SlowMotion } from './slowmo';
@@ -42,12 +48,13 @@ import type { MoshPlan, MoshSegment } from './treatments/mosh';
 import { TreatPass } from './treatments/pass';
 import { isSubjectTreatment } from './treatments';
 import type { SubjectPicture } from './treatments/subject';
-import { maskFor } from '../cutout/mask';
+import { maskFor, needMask } from '../cutout/mask';
 import { InsidePass } from '../inside/pass';
 import type { InsidePalette } from '../inside/palettes';
 import { insidePalette } from '../inside/palettes';
 import { hasEdges } from '../depth/edges';
 import { hasRange, noteInside, type Reading } from '../inside/reading';
+import type { SightSource } from '../sight/types';
 import { InsideShot } from '../inside/shot';
 import type { SungWord } from '../inside/layout';
 import type { Drawn } from '../inside/drawn';
@@ -73,6 +80,8 @@ export interface StageClip {
   name?: string;
   /** how far away things in it are, for Inside (null: not being read) */
   reading?: Reading | null;
+  /** where the people in it are and how its own camera moved, for following and steadying (none: the shot stays on its focus) */
+  sight?: SightSource | null;
 }
 
 export interface StageOptions {
@@ -98,6 +107,8 @@ export interface StageOptions {
   inside?: { palette: InsidePalette; words: (shot: Shot) => { words: SungWord[]; sung: boolean; hush?: boolean }; drawn?: (shot: Shot) => Drawn | null; form?: (shot: Shot, clip: StageClip) => FormWish | null; camera?: (shot: Shot) => CameraId | undefined };
   /** the inks a drawn or printed finish prints this clip's shots in, at song time t (null: the clip's own scheme) */
   inks?: (p: ShotPalette, t: number) => InkSet | null;
+  /** how a clip or photo is developed at a second of it (develop.ts; null: shown as it was filmed) */
+  develop?: (clip: StageClip, second: number, shot: Shot) => Recipe | null;
   /** do the song's lyrics show over a shot? (its type then keeps to the top of the frame) */
   lyrics?: (shot: Shot) => boolean;
   /** the footage shot just before this run, when it is one (a moshed cut is pushed by its motion) */
@@ -125,24 +136,36 @@ interface Rig {
   pieces: StageClip[];
   /** Inside: the shot's place, made when it is first drawn (`key`: what it was made from) */
   inside: { shot: InsideShot; key: string } | null;
+  /** where the shot's camera points, and the second clip's */
+  framing: Framing;
+  altFraming: Framing;
+  /** a picture of quite another shape than the frame, laid out in it (null: it fills the frame) */
+  fit: { key: string; shape: FitShape | null } | null;
+  /** is this photo looked at in depth? (null: not decided since it came on screen) */
+  deep: boolean | null;
   /** the style's lines of type, how far each has left for a lyric (0..1), and is any straight on the picture? */
   type: { mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>; away: number }[];
   over: boolean;
 }
-
-/** a picture as a treatment that lays several out reads it: a clip by its full-size still */
-const asPicture = (c: StageClip) => ({ texture: c.still ?? c.texture, aspect: c.aspect, anchors: c.anchors, name: c.name });
 
 /** the shot's colours as one of Hum's palettes, so a look can be dressed in them */
 const asLookPalette = (s: Scheme): Palette => ({ id: 'shot', name: 'shot', bg: s.paper, fg: s.ink, accent: s.accent, accent2: s.second, muted: s.mid });
 
 const clock = (t: number) => `${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
 
+const NOWHERE: Focus = { x: 0.5, y: 0.5 };
+
 export class ShotStage {
   /** anything that went wrong building the shots (an unknown look id, a look that failed to start) */
   errors: string[] = [];
   /** which picture steers the clips live, when pictures share players (newer pictures get larger numbers) */
   who = 0;
+  /** what the camera does by itself */
+  readonly camera: FramerOptions = { follow: true, steady: true };
+  /** the song is playing (live): a shot on screen keeps the framing it began with */
+  private playing = false;
+  /** the focus and push-in last drawn with */
+  private aimed: { focus: Focus; zoom: number } | null = null;
   private rigs: Rig[] = [];
   private readonly looks: LookPool = new Map();
   private seq: Sequence | null = null;
@@ -170,7 +193,11 @@ export class ShotStage {
   private insidePass: InsidePass | null = null;
   private insideOf: StageOptions['inside'];
   private inkOf: StageOptions['inks'];
+  private developOf: StageOptions['develop'];
+  /** this stage has used the renderer's developing */
+  private develops = false;
   private ground: Ground | null = null;
+  private photos: PhotoPass | null = null;
   /** the shot whose type was last drawn, and when (song time) */
   private typeRig: Rig | null = null;
   private typeAt = 0;
@@ -224,6 +251,7 @@ export class ShotStage {
     this.analysis = o.analysis;
     this.insideOf = o.inside;
     this.inkOf = o.inks;
+    this.developOf = o.develop;
 
     for (const shot of seq.shots) {
       // a card takes the colours of the footage it leads into; a look, of the footage it follows
@@ -320,7 +348,7 @@ export class ShotStage {
       style?.object.traverse((m) => {
         if (isType(m)) type.push({ mesh: m, away: 0 });
       });
-      this.rigs.push({ shot, curve, motion, palette, scheme, clip, alt, look, frame, mask, style, treatment, pieces, inside: null, type, over: type.some((x) => isOverPicture(x.mesh)) });
+      this.rigs.push({ shot, curve, motion, palette, scheme, clip, alt, look, frame, mask, style, treatment, pieces, inside: null, framing: new Framing(), altFraming: new Framing(), fit: null, deep: null, type, over: type.some((x) => isOverPicture(x.mesh)) });
     }
     if (this.rigs.some((r) => usesRing(r.motion))) this.ring ??= new FrameRing(this.renderer);
     if (this.rigs.some((r) => r.treatment !== 'none')) {
@@ -353,6 +381,7 @@ export class ShotStage {
   follow(t: number, playing: boolean) {
     if (!this.rigs.length) return;
     this.settled = null;
+    this.playing = playing;
     const rig = this.rigAt(t);
     const mine = rig.clip?.footage ?? null;
     const at = rig.curve.footage(t);
@@ -370,6 +399,9 @@ export class ShotStage {
     const next = this.rigs.find((r) => r.shot.index > rig.shot.index && r.clip?.footage);
     const theirs = next?.clip?.footage;
     if (next && theirs && theirs !== mine && theirs !== second && next.shot.start - t < 2.5) this.cue(theirs, next.curve.footage(next.shot.start), this.slowNow(next, next.shot.start));
+    // where the next shot's camera goes is worked out before its cut, not on it
+    const after = this.aimed && this.rigs.find((r) => r.shot.index > rig.shot.index && r.clip);
+    if (after && !after.framing.key && after.shot.start - t < 1.5) this.framer(after, this.aimed!.focus, this.aimed!.zoom);
     slow?.work();
   }
 
@@ -450,6 +482,7 @@ export class ShotStage {
   async settle(t: number) {
     if (!this.rigs.length) return;
     this.settled = t;
+    this.playing = false;
     const rig = this.rigAt(t);
     const f = rig.clip?.footage;
     if (f && this.ring && usesRing(rig.motion)) {
@@ -484,8 +517,137 @@ export class ShotStage {
   insideNeeds(): { clip: StageClip; range: [number, number] }[] {
     const inside = this.rigs.filter((r) => (r.shot.style === 'inside' || isSubjectTreatment(r.treatment)) && r.clip).map((r) => ({ clip: r.clip!, range: this.clipRange(r) }));
     // Cutouts: the moment of each clip its still shows, where its subject is cut from
-    const stills = this.rigs.filter((r) => r.treatment === 'cutouts').flatMap((r) => [...(r.clip ? [r.clip] : []), ...r.pieces]).filter((c) => c.footage);
+    const stills = this.rigs.filter((r) => r.treatment === 'cutouts').flatMap((r) => [...(r.clip ? [r.clip] : []), ...r.pieces]).filter((c) => c.footage || c.reading);
     return [...inside, ...[...new Set(stills)].map((clip) => ({ clip, range: [Math.max(0, clip.duration * STILL_AT - 0.15), clip.duration * STILL_AT + 0.15] as [number, number] }))];
+  }
+
+  /** the seconds of each clip this run shows, for its framing */
+  sightNeeds(): { clip: StageClip; range: [number, number] }[] {
+    return this.rigs.flatMap((r) => (r.shot.kind === 'footage' && r.clip ? [{ clip: r.clip, range: this.clipRange(r) }, ...(r.alt ? [{ clip: r.alt, range: this.altRange(r) }] : [])] : []));
+  }
+
+  /** wait for what the framing of this run goes by */
+  async lookThrough(): Promise<void> {
+    if (!this.camera.follow && !this.camera.steady) return;
+    await Promise.all(this.sightNeeds().map(({ clip, range }) => clip.sight?.need(range[0], range[1])));
+  }
+
+  /** the photos of this run, which are looked at in depth */
+  photoNeeds(): StageClip[] {
+    return [...new Set(this.rigs.filter((r) => r.clip && !r.clip.footage).map((r) => r.clip!))];
+  }
+
+  async readPhotos(): Promise<void> {
+    await Promise.all(this.photoNeeds().map((c) => c.reading?.need([[0, 0]])));
+  }
+
+  private altRange(rig: Rig): [number, number] {
+    const { start, end } = rig.shot;
+    const all = Array.from({ length: 9 }, (_, i) => this.altTime(rig, start + ((end - start) * i) / 8));
+    return [Math.min(...all), Math.max(...all)];
+  }
+
+  /** how a shot's picture is framed */
+  private framer(rig: Rig, focus: Focus, zoom: number): Framer {
+    const [from, to] = this.clipRange(rig);
+    // Echo and Slices show several moments of the clip at once: nothing holds them all still
+    const steady = this.camera.steady && !usesRing(rig.motion);
+    return rig.framing.of(rig.clip?.sight, focus, { picture: rig.clip?.aspect ?? 1, frame: this.width / this.height, zoom, from, to, follow: this.camera.follow, steady }, this.playing && rig === this.active);
+  }
+
+  /** which frame of the shot's clip the picture is, and whether it lies between two (slow motion) */
+  private shownAt(rig: Rig, t: number): { at: number; between: boolean } {
+    const at = rig.curve.footage(t);
+    const f = rig.clip?.footage;
+    if (!f) return { at, between: false };
+    if (this.slowNow(rig, t) && this.slow?.works(f)) return { at, between: true };
+    return { at: f.mark()?.at ?? at, between: false };
+  }
+
+  /** where the camera points in the shot's clip at song time t, with its shake taken out */
+  private aimAt(rig: Rig, t: number, focus: Focus, zoom: number): Aim {
+    const framer = this.framer(rig, focus, zoom);
+    const at = rig.curve.footage(t);
+    return framer.steady ? framer.heldAt(at, this.shownAt(rig, t), rig.clip?.aspect ?? 1) : framer.aimAt(at);
+  }
+
+  /** the photo as a camera moving in it sees it (null: how far things in it are isn't known, or it is as good as flat) */
+  private photoOf(rig: Rig, t: number, zoom: number, aim: { x: number; y: number }, still: THREE.Texture): THREE.Texture | null {
+    const { shot } = rig;
+    const clip = rig.clip!;
+    const scene = clip.reading?.scene ?? null;
+    const depth = scene ? photoDepth(scene) : null;
+    if (rig.deep === null || !this.playing) rig.deep = !!depth;
+    // (a subject treatment cuts its subject out of the photo as it is)
+    if (!rig.deep || !scene || !depth || isSubjectTreatment(rig.treatment)) return null;
+    const tau = Math.max(0, t - shot.start);
+    const length = Math.max(1e-3, shot.end - shot.start);
+    const at = { u: clamp01(tau / length), tau, length };
+    const cam = shot.moment ? cameraOf(shot.moment, { u: at.u, tau, left: shot.end - t, beat: this.seq!.beat }) : { zoom: 1.04 + 0.09 * at.u, x: 0 };
+    const win = windowOf(clip.aspect, this.width / this.height, zoom, aim);
+    this.photos ??= new PhotoPass(this.renderer);
+    return this.photos.look(still, scene, depth, photoMove(shot.moment, at, cam, shot.layout), aim, win, { w: this.width / win.w, h: this.height / win.h }, !this.isPlain(rig) || !!rig.fit?.shape);
+  }
+
+  /** the picture alone, with nothing done to it */
+  private isPlain({ shot, clip, treatment, motion }: Rig): boolean {
+    return shot.kind === 'footage' && !!clip && (!shot.style || shot.style === 'plain') && treatment === 'none' && !usesRing(motion);
+  }
+
+  /** how a picture of quite another shape than the frame is laid out in a plain shot */
+  private fitOf(rig: Rig, focus: Focus, zoom: number): FitShape | null {
+    const { shot, clip } = rig;
+    // (somebody chose where to look or how far in: they see what they asked for)
+    if (!clip || !this.isPlain(rig) || focus.by === 'hand' || zoom > 1.01) return null;
+    const framer = this.framer(rig, focus, zoom);
+    if (rig.fit?.key === rig.framing.key) return rig.fit.shape;
+    const img = (clip.footage ? clip.footage.video : clip.texture.image) as { videoWidth?: number; width: number } | undefined;
+    const frame = this.width / this.height;
+    const [w] = coverOf(clip.aspect, frame);
+    const plan = framer.kept && fitFor({ picture: clip.aspect, frame, zoom, kept: framer.kept, larger: this.width / Math.max(1, (img?.videoWidth || img?.width || this.width) * w), moment: shot.moment, length: shot.end - shot.start, layout: shot.layout });
+    const old = rig.fit?.shape;
+    if (old) {
+      rig.frame.remove(old.object);
+      rig.mask?.remove(old.mask);
+      old.dispose();
+    }
+    const shape = plan ? new FitShape(plan, rig.scheme, frame) : null;
+    if (shape) {
+      rig.frame.add(shape.object);
+      if (!rig.mask) {
+        rig.mask = new THREE.Group();
+        rig.mask.visible = rig === this.active;
+        this.maskScene.add(rig.mask);
+      }
+      rig.mask.add(shape.mask);
+    }
+    rig.fit = { key: rig.framing.key, shape };
+    return shape;
+  }
+
+  /** and in the second clip (Split) */
+  private altAim(rig: Rig, t: number): Aim | undefined {
+    if (!rig.alt) return undefined;
+    const [from, to] = this.altRange(rig);
+    return rig.altFraming.of(rig.alt.sight, NOWHERE, { picture: rig.alt.aspect, frame: 1, zoom: 1, from, to, follow: this.camera.follow, steady: false }, this.playing && rig === this.active).aimAt(this.altTime(rig, t));
+  }
+
+  /** where the subject is in the frame (0..1 from the bottom left), before the shot's own pushes or with them */
+  private pointOf(rig: Rig, aim: Aim, zoom: number, pushes: FootageState | null): { x: number; y: number } {
+    const shape = rig.clip?.aspect ?? 1;
+    const base = windowOf(shape, this.width / this.height, zoom, aim);
+    const win: Window = pushes ? pushedIn(base, shape, aim, pushes.grow * (1 + pushes.punch), pushes.drift, pushes.flip) : base;
+    const p = onBox(win, aim.x, aim.y, rig.curve.flip);
+    return { x: clamp01(p.x), y: clamp01(p.y) };
+  }
+
+  /** wait for the masks the picture at song time t is cut out with (Cutouts: its stills' too) */
+  async readMasks(t: number): Promise<void> {
+    const rig = this.rigs.length ? this.rigAt(t) : null;
+    if (!rig?.clip || !isSubjectTreatment(rig.treatment)) return;
+    const of = (c: StageClip, tag = '') => ({ id: `${c.id ?? c.reading?.scene?.id}${tag}`, scene: c.reading?.scene ?? null });
+    const stills = rig.treatment === 'cutouts' ? [rig.clip, ...rig.pieces].filter((c) => c.footage) : [];
+    await Promise.all([needMask(of(rig.clip), rig.curve.footage(t)), ...stills.map((c) => needMask(of(c, '#still'), c.duration * STILL_AT))]);
   }
 
   /** wait for the depth of every inside shot of this run */
@@ -494,7 +656,7 @@ export class ShotStage {
   }
 
   /** the room for a drawing in the longest inside shot of this run (null: none, or its depth isn't read) */
-  room(focus: { x: number; y: number }, zoom: number, ratio?: number): Room | null {
+  room(focus: Focus, zoom: number, ratio?: number): Room | null {
     const rig = this.rigs.filter((r) => r.shot.style === 'inside' && r.clip).sort((a, b) => b.shot.end - b.shot.start - (a.shot.end - a.shot.start))[0];
     if (!rig) return null;
     const made = this.insideShot(rig, focus, zoom);
@@ -502,7 +664,7 @@ export class ShotStage {
   }
 
   /** the shot's place, made again when its clip's depth has come in or the framing changed */
-  private insideShot(rig: Rig, focus: { x: number; y: number }, zoom: number): InsideShot {
+  private insideShot(rig: Rig, focus: Focus, zoom: number): InsideShot {
     const { shot, curve } = rig;
     const clip = rig.clip!;
     const scene = clip.reading?.scene ?? null;
@@ -511,7 +673,8 @@ export class ShotStage {
     const drawn = this.insideOf?.drawn?.(shot) ?? null;
     const form = this.insideOf?.form?.(shot, clip) ?? null;
     const camera = this.insideOf?.camera?.(shot);
-    const key = `${read ? `${scene!.id}:${scene!.zScale.toFixed(3)}` : '-'}${hasEdges(scene, from, to) ? '+' : ''}|${focus.x.toFixed(3)}|${focus.y.toFixed(3)}|${zoom.toFixed(3)}|${drawn ? `${drawn.asset.id}:${drawnKey(drawn)}` : ''}|${form ? `${form.ids.join()}:${form.level.toFixed(2)}:${form.asked}` : ''}|${camera ?? ''}`;
+    const framer = this.framer(rig, focus, zoom);
+    const key = `${read ? `${scene!.id}:${scene!.zScale.toFixed(3)}` : '-'}${hasEdges(scene, from, to) ? '+' : ''}|${rig.framing.key}|${drawn ? `${drawn.asset.id}:${drawnKey(drawn)}` : ''}|${form ? `${form.ids.join()}:${form.level.toFixed(2)}:${form.asked}` : ''}|${camera ?? ''}`;
     if (rig.inside?.key === key) return rig.inside.shot;
     rig.inside?.shot.dispose();
     const seq = this.seq!;
@@ -531,6 +694,7 @@ export class ShotStage {
       partStart: seq.partStart,
       energy: seq.energy,
       moment: shot.moment,
+      full: shot.full,
       layout: shot.layout,
       arrive: shot.arrive,
       leave: shot.leave,
@@ -540,10 +704,11 @@ export class ShotStage {
       sung: set.sung,
       hush: 'hush' in set && !!set.hush,
       clipAt: (t) => curve.footage(t),
-      focus: { ...focus },
+      aimAt: (t) => framer.aimAt(curve.footage(t)),
+      steady: framer.steady,
       zoom,
       flip: curve.flip,
-      growAt: (t) => this.pictureMotion(rig, t, focus.x, zoom).grow,
+      growAt: (t) => this.pictureMotion(rig, t, 0.5, zoom).grow,
       drawn,
       form,
       camera,
@@ -557,9 +722,9 @@ export class ShotStage {
     return `${rig.shot.start}|${rig.shot.footageIndex}|${rig.clip?.duration ?? 0}`;
   }
 
-  private ringFrame(rig: Rig, t: number, zoom: number): RingFrame {
+  private ringFrame(rig: Rig, t: number, zoom: number, mid?: { x: number; y: number }): RingFrame {
     const seq = this.seq!;
-    return { t, beat: seq.beat, kicks: seq.kicks, loud: this.analysis ? loudAt(this.analysis, t) : seq.energy, layout: rig.shot.layout, clipAspect: rig.clip?.aspect ?? 1, frameAspect: this.width / this.height, zoom };
+    return { t, beat: seq.beat, kicks: seq.kicks, loud: this.analysis ? loudAt(this.analysis, t) : seq.energy, layout: rig.shot.layout, clipAspect: rig.clip?.aspect ?? 1, frameAspect: this.width / this.height, zoom, mid };
   }
 
   /**
@@ -567,10 +732,14 @@ export class ShotStage {
    * frames (slowmo.ts); or with Echo or Slices, the clip composed from its ring (live, the frame on
    * screen goes into the ring first, when the ring hasn't got it)
    */
-  private source(rig: Rig, t: number, zoom: number): THREE.Texture | null {
+  private source(rig: Rig, t: number, zoom: number, mid?: { x: number; y: number }): THREE.Texture | null {
     const clip = rig.clip;
     if (!clip) return null;
-    if (!clip.footage) return clip.texture;
+    if (!clip.footage) {
+      // (a photo is developed before the camera moves in it: what is developed is kept, what moves is not)
+      const still = this.developed(rig, clip, clip.texture, rig.curve.footage(t), { still: true, slot: 'main', zoom });
+      return (mid && this.photoOf(rig, t, zoom, mid, still)) || still;
+    }
     if (!rig.motion) {
       const still = this.settled !== null && Math.abs(this.settled - t) < 1e-3;
       const when = still ? this.settled! : t;
@@ -581,7 +750,41 @@ export class ShotStage {
     const key = this.ringKey(rig);
     const tick = Math.floor(t * RATE + 1e-4);
     if (!this.ring.has(tick, key)) this.ring.capture(clip.texture, tick, key);
-    return this.ring.compose(rig.motion!, this.ringFrame(rig, t, zoom), clip.texture, key) ?? clip.texture;
+    return this.ring.compose(rig.motion!, this.ringFrame(rig, t, zoom, mid), clip.texture, key) ?? clip.texture;
+  }
+
+  /** a picture, developed (`still`: a photo or a clip's still, which is kept; `slot`: which of the shot's pictures) */
+  private developed(rig: Rig, clip: StageClip, texture: THREE.Texture, second: number, o: { still: boolean; slot: string; zoom?: number }): THREE.Texture {
+    const recipe = this.developOf?.(clip, second, rig.shot);
+    if (!recipe) return texture;
+    if (!this.develops) {
+      this.develops = true;
+      developUsers(this.renderer, 1);
+    }
+    return developOn(this.renderer).render(texture, recipe, { width: this.width, height: this.height, zoom: o.zoom ?? 1, still: o.still, slot: o.slot });
+  }
+
+  /** the second of its clip a picture on screen is from (live, the player's own word for it: at a cut inside the clip it may be a frame behind) */
+  private secondOf(f: Footage | null, wanted: number): number {
+    return f && this.settled === null && Math.abs(f.now - wanted) < 0.25 ? f.now : wanted;
+  }
+
+  /**
+   * What the shot shows (source), developed. `at`: where the camera points in it; `moves`: the picture is
+   * composed round that point (Echo and Slices, a photo in depth).
+   */
+  private picture(rig: Rig, t: number, zoom: number, at: Aim | undefined, moves: boolean): THREE.Texture | null {
+    const texture = this.source(rig, t, zoom, moves ? at : undefined);
+    const { clip } = rig;
+    if (!clip?.footage || !texture) return texture;
+    return this.developed(rig, clip, texture, this.secondOf(clip.footage, rig.curve.footage(t)), { still: false, slot: 'main', zoom: zoom * (at?.room ?? 1) });
+  }
+
+  /** a picture as a treatment that lays several out reads it: a clip by its full-size still */
+  private asPicture(rig: Rig, c: StageClip) {
+    const texture = c.still ?? c.texture;
+    const still = texture !== c.texture || !c.footage;
+    return { texture: this.developed(rig, c, texture, c.footage ? (still ? c.duration * STILL_AT : c.footage.now) : 0, { still, slot: `piece ${c.id}` }), aspect: c.aspect, anchors: c.anchors, name: c.name };
   }
 
   private footageState(rig: Rig, t: number, focusX: number, zoom: number): FootageState {
@@ -652,11 +855,13 @@ export class ShotStage {
 
   /**
    * Draw song time `t` into `target` (the canvas when null). `focus` is 0..1 from the bottom-left of
-   * the picture; `zoom` pushes the picture in (1 fits the frame).
+   * the clip or photo: what the frame is on, or where to begin looking for it (framer.ts); `zoom` pushes
+   * the picture in (1 fits the frame).
    */
-  draw(t: number, focus: { x: number; y: number }, target: THREE.WebGLRenderTarget | null = null, zoom = 1) {
+  draw(t: number, focus: Focus, target: THREE.WebGLRenderTarget | null = null, zoom = 1) {
     const r = this.renderer;
     if (!this.rigs.length || !this.seq) return;
+    this.aimed = { focus, zoom };
     const rig = this.rigAt(t);
     const { shot, scheme } = rig;
     if (rig !== this.active) {
@@ -669,6 +874,9 @@ export class ShotStage {
       this.pass.setAlt(rig.alt?.texture ?? null, rig.alt?.aspect ?? 1);
       rig.look?.setPalette(asLookPalette(scheme));
       noteCut(r);
+      rig.deep = null;
+      rig.framing.begin();
+      rig.altFraming.begin();
       this.active = rig;
     }
     const tau = t - shot.start;
@@ -677,9 +885,12 @@ export class ShotStage {
       this.drawInside(rig, t, focus, zoom, target);
       return;
     }
+    const fit = this.fitOf(rig, focus, zoom);
     // the clip, or the clip composed with its motion
-    const source = shot.kind === 'footage' ? this.source(rig, t, zoom) : null;
+    const at = rig.clip ? this.framer(rig, focus, zoom).aimAt(rig.curve.footage(t)) : undefined;
+    const source = shot.kind === 'footage' ? this.picture(rig, t, zoom, at, usesRing(rig.motion) || !rig.clip?.footage) : null;
     if (rig.clip && source) this.pass.setSource(source, rig.clip.aspect);
+    if (rig.alt && this.developOf) this.pass.setAlt(this.developed(rig, rig.alt, rig.alt.texture, rig.alt.footage ? this.secondOf(rig.alt.footage, this.altTime(rig, t)) : 0, { still: !rig.alt.footage, slot: 'alt', zoom }), rig.alt.aspect);
 
     // the camera pushes in a little as a shot speeds up into its cut, and snaps back on a hit; the
     // frame's graphics ride it, so they land with the picture
@@ -693,7 +904,15 @@ export class ShotStage {
     for (const v of bed.rect) v.set(0, 0, 1, 1);
     bed.zoom[0] = bed.zoom[1] = bed.zoom[2] = 1;
     bed.src[0] = bed.src[1] = bed.src[2] = 0;
-    rig.style?.update({ t, focusU: focus.x, focusV: focus.y }, bed);
+    // where the camera points in the clip, and where that is in the frame
+    const aim: Aim = rig.clip ? this.aimAt(rig, t, focus, zoom) : { ...focus };
+    // (its whole picture needs the steadying's room on every side)
+    if (fit) aim.room = this.framer(rig, focus, zoom).roomAll;
+    const alt = this.altAim(rig, t);
+    const state = shot.kind === 'footage' ? this.footageState(rig, t, this.pointOf(rig, aim, zoom, null).x, zoom) : null;
+    const point = state ? this.pointOf(rig, aim, zoom, state) : focus;
+    rig.style?.update({ t, focusU: point.x, focusV: point.y }, bed);
+    fit?.update(bed, this.frameCam.position.z / CAM_Z);
     this.clearOfLyrics(rig, t);
 
     const autoClear = r.autoClear;
@@ -716,37 +935,35 @@ export class ShotStage {
     // a subject treatment draws its mask through the same pass as the picture, so the two line up; with
     // no subject found yet (its depth not read) the shot plays untreated
     const subject = shot.kind === 'footage' && isSubjectTreatment(rig.treatment) && rig.clip && this.treat ? this.subjectOf(rig, t) : null;
-    if (subject && this.treat && rig.clip) {
-      const state = this.footageState(rig, t, focus.x, zoom);
+    if (subject && state && this.treat && rig.clip) {
       const flash = state.flash;
       state.flash = 0;
       r.setRenderTarget(this.treat.bedTarget());
       r.clear(true, false, false);
-      this.pass.render(r, this.width, this.height, focus, state, bed, mask, { zoom, alpha: true, raw: false });
+      this.pass.render(r, this.width, this.height, aim, state, bed, mask, { zoom, alt, alpha: true, raw: false });
       this.pass.setSource(subject.texture, rig.clip.aspect);
       r.setRenderTarget(this.treat.maskTarget());
       r.setClearColor(this.black, 0);
       r.clear(true, false, false);
-      this.pass.render(r, this.width, this.height, focus, state, bed, mask, { zoom, alpha: true, raw: true });
+      this.pass.render(r, this.width, this.height, aim, state, bed, mask, { zoom, alt, alpha: true, raw: true });
       if (source) this.pass.setSource(source, rig.clip.aspect);
-      const pictures: SubjectPicture[] = rig.treatment === 'cutouts' ? [rig.clip, ...rig.pieces].flatMap((c) => this.stillSubject(c)) : [];
-      this.treat.render(rig.treatment, this.treatFrame(rig, t, focus, flash), target, { still: !rig.clip.footage, pictures: [], subject: { look: null, pictures, key: `${shot.start}|${shot.layout}` } });
+      const pictures: SubjectPicture[] = rig.treatment === 'cutouts' ? [rig.clip, ...rig.pieces].flatMap((c) => this.stillSubject(rig, c)) : [];
+      this.treat.render(rig.treatment, this.treatFrame(rig, t, point, aim, flash), target, { still: !rig.clip.footage, pictures: [], subject: { look: null, pictures, key: `${shot.start}|${shot.layout}` } });
       r.setRenderTarget(target);
-    } else if (shot.kind === 'footage' && rig.treatment !== 'none' && !isSubjectTreatment(rig.treatment) && this.treat) {
+    } else if (state && rig.treatment !== 'none' && !isSubjectTreatment(rig.treatment) && this.treat) {
       // a treated shot: the bed goes to the treatment, which breaks it down into the target
-      const state = this.footageState(rig, t, focus.x, zoom);
       const flash = state.flash;
       state.flash = 0;
       r.setRenderTarget(this.treat.bedTarget());
       r.clear(true, false, false);
-      this.pass.render(r, this.width, this.height, focus, state, bed, mask, { zoom, alpha: true, raw: rig.treatment === 'cells' || rig.treatment === 'readout' });
+      this.pass.render(r, this.width, this.height, aim, state, bed, mask, { zoom, alt, alpha: true, raw: rig.treatment === 'cells' || rig.treatment === 'readout' });
       // Trace's large tile is the shot's own picture as it plays (with its motion); the rest are stills
       const own = rig.clip ? [{ texture: source ?? rig.clip.texture, aspect: rig.clip.aspect, anchors: rig.clip.anchors, name: rig.clip.name }] : [];
-      const pictures = rig.treatment === 'trace' ? [...own, ...rig.pieces.map(asPicture)] : rig.pieces.map(asPicture);
-      this.treat.render(rig.treatment, this.treatFrame(rig, t, focus, flash), target, { still: !rig.clip?.footage, pictures });
+      const pictures = rig.treatment === 'trace' ? [...own, ...rig.pieces.map((c) => this.asPicture(rig, c))] : rig.pieces.map((c) => this.asPicture(rig, c));
+      this.treat.render(rig.treatment, this.treatFrame(rig, t, point, aim, flash), target, { still: !rig.clip?.footage, pictures });
       r.setRenderTarget(target);
-    } else if (shot.kind === 'footage') {
-      this.pass.render(r, this.width, this.height, focus, this.footageState(rig, t, focus.x, zoom), bed, mask, { zoom, alpha: false, raw: false });
+    } else if (state) {
+      this.pass.render(r, this.width, this.height, aim, state, bed, mask, { zoom, alt, alpha: false, raw: false });
     } else if (shot.kind === 'look' && rig.look) {
       this.copy(rig.look.texture, target, tau < 1 / 30 ? 0.6 : 0);
     }
@@ -793,13 +1010,14 @@ export class ShotStage {
     noteType(this.renderer, noted);
   }
 
-  private drawInside(rig: Rig, t: number, focus: { x: number; y: number }, zoom: number, target: THREE.WebGLRenderTarget | null) {
+  private drawInside(rig: Rig, t: number, focus: Focus, zoom: number, target: THREE.WebGLRenderTarget | null) {
     const r = this.renderer;
     const autoClear = r.autoClear;
     r.autoClear = false;
     const inside = this.insideShot(rig, focus, zoom);
-    const state = this.footageState(rig, t, focus.x, zoom);
-    inside.render(t, { footage: this.source(rig, t, zoom) ?? rig.clip!.texture, grow: state.grow, flash: state.flash, speed: rig.curve.speed(t), target });
+    const state = this.footageState(rig, t, 0.5, zoom);
+    const shown = inside.spec.steady ? this.shownAt(rig, t) : undefined;
+    inside.render(t, { shown, footage: this.picture(rig, t, zoom, inside.spec.aimAt(t), usesRing(rig.motion)) ?? rig.clip!.texture, grow: state.grow, flash: state.flash, speed: rig.curve.speed(t), target });
     r.autoClear = autoClear;
     if (inside.spec.sung || inside.spec.hush) noteInside();
     else noteType(r, inside.wordBoxes());
@@ -816,16 +1034,16 @@ export class ShotStage {
   }
 
   /** a clip's still with its subject, for Cutouts (none while its depth there is not read) */
-  private stillSubject(c: StageClip): SubjectPicture[] {
+  private stillSubject(rig: Rig, c: StageClip): SubjectPicture[] {
     const scene = c.reading?.scene ?? null;
     const id = c.id ?? scene?.id;
     if (!id) return [];
     const m = maskFor({ id: `${id}#still`, scene }, c.footage ? c.duration * STILL_AT : 0, { one: true });
     if (!m || m.area < 0.004) return [];
-    return [{ texture: c.footage ? (c.still ?? c.texture) : c.texture, aspect: c.aspect, mask: m.texture, box: m.box }];
+    return [{ texture: this.asPicture(rig, c).texture, aspect: c.aspect, mask: m.texture, box: m.box }];
   }
 
-  private treatFrame(rig: Rig, t: number, focus: { x: number; y: number }, flash: number): TreatFrame {
+  private treatFrame(rig: Rig, t: number, focus: { x: number; y: number }, aim: Aim, flash: number): TreatFrame {
     const seq = this.seq!;
     const { shot } = rig;
     return {
@@ -845,7 +1063,9 @@ export class ShotStage {
       colour: shot.colour,
       flash,
       labels: this.labels,
-      focus,
+      // (Collage lays a bar out round it: it may not wander while the bar lasts)
+      focus: rig.treatment === 'collage' ? { x: 0.5, y: focus.y > 0.6 ? 0.62 : focus.y < 0.4 ? 0.38 : 0.5 } : focus,
+      aim: { x: clamp01(aim.x + (aim.dx ?? 0)), y: clamp01(aim.y + (aim.dy ?? 0)) },
       taken: (b) => lyricsOn(this.renderer, b, false),
       speed: rig.curve.speed(t),
     };
@@ -874,10 +1094,14 @@ export class ShotStage {
     this.ring = null;
     if (this.slow) slowMotionUsers(this.renderer, -1);
     this.slow = null;
+    if (this.develops) developUsers(this.renderer, -1);
+    this.develops = false;
     this.insidePass?.dispose();
     this.insidePass = null;
     this.ground?.dispose();
     this.ground = null;
+    this.photos?.dispose();
+    this.photos = null;
   }
 
   /** compile the motion's materials (Echo, Slices, slow motion) ahead of the first cut, on a tiny ring */
@@ -885,11 +1109,14 @@ export class ShotStage {
     this.ring ??= new FrameRing(this.renderer);
     this.ring.warm(texture);
     slowMotionOf(this.renderer).warm(texture);
+    developOn(this.renderer).warm(texture);
+    (this.photos ??= new PhotoPass(this.renderer)).warm();
   }
 
   dispose() {
     for (const rig of this.rigs) {
       rig.style?.dispose();
+      rig.fit?.shape?.dispose();
       rig.inside?.shot.dispose();
       this.frameScene.remove(rig.frame);
       if (rig.mask) this.maskScene.remove(rig.mask);

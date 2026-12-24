@@ -107,7 +107,7 @@ export function shownMedia(s: StudioState, i: number, media: MediaItem[]): Media
   const mine = own?.map((id) => fits.find((m) => m.id === id)).find((m) => !!m);
   if (mine) return mine;
   // a photo look with nothing chosen shows the look's own picture on the timeline, as before
-  if (kind !== 'footage') return null;
+  if (kind !== 'footage' || getScene(findLook(s.plan.looks[i])?.sceneId ?? '')?.ownPlace) return null;
   // a footage part with nothing chosen: the picture the run will deal it (clips rotate from cut to cut)
   const dealt = mediaForPart(a, i);
   return fits.find((m) => m.id === dealt) ?? fits[0] ?? null;

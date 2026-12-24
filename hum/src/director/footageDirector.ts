@@ -30,12 +30,13 @@ import { parentsOf } from '../state/planCache';
 import { useStudio } from '../state/store';
 import { audioEngine } from '../audio/engine';
 import { requestStep, type StepReply } from './client';
-import { playsClips } from './footage';
+import { styledClips } from './footage';
 import { curvesFor, curvesNow, readFeeling } from './feeling';
 import { framesSent } from './footageNotice';
 import { dealMix } from './mix';
-import { momentShots } from './footageShots';
-import { notesOf, ownMedia, recallNotes, unwatched, watchMedia } from './media';
+import { castShots, withEffects } from './footageShots';
+import { allLogged } from '../log';
+import { loggedBody, notesOf, ownMedia, recallNotes, unwatched, watchMedia } from './media';
 import { beginTiming, landable, readClips, timeCut } from './footageTiming';
 import type { AccentKind, Wanted } from '../timing';
 import { SIGNATURE_LINES, SIGNATURE_OPS, readRecipe, setSignature, type SignatureRecipe } from '../shot/treatments/signature';
@@ -184,6 +185,7 @@ const mediaBody = (seen: Seen[]) =>
     text: n.text,
     ins: n.ins.map((x) => ({ at: r2(x.at), why: x.why })),
     ...(n.kind === 'clip' ? { moments: landable(id, n) } : {}),
+    ...loggedBody(n, (x) => seen.find((s) => s.id === x)?.key ?? ''),
   }));
 
 const idsOf = (keys: unknown, seen: Seen[], max: number): string[] => {
@@ -197,7 +199,7 @@ const idsOf = (keys: unknown, seen: Seen[], max: number): string[] => {
 
 /* what each choice is, in a line: the ids and the moments they serve come from the templates themselves */
 const STYLE_LINES: Record<string, string> = {
-  inside: 'the footage as a place: the words being sung stand in it at full size, behind people and buildings, along walls or on the road, and what is far off turns to flat colour on the beat, with ribbons, bars and rays in loud moments',
+  inside: 'the footage as a place: the words being sung stand in it at full size, behind people and buildings, along walls or on the road; what was filmed stays as it is, and in loud moments the sky or the far distance turns to flat colour on the beat, with bars and rays',
   plain: 'the footage alone, nothing on it',
   caption: 'the footage with a small slate in one corner',
   poster: 'one enormous word on a flat field, the footage seen only inside its letters',
@@ -208,10 +210,10 @@ const STYLE_LINES: Record<string, string> = {
 };
 const TREATMENT_LINES: Record<string, string> = {
   none: 'the picture as it is',
-  mosh: 'it melts along its own motion, hard digital smears',
-  sort: 'runs of it smeared into streaks by brightness',
-  cells: 'rebuilt from characters and blocks on a dark field, the subject barely readable',
-  readout: 'coarse one-colour pixels with numbered boxes locked on, like a machine looking',
+  mosh: 'on a landing it melts along its own motion, then comes back block by block; for a second it can barely be read',
+  sort: 'on a landing everything round the subject smears into streaks, then comes back',
+  cells: 'it breaks into characters and blocks from the edges in, toward a cut, the subject left clear',
+  readout: 'it goes grey, with coarse pixels at the edges and numbered boxes in full colour locked on what matters, like a machine looking',
   collage: 'one big picture with cut-out pieces of others over it (give it three or four media)',
   trace: 'pictures pinned up as a tracking board with lines between them (give it two to four media)',
   echo: 'the person lifted out of their clip: a trail of them behind, and clones of them stepping out to either side on the kicks (a clip with one clear person moving)',
@@ -415,7 +417,7 @@ export function cutBody(cut: { plan: VideoPlan; analysis: TrackAnalysis; hand: (
   const feel = curvesFor(cut.plan, pa, lyr);
   const parts = pa.sections.slice(0, 120).map((sec, i) => {
     const look = cut.plan.looks[i] ? findLook(cut.plan.looks[i]!) : undefined;
-    const footage = playsClips(look);
+    const footage = styledClips(look);
     const own = cut.hand?.[i];
     const kind: PartLine['kind'] = !footage ? 'graphic' : own?.media?.length || cut.kept[i] ? 'set' : 'footage';
     lines.push({ i, kind });
@@ -504,19 +506,15 @@ export function readShot(x: unknown, seen: Seen[]): { i: number; shot: PartShot;
 }
 
 /**
- * The picture with nothing on it is the exception: not where the video opens, not under words being sung
- * (they stand in the picture then), not for long, and never twice in a row.
+ * Words being sung stand in the picture, so a shot with nothing on it becomes an Inside shot under them.
+ * Everywhere else the footage alone is a choice like any other.
  */
-function fewerPlain(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, a: TrackAnalysis, lyr: Lyrics | null, paint: string | undefined) {
+function wordsStand(got: Map<number, NonNullable<ReturnType<typeof readShot>>>, a: TrackAnalysis, lyr: Lyrics | null, paint: string | undefined) {
   if (!paint) return;
   const sung = (from: number, to: number) => !!lyr?.synced && textBetween(lyr.lines, from, to).trim().length > 0;
-  const bare = (i: number) => got.get(i)?.shot.style === 'plain' && got.get(i)?.shot.treatment === 'none';
   a.sections.forEach((sec, i) => {
-    if (!bare(i)) return;
-    if (i === 0 || sec.end - sec.start > 4.2 || bare(i - 1) || sung(sec.start, sec.end)) {
-      const g = got.get(i)!;
-      got.set(i, { ...g, shot: { ...g.shot, style: 'inside' } });
-    }
+    const g = got.get(i);
+    if (g?.shot.style === 'plain' && g.shot.treatment === 'none' && sung(sec.start, sec.end)) got.set(i, { ...g, shot: { ...g.shot, style: 'inside' } });
   });
 }
 
@@ -572,8 +570,9 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
     run.note('Claude couldn’t choose the shots this time, so Hum chose them from its notes.');
     return alone;
   }
-  fewerPlain(got, cut.analysis, o.lyrics, told.paint);
-  const rest = momentShots(cut.plan.flat?.src ?? told, cut.analysis, cut.plan.looks, findLook, curvesFor(told, a, o.lyrics));
+  wordsStand(got, cut.analysis, o.lyrics, told.paint);
+  const feel = curvesFor(told, a, o.lyrics);
+  const rest = castShots(cut.plan.flat?.src ?? told, cut.analysis, cut.plan.looks, findLook, feel, (i) => cut.hand?.[i]?.media?.[0] ?? got.get(i)?.shot.media?.[0] ?? (open.has(i) ? undefined : cut.plan.shots?.[i]?.media?.[0]));
   // the signature part: the picture Claude chose for it, plainly, with the treatment no other part has
   if (sigPart >= 0) {
     const g = got.get(sigPart);
@@ -589,7 +588,7 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
   if (!pinned.size) for (const [k, v] of ownRhymes(got, open, sigPart)) pinned.set(k, v);
   const timed = timeCut(
     { ...cut, shotAt: (i) => layShot(open.has(i) ? (got.get(i)?.shot ?? rest[i]) : cut.plan.shots?.[i], cut.hand?.[i]) },
-    { open, free: new Set([...open].filter((i) => !got.has(i))), wanted: new Map([...got].flatMap(([i, g]) => (g.wanted ? [[i, g.wanted] as const] : []))) },
+    { open, dealt: new Set([...open].filter((i) => !got.has(i))), wanted: new Map([...got].flatMap(([i, g]) => (g.wanted ? [[i, g.wanted] as const] : []))) },
   );
   const final = (i: number): PartShot | null => {
     const shot = got.get(i)?.shot ?? rest[i];
@@ -619,9 +618,11 @@ export async function chooseShots(plan: VideoPlan, a: TrackAnalysis, o: { keep: 
   }
   // of the ones code found by itself, only the strongest few that fit
   [...pinned].filter(([, p]) => p.rhyme === 'own' && p.end !== undefined).slice(OWN_RHYMES).forEach(([i]) => (pinned.delete(i), pinned.delete(i + 1)));
+  // whatever was asked for, most of the video shows the footage: what breaks it up is kept to what the song earns
+  const shown = withEffects(told, cut.analysis, cut.plan.looks, findLook, secs.map((_, i) => (open.has(i) ? final(i) : (cut.plan.shots?.[i] ?? null))), feel, { offer: 'peak', hand: cut.hand, left: (i) => !open.has(i) || i === sigPart || pinned.has(i) });
   const cues: ShotCue[] = cut.analysis.sections.flatMap((sec, i) => {
     const g = got.get(i);
-    const shot = final(i);
+    const shot = open.has(i) ? shown[i] : final(i);
     if (!shot) return [];
     const p = pinned.get(i);
     const why = p?.why ?? g?.why;
@@ -740,16 +741,20 @@ export function withTiming(shot: PartShot, t: PartShot): PartShot {
  * every part and what happens in it landed on the song. As it was when there is no clip to time.
  */
 export async function timeHere(plan: VideoPlan, a: TrackAnalysis, o: { keep: VideoPlan | null; lyrics: Lyrics | null }, run: MakeRun): Promise<VideoPlan> {
+  // (the clips are logged as they are read; photos alone are only held against each other)
+  if (!useStudio.getState().clips.length) await allLogged();
   if (plan.cues || plan.flat || !plan.moments || !(await readClips(run))) return plan;
   const cut = cutNow(plan, a, o.keep);
   if (!cut) return plan;
-  const rest = momentShots(cut.plan.flat?.src ?? plan, cut.analysis, cut.plan.looks, findLook, curvesFor(plan, a, o.lyrics));
+  const feel = curvesFor(plan, a, o.lyrics);
+  const rest = castShots(cut.plan.flat?.src ?? plan, cut.analysis, cut.plan.looks, findLook, feel, (i) => cut.hand?.[i]?.media?.[0] ?? (cut.kept[i] ? cut.plan.shots?.[i]?.media?.[0] : undefined));
   const open = new Set(cut.analysis.sections.flatMap((_, i) => (rest[i] && !cut.hand?.[i]?.media?.length && !cut.kept[i] ? [i] : [])));
   if (!open.size) return plan;
-  const timed = timeCut({ ...cut, shotAt: (i) => layShot(open.has(i) ? rest[i] : cut.plan.shots?.[i], cut.hand?.[i]) }, { open, free: open });
+  const timed = timeCut({ ...cut, shotAt: (i) => layShot(open.has(i) ? rest[i] : cut.plan.shots?.[i], cut.hand?.[i]) }, { open, dealt: open });
+  const shots = withEffects(plan, cut.analysis, cut.plan.looks, findLook, rest.map((shot, i) => (shot && timed[i] ? withTiming(shot, timed[i]!) : shot)), feel, { offer: 'all', hand: cut.hand, left: (i) => cut.kept[i] });
   const cues: ShotCue[] = cut.analysis.sections.flatMap((sec, i) => {
-    const shot = rest[i];
-    return shot && open.has(i) ? [{ at: sec.start, end: sec.end, shot: timed[i] ? withTiming(shot, timed[i]!) : shot }] : [];
+    const shot = shots[i];
+    return shot && open.has(i) ? [{ at: sec.start, end: sec.end, shot }] : [];
   });
   return { ...plan, cues, dealt: true };
 }
@@ -832,6 +837,12 @@ export async function reviewCut(chosen: Chosen, stills: { sheets: string[]; part
     const i = chosen.cut.analysis.sections.findIndex((sec) => Math.abs(c.at - sec.start) < 0.06);
     if (timed[i]) at.set(k, { ...c, shot: withTiming(c.shot, timed[i]!) });
   }
+  // the replacements are held to the same limits, with the rest of the cut as it stands
+  const held = withEffects(chosen.cut.plan.flat?.src ?? chosen.cut.plan, chosen.cut.analysis, chosen.cut.plan.looks, findLook, chosen.cut.analysis.sections.map((_, i) => now(i)), curvesFor(chosen.cut.plan, chosen.cut.analysis, o.lyrics), { offer: 'peak', hand: chosen.cut.hand, left: (i) => !open.has(i) });
+  for (const [k, c] of at) {
+    const i = chosen.cut.analysis.sections.findIndex((sec) => Math.abs(c.at - sec.start) < 0.06);
+    if (held[i]) at.set(k, { ...c, shot: held[i]! });
+  }
   const starts = [...at.values()].map((c) => c.at);
   // a picture never changes under the person's eyes: wait until none of its parts is on
   for (let k = 0; k < 150; k++) {
@@ -849,7 +860,7 @@ export async function reviewCut(chosen: Chosen, stills: { sheets: string[]; part
   const shots = bounds.map((b, i) => {
     const hit = starts.some((x) => Math.abs(x - b) < 0.06) ? cues.find((c) => Math.abs(c.at - b) < 0.06) : undefined;
     // a part whose look was changed since, or that was kept, is the person's now
-    if (!hit || plan.kept?.[i] || !playsClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined) || plan.base?.looks[i] !== plan.looks[i]) return plan.shots?.[i] ?? null;
+    if (!hit || plan.kept?.[i] || !styledClips(plan.looks[i] ? findLook(plan.looks[i]!) : undefined) || plan.base?.looks[i] !== plan.looks[i]) return plan.shots?.[i] ?? null;
     changed++;
     return hit.shot;
   });

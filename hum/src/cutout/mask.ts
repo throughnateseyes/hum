@@ -50,6 +50,8 @@ export interface SubjectMask {
 export interface Masker {
   readonly name: string;
   maskFor(clip: MaskSource, t: number, o?: MaskOptions): SubjectMask | null;
+  /** find what second t of a clip is cut out with, and settle once it is known */
+  need?(clip: MaskSource, t: number): Promise<void>;
 }
 
 /* ───────── the depth stand-in ───────── */
@@ -269,21 +271,22 @@ function morph(src: Uint8Array, w: number, h: number, grow: boolean): Uint8Array
 class DepthMasker implements Masker {
   readonly name = 'depth';
   /** cuts by clip id and depth sample, the latest few hundred */
-  private readonly cuts = new Map<string, Cut>();
+  private readonly cuts = new Map<string, { of: Uint8Array; cut: Cut }>();
   /** one texture per clip, filled with the cut at the moment last asked for */
-  private readonly out = new Map<string, { texture: THREE.DataTexture; key: string; mask: SubjectMask }>();
+  private readonly out = new Map<string, { texture: THREE.DataTexture; key: string; of: Cut; mask: SubjectMask }>();
 
   private cut(scene: ClipScene, i: number, one: boolean): Cut | null {
     const map = scene.maps[i];
     if (!map) return null;
     const key = `${scene.id}:${i}:${one ? 1 : 0}`;
     let c = this.cuts.get(key);
-    if (!c) {
-      c = cutFromDepth(map, scene.width, scene.height, one);
+    // (a sample's map is put on another scale once more of the clip is read)
+    if (c?.of !== map) {
+      c = { of: map, cut: cutFromDepth(map, scene.width, scene.height, one) };
       this.cuts.set(key, c);
       if (this.cuts.size > 400) this.cuts.delete(this.cuts.keys().next().value!);
     }
-    return c;
+    return c.cut;
   }
 
   maskFor(clip: MaskSource, t: number, opts: MaskOptions = {}): SubjectMask | null {
@@ -297,7 +300,7 @@ class DepthMasker implements Masker {
     const f = Math.round(mo.mix * 8) / 8;
     const key = `${s.id}:${mo.a}:${mo.b}:${f}:${one ? 1 : 0}`;
     let o = this.out.get(`${clip.id}|${one ? 1 : 0}`);
-    if (o && o.key === key) return o.mask;
+    if (o && o.key === key && o.of === A) return o.mask;
     const w = s.width;
     const h = s.height;
     if (!o || o.texture.image.width !== w || o.texture.image.height !== h) {
@@ -307,7 +310,7 @@ class DepthMasker implements Masker {
       texture.magFilter = THREE.LinearFilter;
       texture.colorSpace = THREE.NoColorSpace;
       texture.generateMipmaps = false;
-      o = { texture, key: '', mask: null as unknown as SubjectMask };
+      o = { texture, key: '', of: A, mask: null as unknown as SubjectMask };
       this.out.set(`${clip.id}|${one ? 1 : 0}`, o);
     }
     const data = o.texture.image.data as Uint8Array;
@@ -318,6 +321,7 @@ class DepthMasker implements Masker {
     o.texture.needsUpdate = true;
     const lerp = (a: number, b: number) => a + (b - a) * f;
     o.key = key;
+    o.of = A;
     o.mask = {
       texture: o.texture,
       area: lerp(A.area, B.area),
@@ -334,16 +338,15 @@ const depth = new DepthMasker();
 let masker: Masker = depth;
 /** the cut-out model is loaded the first time a subject is asked for; until it is in (or if it can't
  *  load) the depth stand-in answers */
-let modelAsked = false;
-function askModel() {
-  if (modelAsked) return;
-  modelAsked = true;
-  void import('./model')
+let modelAsked: Promise<void> | null = null;
+function askModel(): Promise<void> {
+  modelAsked ??= import('./model')
     .then((m) => m.startModel(depth))
     .then((model) => {
       if (model && masker === depth) masker = model;
     })
     .catch((err) => console.warn('[hum] the cut-out model could not load; finding people from depth instead', err));
+  return modelAsked;
 }
 
 /** the subject of a clip at its second t (null: nothing known yet, e.g. its depth isn't read) */
@@ -352,9 +355,15 @@ export function maskFor(clip: MaskSource, t: number, o?: MaskOptions): SubjectMa
   return masker.maskFor(clip, t, o);
 }
 
+/** a render waits for the masks it draws with: maskFor answers with what it has, which is not the same every time */
+export async function needMask(clip: MaskSource, t: number): Promise<void> {
+  await askModel();
+  await masker.need?.(clip, t);
+}
+
 /** put another way of finding the subject behind maskFor (a cut-out model, say) */
 export function useMasker(m: Masker) {
-  modelAsked = true;
+  modelAsked = Promise.resolve();
   masker = m;
 }
 

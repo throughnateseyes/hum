@@ -102,7 +102,7 @@ async function shotOf(c: Cell, w: number, h: number) {
   void _;
   void __;
   void ___;
-  const spec: InsideSpec = { scene: c.noScene ? null : k.scene, clipAspect: k.aspect, aspect: w / h, start, end, beat, kicks: beats, snares: beats.filter((_, i) => i % 2), partStart: start, energy: 0.6, layout: 1, arrive: 'hit', leave: 'ramp', cuts: k.cuts, sung: true, clipAt: (t) => from + (t - start), focus: { x: 0.5, y: 0.5 }, zoom: 1, flip: false, ...rest, words, palette: insidePalette(palette, 0) };
+  const spec: InsideSpec = { scene: c.noScene ? null : k.scene, clipAspect: k.aspect, aspect: w / h, start, end, beat, kicks: beats, snares: beats.filter((_, i) => i % 2), partStart: start, energy: 0.6, layout: 1, arrive: 'hit', leave: 'ramp', cuts: k.cuts, sung: true, clipAt: (t) => from + (t - start), aimAt: () => ({ x: 0.5, y: 0.5 }), zoom: 1, flip: false, ...rest, words, palette: insidePalette(palette, 0) };
   return { k, spec, shot: new InsideShot(pass, spec) };
 }
 const api = {

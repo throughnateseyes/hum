@@ -577,6 +577,7 @@ export async function restoreSession() {
   if (clips.length && !useStudio.getState().clips.length) useStudio.getState().addClips(clips);
   keepClipsSaved();
   void import('../timing/quiet').then((m) => m.readClipsQuietly());
+  void import('./develop').then((m) => m.developQuietly());
   // photos too, each under the id it had, so a part that picked one still finds it
   const saved = await recallPhotos();
   if (saved.length && !useStudio.getState().photos.length) {

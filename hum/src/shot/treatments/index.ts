@@ -2,13 +2,14 @@
  * Treatments: how the picture itself is broken down, under a footage style's shapes and type.
  *
  *   none     the picture as the style prints it
- *   mosh     it melts in soft blocks dragged along a motion field, with a few hard square artefacts;
- *            a cut lands pushed by the motion before it (mosh.ts)
- *   sort     runs of it, chosen by brightness, sorted into streaks in stepped diagonal bands (sort.ts)
- *   cells    rebuilt on a character grid: blocks, digits and punctuation in four or five flat colours
- *            on a dark field (cells.ts)
- *   readout  the subject in coarse pixels of one colour on grey, with numbered boxes locked onto it
- *            and captions in mono type (readout.ts)
+ *   mosh     on a landing it melts in soft blocks dragged along a motion field, then comes back block by
+ *            block; a cut lands pushed by the motion before it (mosh.ts)
+ *   sort     on a landing everything round the subject is sorted into streaks, in stepped diagonal bands,
+ *            then comes back (sort.ts)
+ *   cells    rebuilt on a character grid in its own colours, growing in from the edges toward the
+ *            subject, which stays clear (cells.ts)
+ *   readout  the picture printed grey, with coarse pixels of one colour at its edges and numbered boxes
+ *            in full colour locked onto the subject, captions in mono type (readout.ts)
  *   collage  one big picture with cut-out fragments of the part's other pictures over it (collage.ts)
  *   trace    the part's pictures pinned up as a tracking board: tiles that slide to a new arrangement
  *            each bar, lines traced from point to point across them, boxes locked on (trace.ts)
@@ -18,6 +19,9 @@
  *            the window falls away and leaves them alone (subject.ts)
  *   cutouts  the subject white-edged on a field, with subjects cut out of the part's other clips landing
  *            round them on the kicks (subject.ts)
+ *
+ * The first four take the picture apart, so a video gets few of them and only where the song earns one
+ * (src/director/budget.ts); each keeps the subject and gives the picture back.
  *
  * The last three need the subject found (src/cutout/mask.ts); until it is, the picture plays as it is.
  *

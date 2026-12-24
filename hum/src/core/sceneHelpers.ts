@@ -180,6 +180,8 @@ export function defineCanvasScene<S = undefined>(opts: CanvasSceneOptions<S>): S
           if (canvas.width !== w || canvas.height !== h || !ready) {
             canvas.width = w;
             canvas.height = h;
+            // the GL texture was made at the old size and won't take this one: start a new one
+            texture.dispose();
             state = setup ? setup(ctx, w, h) : (undefined as S);
             ready = true;
           }

@@ -292,6 +292,7 @@ function tweakParams(params: ParamDef[], energy: number, rnd: () => number, spre
   for (const p of params) {
     if (p.type !== 'number') continue;
     if (rnd() < 0.45) continue; // leave many at their designed default
+    if (p.label === 'Wet glass') continue; // on or off, never a little (sceneParamsFor)
     const range = p.max - p.min;
     const key = `${p.id} ${p.label}`.toLowerCase();
     let bias = 0;
@@ -443,6 +444,17 @@ function chooseScene(intent: Intent, scenes: SceneDef[], rnd: () => number, want
   return pickWeighted(scored.slice(0, 3).map((x, i) => ({ item: x.item, w: x.w * (i === 0 ? 1.6 : 1) })), rnd);
 }
 
+/** a rainy night asks for the window with the street lamps behind it */
+const WET = /\b(rain(?:s|y|ing|ed|drops?|fall)?|drizzl\w*|wet|window|street ?(lamps?|lights?)|3 ?am)\b/;
+
+/** a scene's settings for a new look; what turns a scene into something else is on or off, never by chance */
+function sceneParamsFor(scene: SceneDef, prompt: string, energy: number, rnd: () => number, spread?: number): ParamValues {
+  const out = tweakParams(scene.params, energy, rnd, spread);
+  if (scene.id === 'aura' && WET.test(prompt.toLowerCase())) Object.assign(out, { glass: 1, softness: 0.55, drift: 0.6, saturation: 1.1, grain: 0.02 });
+  if (scene.id === 'silk') out.shots = true;
+  return out;
+}
+
 function chooseEffects(intent: Intent, effects: EffectDef[], rnd: () => number): EffectDef[] {
   if (!effects.length) return [];
   const scored = effects.map((e) => {
@@ -515,7 +527,10 @@ function freshPreset(req: DirectorRequest, scenes: SceneDef[], effects: EffectDe
   const wantsCode = /\b(shader|glsl|code)\b/.test(req.prompt.toLowerCase());
   const scene = chooseScene(intent, scenes, rnd, wantsCode);
   const fx = chooseEffects(intent, effects, rnd);
-  const palette = choosePalette(intent, scene, palettes, rnd, req);
+  const sceneParams = scene ? sceneParamsFor(scene, req.prompt, intent.energy, rnd) : {};
+  // (the lamps behind the wet window are its own colours)
+  const lamps = scene?.id === 'aura' && sceneParams.glass === 1 ? palettes.find((p) => p.id === 'rain-lamp') : undefined;
+  const palette = lamps ? { ...lamps } : choosePalette(intent, scene, palettes, rnd, req);
   const presetEffects: PresetEffect[] = fx.map((e) => ({ effectId: e.id, params: effectParams(e, intent.energy, rnd), enabled: true }));
   const modulations = [
     ...(scene ? sceneModulations(scene, intent.energy, rnd) : []),
@@ -531,7 +546,7 @@ function freshPreset(req: DirectorRequest, scenes: SceneDef[], effects: EffectDe
     description: `${scene?.name ?? 'Scene'}${fxNames.length ? ` through ${fxNames.join(' + ')}` : ''} on ${palette.name}.`,
     tags,
     sceneId: scene?.id ?? req.current?.sceneId ?? '',
-    sceneParams: scene ? tweakParams(scene.params, intent.energy, rnd) : {},
+    sceneParams,
     effects: presetEffects,
     modulations,
     palette,
@@ -563,7 +578,7 @@ function editPreset(
   });
   if (named) {
     p.sceneId = named.id;
-    p.sceneParams = tweakParams(named.params, intent.energy, rnd, 0.08);
+    p.sceneParams = sceneParamsFor(named, req.prompt, intent.energy, rnd, 0.08);
     p.modulations = [...sceneModulations(named, intent.energy, rnd), ...p.modulations.filter((m) => m.target.startsWith('fx.'))];
     changes.push(`switched to ${named.name}`);
   }

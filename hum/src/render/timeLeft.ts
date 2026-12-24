@@ -24,8 +24,14 @@ const RECENT_SHARE = 0.4;
 /** the estimate moves most of the way to a new reading in this long (s) */
 const EASE_S = 4;
 
-/** frames of a video this size cost about this much (1 for 1080p): part of a frame's work goes with its pixels, part doesn't */
-export const frameWeight = (w: number, h: number): number => 0.4 + 0.6 * ((w * h) / (1920 * 1080));
+/**
+ * frames of a video this size cost about this much (1 for 1080p): part of a frame's work goes with its pixels,
+ * part doesn't; past 1080p nearly all of it does (a 4K frame was measured at 3.4 to 4 times as long)
+ */
+export const frameWeight = (w: number, h: number): number => {
+  const area = (w * h) / (1920 * 1080);
+  return area > 1 ? 1 + 0.88 * (area - 1) : 0.4 + 0.6 * area;
+};
 
 export class RenderClock {
   private from = -1;

@@ -100,6 +100,8 @@ function pixels(bitmap: ImageBitmap, w: number, h: number): Float32Array {
     canvas.height = h;
   }
   brush.imageSmoothingQuality = 'high';
+  // in place of the last picture, not over it: along the edges that one would show through, and change the depth of all of this one
+  brush.globalCompositeOperation = 'copy';
   brush.drawImage(bitmap, 0, 0, w, h);
   const d = brush.getImageData(0, 0, w, h).data;
   const n = w * h;

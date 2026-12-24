@@ -44,7 +44,8 @@ export function hasEdges(s: ClipScene | null, from: number, to: number): boolean
   if (!s?.edges) return false;
   let any = false;
   for (let i = 0; i < s.times.length; i += EDGE_EVERY) {
-    if (s.times[i] < from - 0.15 || s.times[i] > to + 0.15) continue;
+    // (all that linesOver looks at: with some still to come it would follow others)
+    if (s.times[i] < from - 0.35 || s.times[i] > to + 0.35) continue;
     any = true;
     if (!s.edges[i]) return false;
   }

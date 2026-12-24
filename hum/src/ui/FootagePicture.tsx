@@ -212,6 +212,8 @@ export function FootagePicture({ t, busy, headingId }: { t: ShotTarget; busy: bo
   const [hover, setHover] = useState<string | null>(null);
   const finish = useStudio(activeFinish);
   const footage = kind === 'footage';
+  // a place the clips are shown in: which picture and its framing, none of the footage styles
+  const styled = footage && !getScene(t.sceneId)?.ownPlace;
   const shots = t.shots;
   const planned = t.planned.some(Boolean);
   const asLook = planned ? 'As planned' : 'As the look';
@@ -279,10 +281,10 @@ export function FootagePicture({ t, busy, headingId }: { t: ShotTarget; busy: bo
       ) : (
         <p className="pp-note">{footage ? 'No clips or photos yet. Add them in the Library’s Footage and Photos tabs, then pick which one plays here.' : 'No photos yet. Add them in the Library’s Photos tab, then pick which one this look shows.'}</p>
       )}
-      {footage && !t.solo && t.shots.length === 1 && <LandingLine t={t} busy={busy} />}
+      {styled && !t.solo && t.shots.length === 1 && <LandingLine t={t} busy={busy} />}
       {gone && <p className="pp-note">The picture picked here is no longer in your library. Pick another, or go back to Automatic.</p>}
 
-      {footage && (
+      {styled && (
         <>
           <div className="pp-sub-h pp-gap">
             <span>Style</span>
@@ -386,24 +388,24 @@ export function FootagePicture({ t, busy, headingId }: { t: ShotTarget; busy: bo
               )}
             </p>
           </Section>
-
-          {preview && (
-            <Section id="pic.frame" title="Framing" value={frameSub} collapsible defaultOpen={false}>
-              <Framing item={preview} value={framing} disabled={busy} onChange={(v) => t.set(v)} />
-              <p className="pp-note pp-hint">
-                {live.length ? 'Drag the dot to where the picture should centre.' : `Shown on ${preview.name}. It applies to whichever picture plays.`}
-                {framed && (
-                  <>
-                    {' '}
-                    <button type="button" className="pp-link" disabled={busy} onClick={() => t.set({ focusX: undefined, focusY: undefined, zoom: undefined })}>
-                      Reset framing
-                    </button>
-                  </>
-                )}
-              </p>
-            </Section>
-          )}
         </>
+      )}
+
+      {footage && preview && (
+        <Section id="pic.frame" title="Framing" value={frameSub} collapsible defaultOpen={false}>
+          <Framing item={preview} value={framing} disabled={busy} onChange={(v) => t.set(v)} />
+          <p className="pp-note pp-hint">
+            {live.length ? 'Drag the dot to where the picture should centre.' : `Shown on ${preview.name}. It applies to whichever picture plays.`}
+            {framed && (
+              <>
+                {' '}
+                <button type="button" className="pp-link" disabled={busy} onClick={() => t.set({ focusX: undefined, focusY: undefined, zoom: undefined })}>
+                  Reset framing
+                </button>
+              </>
+            )}
+          </p>
+        </Section>
       )}
 
       <p className="pp-note">{t.solo ? 'For this look while it plays on its own.' : `For ${t.scope} only. Shots without their own choice follow the ${planned ? 'plan' : 'look'}.`}</p>

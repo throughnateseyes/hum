@@ -116,11 +116,11 @@ function measure(o: SeatWhere, s: Try, lens: Lens, t: number) {
       if (q.x < o.margin * 0.6 || q.x > 1 - o.margin * 0.6 || q.y < o.margin * 0.4 || q.y > 1 - o.margin * 0.6) continue;
       inside += k;
       if (o.words.some((w) => q.x > w.x0 - 0.02 && q.x < w.x1 + 0.02 && q.y > w.y0 - 0.02 && q.y < w.y1 + 0.02)) onWords += k;
-      const open = !(o.scene && map && hides(o.scene, nearnessAt(o.scene, map, o.crop, q.x, q.y), q.w));
+      const open = !(o.scene && map && hides(o.scene, nearnessAt(o.scene, map, lens.crop ?? o.crop, q.x, q.y), q.w));
       if (open) {
         shown += k;
         // it stands right in front of somebody: near enough to be read as laid over them
-        if (j >= 3 && o.scene && map && o.scene.zScale / Math.max(0.001, nearnessAt(o.scene, map, o.crop, q.x, q.y)) < q.w * 1.7) against += k;
+        if (j >= 3 && o.scene && map && o.scene.zScale / Math.max(0.001, nearnessAt(o.scene, map, lens.crop ?? o.crop, q.x, q.y)) < q.w * 1.7) against += k;
       }
       if (j < 2) {
         foots++;

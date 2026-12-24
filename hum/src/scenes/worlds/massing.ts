@@ -79,8 +79,9 @@ const SETUPS: Setup<Cam>[] = [
     id: 'blocks',
     size: 5,
     serves: { ache: 3, rush: 3, reveal: 3, fury: 2, float: 2, drift: 2 },
-    from: { az: 0.42, near: 0.4, fov: 16, y: 0.4, aim: 0.42, tilt: 0, x: 0.05, roll: 0 },
-    to: { aim: 0.6, az: 0.36, x: -0.03 },
+    // (on the corner, so one side of every block is in the sun and the other in shade)
+    from: { az: 0.1, near: 0.44, fov: 16, y: 0.4, aim: 0.42, tilt: 0, x: 0.05, roll: 0 },
+    to: { aim: 0.6, az: -0.1, x: -0.03 },
   },
   {
     // a crane up the face, closing on the top as everything strains outward
@@ -1064,6 +1065,8 @@ void main() {
     val = val * (1.0 + tex * (0.6 + 0.2 * sun)) + tex * 0.12;
     val = val * (1.0 - (0.42 - 0.28 * sun) * wear) - crease * 0.25;
     col = concrete(val);
+    // full sun is one flat ink: keep the planks, the joints and the holes the ties left in it
+    col *= 1.0 + clamp(tex - 0.1 * wear, -0.3, 0.12) * 0.95 * smoothstep(0.55, 0.85, val);
     // the distant city: flat hazy silhouettes, lit side a touch lighter
     if (kind > 1.5) col = mix(uBg, uAccent2, 0.3 - 0.12 * sun);
 #ifdef STORY
@@ -1176,17 +1179,23 @@ void main() {
   col = mix(col, uAfter, uDusk * exp(-max(h, 0.0) * 7.5) * (0.62 + 0.38 * dot(normalize(d.xz), normalize(uSunDir.xz))));
 #endif
   if (h > 0.0 && uClouds > 0.01) {
-    vec2 p = d.xz / (h + 0.12) * 0.55 + vec2(uCloudT, uCloudT * 0.3);
-    float c = tfbm(p * 0.9, 5);
-    float shape = c * 0.5 + 0.5 + 0.3 * (tnoise(p * 0.3) - 0.5);
-    float cov = smoothstep(0.64 - 0.3 * uClouds, 0.675 - 0.3 * uClouds, shape) * smoothstep(0.0, 0.14, h);
-    // lit tops, shaded bellies: brighter where the cloud thins toward the sun
-    float c2 = tfbm(p * 0.9 + uSunDir.xz * 0.12, 5);
-    float lit = smoothstep(0.3, 0.6, 0.75 + (c - c2) * 5.0 + (shape - 0.6) * 1.5);
-    // bellies stay close to the sky (no grey rim when printed in a few inks); the lit cores are the cloud
-    // (a crisp step from sky to cloud: a soft one passes through every mid ink and prints as a rim)
-    float core = smoothstep(0.0, 0.015, shape - (0.68 - 0.3 * uClouds)) * step(0.5, lit);
-    vec3 cl = mix(uBg, mix(uAccent, vec3(1.0), 0.15), core);
+    vec2 p = d.xz / (h + 0.16) * 0.62 + vec2(uCloudT, uCloudT * 0.3);
+    // fair-weather cloud: billows folded out of the noise, drawn out along the wind
+    vec2 q = p * vec2(0.8, 1.15);
+    q += 0.35 * vec2(tnoise(q * 1.3 + 3.1), tnoise(q * 1.3 + 41.7));
+    float big = tfbm(q * 0.9, 3);
+    float puff = 1.0 - abs(tfbm(q * 3.1 + 9.0, 4)) * 2.2;
+    float shape = big * 0.5 + 0.5 + 0.075 * puff + 0.3 * (tnoise(p * 0.3) - 0.5);
+    float edge = 0.7 - 0.3 * uClouds;
+    float w = max(fwidth(shape), 0.004);
+    // (a short step from sky to cloud: a long soft one passes through every mid ink and prints as a rim)
+    float cov = smoothstep(edge - w - 0.012, edge + w + 0.02, shape) * smoothstep(0.02, 0.16, h);
+    // lit on the sun's side, a cooler belly on the other
+    float c2 = tfbm(q * 0.9 + uSunDir.xz * 0.16, 3) * 0.5 + 0.5 + 0.075 * (1.0 - abs(tfbm(q * 3.1 + 9.0 + uSunDir.xz * 0.4, 4)) * 2.2);
+    float own = big * 0.5 + 0.5 + 0.075 * puff;
+    float lit = smoothstep(-0.05, 0.05, own - c2 + 0.015);
+    vec3 cl = mix(mix(uBg, uAccent, 0.62), mix(uAccent, vec3(1.0), 0.35), lit);
+    cl = mix(cl, col, 0.35 * (1.0 - smoothstep(edge, edge + 0.08, shape)));
     cl = mix(cl, mix(uBg, uAccent2, 0.3), uNight * 0.85);
     col = mix(col, cl, cov * (1.0 - 0.6 * uNight));
   }
@@ -1660,8 +1669,11 @@ export const massing: SceneDef = {
         // a close shot frames what is there, not the air the rest will stand in
         if ((SETUPS.find((x) => x.id === shot.id)?.size ?? 1) >= 4) {
           height = Math.max(6, bMax.y + 0.8);
-          // while it is going up, the work is at the top
+          // while it is going up, the work is at the top: the steel, the block on the hook, the crane behind.
+          // A long lens stands further back for it, or there would be nothing but a bare wall in the frame
+          const early = 1 - smooth01((bMax.y / plotTop(m) - 0.35) / 0.5);
           c = { ...c, aim: c.aim + 0.34 * (1 - Math.min(1, bMax.y / plotTop(m))) };
+          if (shot.id === 'blocks') c = { ...c, near: mix(c.near, 0.86, early), aim: mix(c.aim, 0.8, early), x: c.x - 0.1 * early };
         }
         // from the air there is only paving under the evening: come down until the lit city stands behind it
         if (shot.id === 'above') c = { ...c, y: c.y * 0.66, aim: 0.6, near: c.near * 1.12 };

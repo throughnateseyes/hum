@@ -11,6 +11,7 @@
  * a soft glow in the scheme's other ink round the letters. Over a picture it already reads on, nothing.
  */
 import * as THREE from 'three';
+import { faceIn } from './faceIn';
 
 export const MAX_LETTERS = 24;
 export const DISPLAY_FONT = '800 SIZEpx "Archivo Variable", "Inter Variable", sans-serif';
@@ -148,7 +149,7 @@ const drawn = new Map<string, Drawn>();
 const KEEP = 48;
 
 function draw(text: string, font: string, size: number): Drawn {
-  const key = `${font}|${size}|${text}`;
+  const key = `${font}|${size}|${text}|${faceIn()}`;
   const had = drawn.get(key);
   if (had) {
     drawn.delete(key);

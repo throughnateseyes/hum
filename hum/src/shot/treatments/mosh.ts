@@ -13,23 +13,23 @@
  * blocks that were dragged furthest flattened to their own colour (the codec's blocks). A few blocks
  * now and then are hard squares.
  *
- * The motion: the shot's own drift, a slow swirl that grows with loudness, and on every kick whole
- * bands of blocks shoved sideways. Blocks refresh (go clean) a few at a time, more in quiet passages.
+ * The motion: the shot's own drift, a slow swirl that grows with loudness, and on the cut and every kick
+ * whole bands of blocks shoved sideways. It is at its worst where the shot lands; then blocks refresh (go
+ * clean) more and more of them at a time, until the picture is back. The subject is hardly dragged at all,
+ * and nothing is dragged so far that the place can't be made out.
  * On a cut, the incoming picture is pushed by the outgoing shot's motion for a few beats, its blocks
  * refreshing only afterwards, so it lands smeared and then resolves.
  *
- * Seeking: the field is a function of song time only. It is cleared on fixed points (every two bars
+ * Seeking: the field is a function of song time only. It is cleared on fixed points (about every two bars
  * of a shot, or where a shot starts after something that is not moshed) and worked forward from the
  * last one tick by tick, so a seek, a frame-by-frame render and playback all reach the same field.
  * Playback only adds the ticks since the last frame.
  */
 import * as THREE from 'three';
-import { HEAD_GLSL, TAIL_GLSL, headUniforms, hitsBefore, makeMaterial, unit, type Quad, type TreatFrame } from './common';
+import { HEAD_GLSL, TAIL_GLSL, arcAt, headUniforms, hitsBefore, makeMaterial, roundOf, unit, type Quad, type TreatFrame } from './common';
 
 /** ticks per second of song time */
 export const RATE = 30;
-/** beats from one clean point to the next inside a shot */
-const GOP_BEATS = 8;
 /** beats the outgoing motion pushes the incoming picture after a cut */
 const PUSH_BEATS = 3;
 /** ticks worked forward at most in one frame (a seek past this starts from the nearest clean point) */
@@ -102,11 +102,16 @@ ${HEAD_GLSL}
 ${TAIL_GLSL}
 uniform sampler2D tD;
 uniform float uBlock, uSeed, uBeatN, uSquares, uFlow;
+// how much of a point stays put: all of the subject, and some of what is round it
+float held(vec2 uv) { return 1.0 - smoothstep(0.24, 0.52, away(uv)); }
 
 void main() {
   vec2 px = vUv * uRes;
   vec4 b = bed(vUv);
-  vec2 d = texture2D(tD, vUv).xy;
+  float s = min(uRes.x, uRes.y);
+  // what is dragged: least on the subject, and never further than the place can still be read
+  vec2 d = texture2D(tD, vUv).xy * (1.0 - held(vUv));
+  d *= min(1.0, 0.13 * s / max(1.0, length(d * uRes)));
   float m = length(d * uRes);
   // a slow flow along the picture's own edges (stills: what moves when nothing in it moves)
   vec2 e = vec2(6.0) / uRes;
@@ -121,21 +126,18 @@ void main() {
   // the blocks dragged furthest flatten to one colour each, like a codec's coarse blocks
   vec2 blk = floor(px / uBlock);
   vec2 bc = (blk + 0.5) * uBlock / uRes;
-  vec2 bd = texture2D(tD, bc).xy;
+  vec2 bd = texture2D(tD, bc).xy * (1.0 - held(bc));
+  bd *= min(1.0, 0.13 * s / max(1.0, length(bd * uRes)));
   vec3 flat_ = (bed(bc - bd).rgb * 2.0 + bed(bc - bd + vec2(uBlock * 0.3, 0.0) / uRes).rgb + bed(bc - bd - vec2(0.0, uBlock * 0.3) / uRes).rgb) * 0.25;
-  float flatten = smoothstep(18.0, 70.0, m) * step(0.45, hash(blk + 0.7));
-  col = mix(col, flat_, flatten * 0.85);
+  float flatten = smoothstep(0.03, 0.1, m / s) * step(0.62, hash(blk + 0.7));
+  col = mix(col, flat_, flatten * 0.8);
   // a few hard squares: a block that took the wrong vectors, changing on the beat
   vec2 sq = floor(px / uBlock);
   float hs = hash(sq + floor(uBeatN) * 1.618 + uSeed);
-  if (hs < uSquares * smoothstep(10.0, 40.0, m)) {
+  if (hs < uSquares * smoothstep(0.02, 0.07, m / s)) {
     vec2 jump = (vec2(hash(sq + 1.1), hash(sq + 2.3)) - 0.5) * 0.25;
     col = bed((sq + 0.5) * uBlock / uRes + jump).rgb;
   }
-  // and the odd small pale square, the stuck block every mosh has (only where the picture has
-  // been dragged, so a clean frame never looks dusty)
-  vec2 sm = floor(px / (uBlock * 0.5));
-  if (hash(sm * 0.71 + floor(uBeatN) * 0.37) > 1.0 - uSquares * 0.6 * smoothstep(6.0, 30.0, m)) col = mix(col, vec3(0.96, 0.94, 0.92), 0.9);
   gl_FragColor = finish(col, b);
 }
 `;
@@ -211,16 +213,17 @@ export class Mosh {
   /** the clean point at or before song time t: where the field is worked from */
   private cleanAt(t: number): number {
     const plan = this.plan!;
-    const gop = GOP_BEATS * plan.beat;
     const seg = this.segAt(t);
     if (!seg) return t;
+    const gop = roundOf(seg.end - seg.start, plan.beat);
     const k = Math.floor((t - seg.start) / gop + 1e-6);
     if (k >= 1) return seg.start + k * gop;
     // the first stretch of a shot carries on from the moshed shot before it
     const prev = this.prevOf(seg);
     if (!prev?.mosh) return seg.start;
-    const kp = Math.floor((prev.end - 1e-3 - prev.start) / gop);
-    return prev.start + Math.max(0, kp) * gop;
+    const before = roundOf(prev.end - prev.start, plan.beat);
+    const kp = Math.floor((prev.end - 1e-3 - prev.start) / before);
+    return prev.start + Math.max(0, kp) * before;
   }
 
   /** set the tick shader for the tick at song time tt */
@@ -239,13 +242,18 @@ export class Mosh {
     const push = new THREE.Vector2();
     let refresh = 0;
     let swirl = 0;
+    let land = 0;
+    let arc = 0;
     if (seg) {
       const speed = seg.speed(tt);
-      // floors on the drift and swirl so a quiet part still smears visibly: it melts slowly rather than sitting still
-      drift.copy(dirOf(seg.layout)).multiplyScalar(px * (0.95 + 0.6 * loud) * (0.6 + speed * 0.7));
-      swirl = px * (1.1 + 2.0 * loud * loud) * (0.7 + 0.3 * Math.min(3, speed));
-      refresh = seg.mosh ? 0.004 + 0.012 * (1 - loud) ** 2 : 1;
       const into = tt - seg.start;
+      arc = arcAt('land', into, seg.end - seg.start, plan.beat);
+      // mostly one way, like a camera's own move: too much swirl and the picture is marbled paper
+      drift.copy(dirOf(seg.layout)).multiplyScalar(px * (1.5 + 1.1 * loud) * (0.6 + speed * 0.7) * arc);
+      swirl = px * (0.3 + 0.7 * loud * loud) * (0.7 + 0.3 * Math.min(3, speed)) * arc;
+      // the picture comes back block by block as the landing dies away
+      refresh = seg.mosh ? 0.003 + 0.16 * (1 - arc) ** 2 : 1;
+      land = Math.exp(-(into % roundOf(seg.end - seg.start, plan.beat)) / 0.09);
       const prev = this.prevOf(seg);
       if (prev && into < PUSH_BEATS * plan.beat) {
         // the cut: the incoming picture is carried by the outgoing shot's motion, and holds on to it
@@ -259,7 +267,7 @@ export class Mosh {
     (u.uPush.value as THREE.Vector2).copy(push);
     u.uSwirl.value = swirl;
     u.uRefresh.value = refresh;
-    u.uShove.value = px * 16 * Math.exp(-kick.since / 0.07) * (0.8 + loud);
+    u.uShove.value = px * 16 * Math.max(land, Math.exp(-kick.since / 0.07) * arc) * (0.8 + loud);
     u.uShoveSeed.value = kick.n * 1.37 + 0.5;
     u.uSeedT.value = Math.round(tt * RATE);
     u.uBlock.value = Math.max(8, Math.round(16 * px));
@@ -301,7 +309,7 @@ export class Mosh {
     const kick = hitsBefore(f.kicks, f.t, f.shotStart).since;
     u.uSquares.value = 0.0012 + 0.002 * f.loud + 0.012 * Math.exp(-kick / 0.18);
     // stills flow along their own edges, a little further every beat of the shot
-    u.uFlow.value = still ? Math.min(1, 0.25 + (f.tau / f.beat) * 0.08) * px : 0;
+    u.uFlow.value = still ? Math.min(1, 0.25 + (f.tau / f.beat) * 0.08) * px * arcAt('land', f.tau, f.shotEnd - f.shotStart, f.beat) : 0;
   }
 
   dispose() {

@@ -10,8 +10,11 @@
 import * as THREE from 'three';
 import { FULLSCREEN_VERT } from '../core/glsl';
 import { FrameSource } from './frameSource';
+import { ClipTexture } from './hdr';
 import type { Bed } from './kit';
+import { pushedIn, windowOf, type Aim, type Window } from './frame';
 import type { Scheme } from './palette';
+import { SCALED } from './scale';
 
 /** which source frame a clip is showing: the second it starts at, and how long it lasts (s) */
 export interface FrameMark {
@@ -55,7 +58,7 @@ export class Footage {
     v.preload = 'auto';
     v.crossOrigin = 'anonymous';
     this.video = v;
-    this.texture = new THREE.VideoTexture(v);
+    this.texture = new ClipTexture(v);
     this.texture.colorSpace = THREE.NoColorSpace;
     this.listen();
   }
@@ -390,7 +393,8 @@ export class Footage {
       if (Math.abs(v.currentTime - target) < 1e-3 && !v.seeking) return finish();
       v.addEventListener('seeked', finish, { once: true });
       v.currentTime = Math.min(Math.max(0, target), Math.max(0, this.duration - 0.05));
-      setTimeout(finish, 1500);
+      // (a busy computer can take this long; a picture drawn before it comes is the wrong one)
+      setTimeout(finish, 10000);
     });
   }
 }
@@ -401,22 +405,24 @@ varying vec2 vUv;
 uniform sampler2D tFootage;
 uniform sampler2D tMask;
 uniform float uHasMask;
-uniform float uFootageAspect, uAspect;
+uniform float uFootageAspect;
 uniform sampler2D tAlt;
 uniform float uAltAspect;
 uniform vec3 uSrc;
 uniform vec4 uRect0, uRect1, uRect2;
-uniform vec3 uZoom, uTone;
+uniform vec3 uTone;
 uniform vec3 uInk, uPaper, uAccent, uMid;
 uniform vec2 uCuts;
-uniform vec2 uFocus, uTexel;
-uniform float uTreat, uBlur, uPunch, uFlash, uFlip;
+uniform vec2 uTexel;
+uniform float uTreat, uBlur, uFlash;
+// what each region shows of its clip (frame.ts): the middle and size of the window (a negative width: mirrored),
+// how far it is rolled, and where the subject is in the region, which the smear runs towards
+uniform vec4 uWin0, uWin1, uWin2;
+uniform vec3 uTurn;
+uniform vec2 uAt0, uAt1, uAt2;
 // a treated shot: the bed goes to the treatment with alpha saying where the picture shows (uAlphaOut),
 // and the treatments that recolour the picture themselves want it unprinted (uRaw)
 uniform float uAlphaOut, uRaw;
-// the shot's framing: the part's push-in, and a still's slow drift and push (uv, and a scale)
-uniform float uZoomAll, uGrow;
-uniform vec2 uDrift;
 
 float hash(vec2 p) { return fract(sin(dot(p, vec2(12.9898, 78.233))) * 43758.5453); }
 float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
@@ -424,14 +430,31 @@ float luma(vec3 c) { return dot(c, vec3(0.2126, 0.7152, 0.0722)); }
 // which clip the region being drawn shows: 0 the shot's own, 1 the second one (Split)
 float gSrc = 0.0;
 
-// the clip cropped to fill a box of this aspect; p is -0.5..0.5 across the box
-vec3 footage(vec2 p, float aspect) {
-  float fa = gSrc > 0.5 ? uAltAspect : uFootageAspect;
-  if (aspect > fa) p.y *= fa / aspect;
-  else p.x *= aspect / fa;
-  p.x = mix(p.x, -p.x, uFlip * (1.0 - gSrc));
-  vec2 uv = clamp(p + 0.5, 0.001, 0.999);
+// the clip at a point of the region being drawn (0..1 across its box), through its window
+vec4 gWin = vec4(0.5, 0.5, 1.0, 1.0);
+float gTurn = 0.0;
+vec2 through(vec2 p) {
+  vec2 d = (p - 0.5) * gWin.zw;
+  if (gTurn != 0.0) {
+    float fa = gSrc > 0.5 ? uAltAspect : uFootageAspect;
+    d.x *= fa;
+    d = vec2(d.x * cos(gTurn) - d.y * sin(gTurn), d.x * sin(gTurn) + d.y * cos(gTurn));
+    d.x /= fa;
+  }
+  return clamp(gWin.xy + d, 0.001, 0.999);
+}
+vec3 footage(vec2 p) {
+  vec2 uv = through(p);
   return gSrc > 0.5 ? texture2D(tAlt, uv).rgb : texture2D(tFootage, uv).rgb;
+}
+
+${SCALED}
+// the same, resized with care (scale.ts); px is one drawn pixel, in the box like p
+// (a roll changes nothing here: a drawn pixel covers as many of the picture's across as down)
+vec3 footageFine(vec2 p, vec2 px) {
+  vec2 uv = through(p);
+  px *= abs(gWin.zw);
+  return gSrc > 0.5 ? scaled(tAlt, uv, px * vec2(textureSize(tAlt, 0))) : scaled(tFootage, uv, px * vec2(textureSize(tFootage, 0)));
 }
 
 // a hard edge between two levels, as soft as one pixel
@@ -449,32 +472,31 @@ float isPicture(float mode) {
   return (mode > 3.5 && mode < 6.5) ? 1.0 - uTreat : 1.0;
 }
 
-// one region: the clip inside its box, pushed in on the focus, smeared by speed, printed in its tone
-vec3 region(vec4 box, float zoom, float mode) {
+// one region: the clip inside its box, smeared by speed towards its subject (f, in the box), printed in its tone
+vec3 region(vec4 box, vec2 f, float mode) {
   bool plain = mode > 3.5 && mode < 6.5;
   if (plain && uTreat > 0.999) return solid(mode);
   vec2 local = (vUv - box.xy) / box.zw;
-  float aspect = uAspect * box.z / box.w;
-  vec2 f = clamp((uFocus - box.xy) / box.zw, 0.0, 1.0);
-  vec2 uv = f + (local - f) / (zoom * uZoomAll * uGrow * (1.0 + uPunch)) + uDrift;
   vec3 col = vec3(0.0);
   float j = hash(gl_FragCoord.xy);
-  // the smear takes ten taps; a still shot (most of every shot) needs one
-  float taps = uBlur > 0.01 ? 10.0 : 1.0;
+  // the smear takes ten taps; a still shot (most of every shot) is resized with care instead
+  float taps = uBlur > 0.01 ? 10.0 : 0.0;
   for (int i = 0; i < 10; i++) {
     if (float(i) >= taps) break;
     float s = (float(i) + j) / 10.0;
-    col += footage(f + (uv - f) * (1.0 - uBlur * 0.24 * s) - 0.5, aspect);
+    col += footage(f + (local - f) * (1.0 - uBlur * 0.24 * s));
   }
-  col /= taps;
+  col /= max(1.0, taps);
+  // (eased, or the picture would go soft all at once when the smear sets in)
+  if (uBlur < 0.08) col = mix(footageFine(local, uTexel / box.zw), col, smoothstep(0.01, 0.08, uBlur));
   if (mode < 0.5) return col;
   if (uRaw > 0.5 && !plain) return col;
   if (plain) return mix(col, solid(mode), uTreat);
   // brightness, read a little soft so flat bands have clean edges instead of speckle
-  vec2 tx = uTexel / (zoom * box.zw);
+  vec2 tx = uTexel / box.zw;
   vec3 soft = col * 0.4;
-  soft += footage(uv + tx * vec2(1.6, 0.7) - 0.5, aspect) * 0.15 + footage(uv + tx * vec2(-1.6, -0.7) - 0.5, aspect) * 0.15;
-  soft += footage(uv + tx * vec2(-0.7, 1.6) - 0.5, aspect) * 0.15 + footage(uv + tx * vec2(0.7, -1.6) - 0.5, aspect) * 0.15;
+  soft += footage(local + tx * vec2(1.6, 0.7)) * 0.15 + footage(local + tx * vec2(-1.6, -0.7)) * 0.15;
+  soft += footage(local + tx * vec2(-0.7, 1.6)) * 0.15 + footage(local + tx * vec2(0.7, -1.6)) * 0.15;
   float l = luma(mix(soft, col, uBlur));
   // spread the clip's own range over the print, so a dim clip and a bright one both use all of it
   float lo = uCuts.x * 0.5;
@@ -496,9 +518,9 @@ void main() {
   vec3 col = vec3(0.0);
   // how much of this pixel is picture (not a flat field the style laid), for a treatment
   float pic = 0.0;
-  if (w0 > 0.002) { gSrc = uSrc.x; col += region(uRect0, uZoom.x, uTone.x) * w0; pic += isPicture(uTone.x) * w0; }
-  if (wa > 0.002) { gSrc = uSrc.y; col += region(uRect1, uZoom.y, uTone.y) * wa; pic += isPicture(uTone.y) * wa; }
-  if (wb > 0.002) { gSrc = uSrc.z; col += region(uRect2, uZoom.z, uTone.z) * wb; pic += isPicture(uTone.z) * wb; }
+  if (w0 > 0.002) { gSrc = uSrc.x; gWin = uWin0; gTurn = uTurn.x; col += region(uRect0, uAt0, uTone.x) * w0; pic += isPicture(uTone.x) * w0; }
+  if (wa > 0.002) { gSrc = uSrc.y; gWin = uWin1; gTurn = uTurn.y; col += region(uRect1, uAt1, uTone.y) * wa; pic += isPicture(uTone.y) * wa; }
+  if (wb > 0.002) { gSrc = uSrc.z; gWin = uWin2; gTurn = uTurn.z; col += region(uRect2, uAt2, uTone.z) * wb; pic += isPicture(uTone.z) * wb; }
   float sum = max(0.001, w0 + wa + wb);
   col /= sum;
   gl_FragColor = vec4(mix(col, uPaper, uFlash), uAlphaOut > 0.5 ? pic / sum : 1.0);
@@ -520,14 +542,19 @@ export interface FootageState {
   drift: [number, number];
 }
 
-/** how the bed is drawn: the part's push-in, and for a treated shot alpha and an unprinted picture */
+/** how the bed is drawn: the part's push-in, where the camera points in the second clip some regions show, and for a treated shot alpha and an unprinted picture */
 export interface BedOptions {
   zoom: number;
+  alt?: Aim;
   alpha: boolean;
   raw: boolean;
 }
 
+const MIDDLE: Aim = { x: 0.5, y: 0.5 };
+
 export class FootagePass {
+  private readonly base: Window = { u: 0.5, v: 0.5, w: 1, h: 1, turn: 0 };
+  private readonly win: Window = { u: 0.5, v: 0.5, w: 1, h: 1, turn: 0 };
   private readonly material: THREE.ShaderMaterial;
   private readonly scene = new THREE.Scene();
   private readonly camera = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
@@ -546,29 +573,28 @@ export class FootagePass {
         tAlt: { value: null },
         uAltAspect: { value: 16 / 9 },
         uSrc: { value: new THREE.Vector3(0, 0, 0) },
-        uAspect: { value: 16 / 9 },
         uRect0: { value: new THREE.Vector4(0, 0, 1, 1) },
         uRect1: { value: new THREE.Vector4(0, 0, 1, 1) },
         uRect2: { value: new THREE.Vector4(0, 0, 1, 1) },
-        uZoom: { value: new THREE.Vector3(1, 1, 1) },
+        uWin0: { value: new THREE.Vector4(0.5, 0.5, 1, 1) },
+        uWin1: { value: new THREE.Vector4(0.5, 0.5, 1, 1) },
+        uWin2: { value: new THREE.Vector4(0.5, 0.5, 1, 1) },
+        uTurn: { value: new THREE.Vector3() },
+        uAt0: { value: new THREE.Vector2(0.5, 0.5) },
+        uAt1: { value: new THREE.Vector2(0.5, 0.5) },
+        uAt2: { value: new THREE.Vector2(0.5, 0.5) },
         uTone: { value: new THREE.Vector3(0, 0, 0) },
         uInk: { value: new THREE.Color('#111111') },
         uPaper: { value: new THREE.Color('#ffffff') },
         uAccent: { value: new THREE.Color('#ff4d1f') },
         uMid: { value: new THREE.Color('#888888') },
         uCuts: { value: new THREE.Vector2(0.33, 0.66) },
-        uFocus: { value: new THREE.Vector2(0.5, 0.5) },
         uTexel: { value: new THREE.Vector2(1 / 1280, 1 / 720) },
         uTreat: { value: 0 },
         uBlur: { value: 0 },
-        uPunch: { value: 0 },
         uFlash: { value: 0 },
-        uFlip: { value: 0 },
         uAlphaOut: { value: 0 },
         uRaw: { value: 0 },
-        uZoomAll: { value: 1 },
-        uGrow: { value: 1 },
-        uDrift: { value: new THREE.Vector2(0, 0) },
       },
     });
     const mesh = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.material);
@@ -596,31 +622,37 @@ export class FootagePass {
     (u.uCuts.value as THREE.Vector2).set(s.cuts[0], s.cuts[1]);
   }
 
-  /** `focus` is 0..1 from the bottom-left: the point the picture pushes in on. `mask` holds the style's windows, if any. */
-  render(renderer: THREE.WebGLRenderer, w: number, h: number, focus: { x: number; y: number }, s: FootageState, bed: Bed, mask: THREE.Texture | null, o: BedOptions = { zoom: 1, alpha: false, raw: false }) {
+  /** `aim`: where in the clip the camera points (frame.ts): every region shows that part of it, and pushes in on it. `mask` holds the style's windows, if any. */
+  render(renderer: THREE.WebGLRenderer, w: number, h: number, aim: Aim, s: FootageState, bed: Bed, mask: THREE.Texture | null, o: BedOptions = { zoom: 1, alpha: false, raw: false }) {
     const u = this.material.uniforms;
-    u.uZoomAll.value = o.zoom;
     u.uAlphaOut.value = o.alpha ? 1 : 0;
     u.uRaw.value = o.raw ? 1 : 0;
-    u.uGrow.value = s.grow;
-    (u.uDrift.value as THREE.Vector2).set(s.drift[0], s.drift[1]);
     u.tMask.value = mask;
     u.uHasMask.value = mask ? 1 : 0;
-    u.uAspect.value = w / h;
     (u.uTexel.value as THREE.Vector2).set(1 / w, 1 / h);
-    (u.uFocus.value as THREE.Vector2).set(focus.x, focus.y);
     (u.uRect0.value as THREE.Vector4).copy(bed.rect[0]);
     (u.uRect1.value as THREE.Vector4).copy(bed.rect[1]);
     (u.uRect2.value as THREE.Vector4).copy(bed.rect[2]);
-    (u.uZoom.value as THREE.Vector3).set(bed.zoom[0], bed.zoom[1], bed.zoom[2]);
     (u.uTone.value as THREE.Vector3).set(bed.tone[0], bed.tone[1], bed.tone[2]);
     const alt = u.tAlt.value ? 1 : 0;
+    for (const i of [0, 1, 2] as const) {
+      const second = bed.src[i] * alt > 0.5;
+      const from = second ? (o.alt ?? MIDDLE) : aim;
+      const shape = second ? u.uAltAspect.value : u.uFootageAspect.value;
+      const box = bed.rect[i];
+      const flip = s.flip && !second;
+      const base = windowOf(shape, ((w / h) * box.z) / Math.max(1e-6, box.w), bed.zoom[i] * o.zoom, from, this.base);
+      const win = pushedIn(base, shape, from, s.grow * (1 + s.punch), s.drift, flip, this.win);
+      const x = (Math.min(base.u + base.w / 2, Math.max(base.u - base.w / 2, from.x)) - win.u) / win.w;
+      const y = (Math.min(base.v + base.h / 2, Math.max(base.v - base.h / 2, from.y)) - win.v) / win.h;
+      (u[`uWin${i}`].value as THREE.Vector4).set(win.u, win.v, flip ? -win.w : win.w, win.h);
+      (u[`uAt${i}`].value as THREE.Vector2).set(Math.min(1, Math.max(0, 0.5 + (flip ? -x : x))), Math.min(1, Math.max(0, 0.5 + y)));
+      (u.uTurn.value as THREE.Vector3).setComponent(i, win.turn);
+    }
     (u.uSrc.value as THREE.Vector3).set(bed.src[0] * alt, bed.src[1] * alt, bed.src[2] * alt);
     u.uTreat.value = s.treat;
     u.uBlur.value = s.blur;
-    u.uPunch.value = s.punch;
     u.uFlash.value = s.flash;
-    u.uFlip.value = s.flip ? 1 : 0;
     renderer.render(this.scene, this.camera);
   }
 }

@@ -5,6 +5,7 @@
  */
 import type { ClipAsset, PhotoAsset } from '../core/types';
 import type { ClipReader, ReadProgress } from '../depth';
+import type { How } from '../depth/store';
 import type { ClipScene } from '../depth/types';
 import { useStudio } from '../state/store';
 import type { Reading } from './reading';
@@ -23,6 +24,9 @@ class One implements Reading {
   get scene(): ClipScene | null {
     return this.reader?.scene ?? this.photo;
   }
+  get how(): How | undefined {
+    return this.reader?.how;
+  }
   open(): Promise<ClipReader | null> {
     return (this.opening ??= this.look().catch((err) => {
       if (!this.stop.signal.aborted) console.warn('[hum] a clip could not be read for depth', err);
@@ -31,7 +35,7 @@ class One implements Reading {
   }
   private async look(): Promise<ClipReader | null> {
     const d = await import('../depth');
-    const opts = { signal: this.stop.signal, onProgress: (p: ReadProgress) => this.tell?.(p) };
+    const opts = { signal: this.stop.signal, how: told.get(this.asset.id), onProgress: (p: ReadProgress) => this.tell?.(p) };
     if ('url' in this.asset) this.reader = await d.readClip(this.asset, opts);
     else this.photo = await d.readPhoto(this.asset, opts);
     return this.reader;
@@ -71,6 +75,12 @@ class One implements Reading {
     this.reader?.cancel();
   }
 }
+
+/** how the clips of an opened project were read when it was saved */
+const told = new Map<string, How>();
+export const tellHow = (id: string, how: How) => void told.set(id, how);
+/** the stretches a clip's depth was read in, in order: kept with a project, so it draws the same where nothing is read yet */
+export const howOf = (id: string): How | undefined => kept.get(id)?.one.how ?? told.get(id);
 
 const kept = new Map<string, { asset: ClipAsset | PhotoAsset; one: One }>();
 

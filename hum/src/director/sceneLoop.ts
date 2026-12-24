@@ -22,7 +22,7 @@ import { makeCustomShaderScene } from '../scenes/custom';
 import { pickScene } from '../state/plan';
 import { sceneLook, useStudio } from '../state/store';
 import { direct, requestStep, validateShader } from './client';
-import { SceneRoom, type Look } from './sceneSheet';
+import { HEAVY, SceneRoom, TOO_SLOW, type Look } from './sceneSheet';
 
 // Scenes written earlier are saved, and state/store.ts puts them back as the page opens. It is loaded in the
 // middle of the scenes' own list, though, before there is anywhere to put them, so they are put back here.
@@ -135,11 +135,14 @@ export async function makeScene(prompt: string): Promise<MadeScene> {
   const end = (text: string): MadeScene => ({ sceneId: list.length ? id : null, name: list[best]?.spec.name ?? '', note: text, source: 'claude', via });
   const song = () => room?.heard.about ?? '';
 
-  /** draw a version; code that doesn't compile (or draws nothing) goes back with the reason, `tries` times */
-  const drawn = async (spec: CustomShaderSpec, tries: number): Promise<{ spec: CustomShaderSpec; look: Drawn } | null> => {
+  /**
+   * draw a version; code that doesn't compile (or draws nothing, or is heavy) goes back with the reason,
+   * `tries` times. One still heavy after that is let through up to `most` ms a frame
+   */
+  const drawn = async (spec: CustomShaderSpec, tries: number, most = TOO_SLOW): Promise<{ spec: CustomShaderSpec; look: Drawn } | null> => {
     let now = spec;
     for (let i = 0; ; i++) {
-      const look = await room!.look(now);
+      const look = await room!.look(now, via === 'subscription' ? (i < tries ? Math.min(HEAVY, most) : most) : TOO_SLOW);
       if (look.ok) return { spec: now, look };
       if (import.meta.env?.DEV) console.info('[scene] sent back:', look.why);
       if (i >= tries) return null;
@@ -220,7 +223,9 @@ export async function makeScene(prompt: string): Promise<MadeScene> {
       if (line) say(line.replace(/[.\s]+$/, ''));
       said = Array.isArray(r.json.faults) ? (r.json.faults as string[]) : [];
       const next = validateShader(r.json.shader);
-      const better = next && (await drawn({ ...next, id, name: list[0].spec.name }, 1));
+      // (the last one isn't looked at again, so it has to run well, or no worse than what it replaces)
+      const most = round < rounds ? TOO_SLOW : Math.max(HEAVY, looks[best].cost);
+      const better = next && (await drawn({ ...next, id, name: list[0].spec.name }, 1, most));
       if (!better) break;
       list.push({ spec: better.spec, changed: typeof r.json.changed === 'string' ? r.json.changed : '' });
       looks.push(better.look);

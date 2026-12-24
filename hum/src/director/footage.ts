@@ -33,6 +33,14 @@ export function playsClips(p: Pick<Preset, 'sceneId'> | undefined): boolean {
   return !!p && !!getScene(p.sceneId)?.usesClips;
 }
 
+/**
+ * A footage look whose parts take what the footage styles offer: a style, a treatment, a motion, words or a
+ * drawing standing in the clip. The places clips are shown in (scenes/reel) play the clips and take none of it.
+ */
+export function styledClips(p: Pick<Preset, 'sceneId'> | undefined): boolean {
+  return playsClips(p) && !getScene(p!.sceneId)?.ownPlace;
+}
+
 /** may a planner use this scene right now? (a clip scene only once there is media, a drawing scene only once the song has drawings) */
 export function sceneMayPlan(s: Pick<SceneDef, 'usesClips' | 'usesDrawings' | 'usesFigures'> | undefined): boolean {
   return (!s?.usesClips || mediaReady()) && sceneShows(s);

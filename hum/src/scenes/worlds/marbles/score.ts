@@ -121,8 +121,8 @@ function thin<T extends { t: number }>(hits: T[], gap: number): T[] {
 export class Writer {
   readonly marbles: Marble[] = [];
   readonly strikes: Record<Part, Strike[]> = { drum: [], board: [], steps: [], bars: [] };
-  /** which marbles are on their way along each side of each arch */
-  private lanes = new Map<string, { m: Marble; leg: Extract<Leg, { kind: 'arch' }>; letGo: number }[]>();
+  /** which marbles are on their way along each arch, by where it stands */
+  private lanes = new Map<number, { m: Marble; leg: Extract<Leg, { kind: 'arch' }>; letGo: number }[]>();
 
   constructor(
     readonly plan: Plan,
@@ -150,31 +150,30 @@ export class Writer {
     return left > brake ? speed * (left - brake / 2) : (speed * left * left) / (2 * brake);
   }
 
-  /** the way from the foot of a post to the place it is let go; tries not to meet others on the way */
+  /**
+   * The way from the foot of a post to the place it is let go, meeting nobody: up the other post, a little
+   * faster, a shorter or a longer hang. Null when the beam is too busy for one more.
+   */
   private climb(m: Marble, arch: Arch, x: number, letGo: number, sides: number[], wait: number, speed: number) {
-    const lane = (side: number) => {
-      const k = `${arch.z}:${side}`;
-      let l = this.lanes.get(k);
-      if (!l) this.lanes.set(k, (l = []));
-      return l;
-    };
-    let best: { leg: Extract<Leg, { kind: 'arch' }>; side: number; hits: number } | null = null;
-    for (let tryNo = 0; tryNo < 10 && (!best || best.hits > 0); tryNo++) {
-      for (const side of sides) {
-        const length = archLength(arch, side, x);
-        const to = letGo - wait - tryNo * 0.22 * this.beat;
-        const leg = { kind: 'arch' as const, from: to - length / speed - 0.11, to, arch, side, length, speed };
-        let hits = 0;
-        for (const o of lane(side)) if (o.letGo > leg.from && o.leg.from < letGo && meets(leg, m.r, letGo, o.leg, o.m.r, o.letGo)) hits++;
-        if (!best || hits < best.hits) best = { leg, side, hits };
-        if (!hits) break;
-      }
-    }
-    lane(best!.side).push({ m, leg: best!.leg, letGo });
-    m.legs.push(best!.leg);
-    m.from = best!.leg.from;
-    const p = archPoint(arch, best!.side, best!.leg.length, m.r, [0, 0, 0]);
-    m.legs.push({ kind: 'still', from: best!.leg.to, to: letGo, p });
+    let lane = this.lanes.get(arch.z);
+    if (!lane) this.lanes.set(arch.z, (lane = []));
+    let found: Extract<Leg, { kind: 'arch' }> | null = null;
+    search: for (const hang of [1, 0.45, 1.6, 0.2, 2.3])
+      for (const k of [1, 1.3, 1.7, 2.3, 3])
+        for (const side of sides) {
+          const length = archLength(arch, side, x);
+          const to = letGo - Math.max(0.05, wait * hang);
+          const leg = { kind: 'arch' as const, from: to - length / (speed * k) - 0.11, to, arch, side, length, speed: speed * k };
+          if (lane.some((o) => o.letGo > leg.from && o.leg.from < letGo && meets(leg, m.r, letGo, o.leg, o.m.r, o.letGo))) continue;
+          found = leg;
+          break search;
+        }
+    if (!found) return null;
+    lane.push({ m, leg: found, letGo });
+    m.legs.push(found);
+    m.from = found.from;
+    const p = archPoint(arch, found.side, found.length, m.r, [0, 0, 0]);
+    m.legs.push({ kind: 'still', from: found.to, to: letGo, p });
     return p;
   }
 
@@ -253,9 +252,16 @@ export class Writer {
     this.marbles.push(m);
     const speed = (o.speed ?? 2.3) / this.beat;
     const wait = o.from !== undefined ? Math.max(0.2, letGo - o.from) : (o.wait ?? 0.4) * this.beat;
-    let p = this.climb(m, o.arch, first.p[0], letGo, o.sides, wait, speed);
+    const under = this.climb(m, o.arch, first.p[0], letGo, o.sides, wait, speed);
+    let p: V3 = under ?? [first.p[0], o.arch.top + 4.5, first.p[2] + 1.5];
     let v: V3 = [0, 0, 0];
     let at = letGo;
+    if (!under) {
+      // no room under the beam: tossed in from above the picture, clear of the arch, onto its hit
+      const drop = Math.sqrt((2 * (p[1] - first.p[1] - r)) / g);
+      v = [0, 0, -1.5 / drop];
+      at = m.from = first.t - drop;
+    }
     const strike = (h: Hit, vout: number, force: number) => {
       const vin = -(v[1] - g * (h.t - at));
       m.legs.push({ kind: 'air', from: at, to: h.t, p, v });
@@ -309,14 +315,26 @@ export class Writer {
 
 type ArchLeg = Extract<Leg, { kind: 'arch' }>;
 const alongAt = (l: ArchLeg, t: number) => (t >= l.to ? l.length : l.length - Writer.toGo(l.to - t, l.speed));
+/** where on its arch a marble is, measured from the foot of the left post whichever side it came up */
+const lineAt = (l: ArchLeg, t: number) => (l.side < 0 ? alongAt(l, t) : archLength(l.arch, 1, 0) + archLength(l.arch, -1, 0) - alongAt(l, t));
 
-/** do two marbles on the same side of an arch ever touch? */
+/** do two marbles on the same arch ever touch? */
 function meets(a: ArchLeg, ra: number, goneA: number, b: ArchLeg, rb: number, goneB: number) {
   const from = Math.max(a.from, b.from);
   const to = Math.min(goneA, goneB);
-  for (let t = from; t <= to; t += 0.04) if (Math.abs(alongAt(a, t) - alongAt(b, t)) < (ra + rb) * 1.12) return true;
-  return false;
+  const near = (ra + rb) * 1.04;
+  const touch = (t: number) => {
+    // far apart along the arch is far apart; close by, the bends bring them closer still
+    if (Math.abs(lineAt(a, t) - lineAt(b, t)) > near * 2.3) return false;
+    archPoint(a.arch, a.side, alongAt(a, t), ra, MEET_A);
+    archPoint(b.arch, b.side, alongAt(b, t), rb, MEET_B);
+    return Math.hypot(MEET_A[0] - MEET_B[0], MEET_A[1] - MEET_B[1]) < near;
+  };
+  for (let t = from; t < to; t += 0.025) if (touch(t)) return true;
+  return touch(to);
 }
+const MEET_A: V3 = [0, 0, 0];
+const MEET_B: V3 = [0, 0, 0];
 
 /** hits in runs: a new one after a gap too long to bounce across, when `full`, or where `cut` says so */
 function runs(hits: Hit[], maxGap: number, full: number, cut: (h: Hit, soFar: number) => boolean): Hit[][] {

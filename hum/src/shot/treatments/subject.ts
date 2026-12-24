@@ -20,7 +20,7 @@
  * when the video plays or renders straight through; after a jump the trail grows back over a beat.
  */
 import * as THREE from 'three';
-import { HEAD_GLSL, TAIL_GLSL, Quad, headUniforms, hitsBefore, makeMaterial, unit, type TreatFrame } from './common';
+import { HEAD_GLSL, TAIL_GLSL, Quad, headUniforms, hitsBefore, makeMaterial, nth, unit, type TreatFrame } from './common';
 
 export const TRAIL = 5;
 export const MAX_CLONES = 6;
@@ -405,7 +405,7 @@ export class Subject {
       u.uCuts.value = 0;
       return;
     }
-    const bar = Math.floor((f.t - f.partStart) / (f.beat * 4) + 1e-4);
+    const bar = Math.max(0, Math.floor((f.t - f.partStart) / (f.beat * 4) + 1e-4));
     const barStart = f.partStart + bar * f.beat * 4;
     const inBar = f.kicks.filter((k) => k >= barStart - 1e-3 && k <= f.t);
     const landed = Math.min(MAX_CUTS, 2 + inBar.length);
@@ -428,12 +428,12 @@ export class Subject {
       const jx = (unit(f.layout, bar, i, 5) - 0.5) * 0.05;
       const jy = (unit(f.layout, bar, i, 6) - 0.5) * 0.05;
       // a sticker is as tall as a third to a half of the frame, and never wider than about two fifths of it
-      const p = usable[(i + bar) % usable.length];
+      const p = nth(usable, i + bar);
       const boxAspect = ((p.box[2] - p.box[0]) * p.aspect) / Math.max(0.02, p.box[3] - p.box[1]);
       const size = Math.min(0.34 + 0.16 * unit(f.layout, bar, i, 7), (0.42 * (w / h)) / Math.max(0.2, boxAspect));
       const turn = (unit(f.layout, bar, i, 8) - 0.5) * 0.35;
       this.cut[i].set(x + jx, y + jy - 0.08, size, turn);
-      this.cutK[i].set(1 + ((i + bar) % usable.length), land, unit(f.layout, bar, i, 9) > 0.5 ? 1 : 0, i);
+      this.cutK[i].set(1 + usable.indexOf(p), land, unit(f.layout, bar, i, 9) > 0.5 ? 1 : 0, i);
     }
     u.uCuts.value = MAX_CUTS;
     void kick;

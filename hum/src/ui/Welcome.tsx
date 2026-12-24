@@ -1,15 +1,14 @@
 /**
- * The start screen: what Hum is, in one headline and one line, and one button to get a song in, with
- * a quiet well beside it for your own clips and photos.
+ * The start screen: one of Hum's own scenes, live and filling the window, and one question.
  *
- * "See what a song feels like" says what Hum does; under it a drawn line breathes across the stage
- * (humLine.ts), the start screen's one living thing; then your clips or photos (optional, YourMedia)
- * and "Choose a song" (or drop them anywhere on the page: the line lifts and the hint says to let go).
- * The song is the Make: its video is made as soon as it's in, from the clips already here. Until a
- * song is in, the rest of the studio stays hidden (.app.bare). The demo songs are a quiet row of text links,
- * not a second choice of the same weight, since your own song is the point. The AI access section
- * (AccessSection) sits folded into one quiet line at the bottom. The microphone and another tab live
- * in the song menu in the top bar. The live picture behind is veiled, so the text is what you read.
+ * The scene is picked by the time of day and plays quietly to nothing (state/startScene.ts). A pointer
+ * on "Choose a song", or a file held over the page, wakes it: the lights come up as they will for the
+ * song. Everything else stays small and in the bottom corner: "Choose a song" (or drop one anywhere),
+ * your clips or photos (optional, YourMedia) and the two demo songs. The song is the Make: its video is
+ * made as soon as it's in, from the clips already here, and loading carries on in the same scene
+ * (Loading.tsx). Until a song is in, the rest of the studio stays hidden (.app.bare). The microphone and
+ * another tab are in the song menu in the top right corner. The AI access section (AccessSection) is one
+ * quiet line above the demos, only where a site wants a code or has Claude off.
  *
  * After a reload the song from last time comes back on its own (restoreSession in state/tracks.ts).
  * That takes a moment, and the start screen must not flash up in between: WelcomeLayer first asks
@@ -19,14 +18,13 @@ import { useEffect, useRef, useState } from 'react';
 import { audioEngine } from '../audio/engine';
 import { DEMO_TRACKS } from '../audio/demoTracks';
 import { recallSong } from '../state/saved';
+import { startLook, wakeScene } from '../state/startScene';
 import { useStudio } from '../state/store';
 import { learnNeed, useAccessGate } from '../director/access';
 import { addMediaFiles, handleFiles, loadDemo } from '../state/tracks';
 import { AccessSection } from './AccessSection';
-import { Chevron, Plus, X } from './Icons';
+import { Chevron, X } from './Icons';
 import { PhotoImg } from './Library';
-import { useLayout } from './layout';
-import { startHumLine } from './humLine';
 import './welcome.css';
 
 /** plain-words descriptions of the demo songs (the ids are from audio/demoTracks.ts), shown on hover */
@@ -36,84 +34,74 @@ const DEMO_LINE: Record<string, string> = {
 };
 
 export function Welcome() {
-  const phone = useLayout((s) => s.phone);
   const input = useRef<HTMLInputElement>(null);
-  const line = useRef<HTMLCanvasElement>(null);
-  const choose = useRef<HTMLButtonElement>(null);
+  const layer = useRef<HTMLElement>(null);
 
-  // ask the server once whether it wants a code (free, no Claude call), so the bottom line knows
+  // ask the server once whether it wants a code (free, no Claude call), so the access line knows
   // what to say before anyone presses anything
   useEffect(() => {
     void learnNeed();
   }, []);
 
-  // the line draws itself outside React: one canvas, its own animation frame
+  // a file held over the page wakes the scene, wherever on the page it is (App.tsx sets the class)
   useEffect(() => {
-    if (!line.current) return;
-    return startHumLine(line.current, choose.current);
+    const app = layer.current?.closest('.app');
+    if (!app) return;
+    const see = () => wakeScene(app.classList.contains('dropzone-over') ? 1 : 0);
+    const mo = new MutationObserver(see);
+    mo.observe(app, { attributes: true, attributeFilter: ['class'] });
+    return () => {
+      mo.disconnect();
+      // with a song on its way the loading screen takes the light from here
+      if (!useStudio.getState().track) wakeScene(0);
+    };
   }, []);
 
+  const wake = () => wakeScene(1);
+  const rest = () => wakeScene(0);
+
   return (
-    <section className="welcome" aria-labelledby="wl-title">
+    <section className="welcome" aria-labelledby="wl-title" ref={layer}>
       <div className="wl-main">
         <h2 className="wl-title" id="wl-title">
-          See what a song <em>feels</em> like
-        </h2>
-        <p className="wl-lede">Drop a song. Hum listens, and draws its feeling line by line.</p>
-
-        <div className="wl-line" aria-hidden>
-          <canvas ref={line} />
-        </div>
-
-        <div className="wl-actions">
-          <YourMedia />
-          <button
-            ref={choose}
-            className="wl-choose"
-            onClick={() => {
-              // this tap is the gesture that lets the song play once it's planned (the picker's own
-              // change event doesn't count as one on iPhone)
-              audioEngine.unlock();
-              input.current?.click();
-            }}
-            aria-describedby="wl-hint"
-          >
-            Choose a song
-          </button>
-        </div>
-        <p className="wl-hint" id="wl-hint">
-          <span className="wl-idle">
-            {phone ? (
-              'A song from Files, or any video with sound'
-            ) : (
-              <>
-                or drop them anywhere<span className="wl-formats"> · MP3, WAV, M4A, FLAC, or a video with sound</span>
-              </>
-            )}
-          </span>
+          <span className="wl-idle">What are you listening to?</span>
           <span className="wl-over" aria-hidden>
             Let go, and Hum will listen
           </span>
-        </p>
+        </h2>
 
-        <p className="wl-demos">
-          <span>or try one of ours:</span>{' '}
-          {DEMO_TRACKS.map((d, i) => (
-            <span key={d.id}>
-              {i > 0 && (
-                <span className="wl-dot" aria-hidden>
-                  {' · '}
-                </span>
-              )}
-              <button type="button" className="wl-demo" data-tip-title={d.name} data-tip={DEMO_LINE[d.id] ?? d.description} onClick={() => void loadDemo(d.id)}>
-                {d.name}
-              </button>
-            </span>
-          ))}
-        </p>
+        <div className="wl-row">
+          <div className="wl-actions">
+            <button
+              className="wl-choose"
+              onPointerEnter={wake}
+              onPointerLeave={rest}
+              onFocus={(e) => e.currentTarget.matches(':focus-visible') && wake()}
+              onBlur={rest}
+              onClick={() => {
+                // this tap is the gesture that lets the song play once it's planned (the picker's own
+                // change event doesn't count as one on iPhone)
+                audioEngine.unlock();
+                input.current?.click();
+              }}
+              aria-description="MP3, WAV, M4A, FLAC, or a video with sound. Or drop one anywhere on the page."
+            >
+              Choose a song
+            </button>
+            <YourMedia />
+          </div>
+          <div className="wl-side">
+            <AccessLine />
+            <div className="wl-demos">
+              {DEMO_TRACKS.map((d) => (
+                <button key={d.id} type="button" className="wl-link" data-tip-title={d.name} data-tip={DEMO_LINE[d.id] ?? d.description} onClick={() => void loadDemo(d.id)}>
+                  Try {d.name}
+                </button>
+              ))}
+            </div>
+          </div>
+        </div>
       </div>
-
-      <AccessLine />
 
       <input
         ref={input}
@@ -181,11 +169,8 @@ function YourMedia() {
         </>
       ) : (
         <button type="button" className="wl-media-btn" onClick={pick} disabled={busy} data-tip="Claude cuts your own clips and photos to the song. Add them before the song.">
-          {busy ? <span className="spin" aria-hidden /> : <Plus width={15} height={15} aria-hidden />}
-          <span className="wl-media-text">
-            <b>Your clips or photos</b>
-            <span>optional</span>
-          </span>
+          {busy && <span className="spin" aria-hidden />}
+          <span className="wl-media-text">Add clips or photos</span>
         </button>
       )}
       <input
@@ -208,9 +193,9 @@ function YourMedia() {
 }
 
 /**
- * The AI access section, folded into one quiet line at the bottom. A saved code or a site that needs
- * none is already one calm line, so it shows as it is; a site that wants a code, or has Claude off,
- * gets a line that opens the section right there.
+ * The AI access section, folded into one quiet line. A site that needs no code has nothing to say. A
+ * saved code is already one calm line, so it shows as it is; a site that wants a code, or has Claude
+ * off, gets a line that opens the section over it.
  */
 function AccessLine() {
   const need = useAccessGate((s) => s.need);
@@ -224,8 +209,8 @@ function AccessLine() {
   }, [open]);
 
   // still asking the server: nothing yet, rather than a line that might change
-  if (need === 'unknown' && !saved) return null;
-  if (saved || need === 'open') {
+  if ((need === 'unknown' || need === 'open') && !saved) return null;
+  if (saved) {
     return (
       <div className="wl-foot">
         <AccessSection />
@@ -282,15 +267,23 @@ export function WelcomeLayer() {
     };
   }, []);
 
-  // a song is in: from here on the start screen is the plain one
+  // a song is in: from here on the start screen is the plain one. A song closed again: back to its scene
+  const had = useRef(false);
   useEffect(() => {
-    if (track) bootSeen = 'none';
+    if (track) {
+      had.current = true;
+      bootSeen = 'none';
+    } else if (had.current) {
+      had.current = false;
+      const look = startLook();
+      if (look) useStudio.getState().applyPreset(look);
+    }
   }, [track]);
 
   if (track) return null;
   return (
     <div className="empty wl-layer">
-      <div className="wl-veil" aria-hidden />
+      <div className="wl-shade" aria-hidden />
       {boot === 'none' && <Welcome />}
       {boot === 'restoring' && (
         <div className="wl-back" role="status">

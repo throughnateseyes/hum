@@ -9,11 +9,12 @@
  * brightest. Some bands smear instead (the run takes the colour it starts on). Pixels outside the
  * threshold stay as they are, so the picture's shapes hold.
  *
- * The run length follows loudness and jumps on every kick; the direction, the threshold and which
- * bands are thick come from the arrangement.
+ * The run length follows loudness and jumps on every kick. The streaks are longest where the shot lands and
+ * draw back into the picture after it; the subject is never sorted, so the streaks pour round them. The
+ * direction, the threshold and which bands are thick come from the arrangement.
  */
 import * as THREE from 'three';
-import { HEAD_GLSL, TAIL_GLSL, headUniforms, hitsBefore, makeMaterial, unit, type TreatFrame } from './common';
+import { HEAD_GLSL, TAIL_GLSL, arcOf, headUniforms, hitsBefore, makeMaterial, unit, type TreatFrame } from './common';
 
 const FRAG = /* glsl */ `
 ${HEAD_GLSL}
@@ -22,11 +23,10 @@ uniform vec2 uDir;
 uniform float uLen, uStep, uBand, uSeed, uDesc, uSmear;
 uniform vec2 uThr;
 
-float lumAt(vec2 p) { return luma(bed(p / uRes).rgb); }
 bool inRun(vec2 p) {
   vec4 c = bed(p / uRes);
   float l = luma(c.rgb);
-  return c.a > 0.5 && l >= uThr.x && l <= uThr.y;
+  return c.a > 0.5 && l >= uThr.x && l <= uThr.y && away(p / uRes) > 0.3;
 }
 
 void main() {
@@ -41,12 +41,13 @@ void main() {
   // bands across the strips: each is thin streaks (1 px), fine (3 px) or chunky blocks (8 px)
   float band = floor(v / uBand);
   float hb = hash1(band * 1.7 + uSeed);
-  float th = hb < 0.3 ? 8.0 : hb < 0.62 ? 3.0 : 1.0;
+  float px1 = min(uRes.x, uRes.y) / 720.0;
+  float th = max(1.0, floor((hb < 0.16 ? 6.0 : hb < 0.55 ? 3.0 : 1.5) * px1 + 0.5));
   float vs = (floor(v / th) + 0.5) * th;
   // every pixel of a strip reads the strip's middle line, so a chunky band sorts as blocks
   vec2 o = c + n * vs;
 
-  if (!inRun(o + d * u)) { gl_FragColor = finish(b.rgb, b); return; }
+  if (uLen < 6.0 || !inRun(o + d * u)) { gl_FragColor = finish(b.rgb, b); return; }
 
   // the segment this pixel is in: its ends step across the frame band by band (the staircase)
   float L = uLen * (0.55 + 0.9 * hash1(band * 3.1 + uSeed * 1.3));
@@ -133,19 +134,20 @@ export class Sort {
     const short = Math.min(w, h);
     const kick = hitsBefore(f.kicks, f.t, f.shotStart).since;
     // loud parts run long; every kick throws the runs out further for a moment
-    const len = short * (0.16 + 0.5 * f.loud) * (1 + 1.1 * Math.exp(-kick / 0.14)) * (1 + 0.6 * Math.max(0, f.speed - 1) / 2.4);
+    const len = short * (0.12 + 0.34 * f.loud) * (1 + 0.8 * Math.exp(-kick / 0.14)) * (1 + (0.6 * Math.max(0, f.speed - 1)) / 2.4) * arcOf('land', f);
     u.uLen.value = len;
     u.uBand.value = Math.round(short * (0.035 + r(2) * 0.04));
     u.uStep.value = (r(3) < 0.5 ? -1 : 1) * short * (0.03 + r(4) * 0.05);
     u.uSeed.value = (f.layout % 991) * 0.37;
     u.uDesc.value = r(5) < 0.5 ? 1 : 0;
     u.uSmear.value = 0.15 + r(6) * 0.3;
-    // which pixels sort: the brights, the mids or all but the darkest, against the picture's own range
+    // which pixels sort: the brights, the mids or all but the dark ones (those hold the picture's shapes), against its own range
     const [c0, c1] = f.scheme.cuts;
     const pick = Math.floor(r(7) * 3);
-    if (pick === 0) (u.uThr.value as THREE.Vector2).set(c0 * 0.9, 1);
-    else if (pick === 1) (u.uThr.value as THREE.Vector2).set(c0 * 0.5, c1 + (1 - c1) * 0.6);
-    else (u.uThr.value as THREE.Vector2).set(c0 * 0.35, 1);
+    const mid = c0 + (c1 - c0) * 0.35;
+    if (pick === 0) (u.uThr.value as THREE.Vector2).set(mid, 1);
+    else if (pick === 1) (u.uThr.value as THREE.Vector2).set(c0 * 0.8, c1 + (1 - c1) * 0.5);
+    else (u.uThr.value as THREE.Vector2).set(c0, 1);
   }
 
   dispose() {

@@ -7,7 +7,7 @@
   align-items: center;
   gap: var(--s-2);
   height: var(--h);
-  /* the orb stays where it was: the button's padding hangs out to the left */
+  /* the word lines up with the edge: the button's padding hangs out to the left */
   margin-left: -6px;
   padding: 0 6px;
   border: 0;
@@ -15,16 +15,12 @@
   background: transparent;
   color: var(--ink);
   font-weight: 600;
-  font-size: var(--fs-4);
+  font-size: 17px;
   transition: background 0.12s;
 }
 .hum-btn:hover,
 .hum-btn.open {
   background: var(--wash);
-}
-.hum-btn .brand-mark {
-  position: relative;
-  flex: none;
 }
 .hum-caret {
   flex: none;
@@ -41,13 +37,13 @@
 }
 
 
-/* the project needs a look (locked, newer, error) or is busy: a dot on the orb */
+/* the project needs a look (locked, newer, error) or is busy: a dot at the end of the word */
 .hum-dot {
   position: absolute;
-  top: -3px;
-  right: -4px;
-  width: 8px;
-  height: 8px;
+  top: 1px;
+  right: -9px;
+  width: 7px;
+  height: 7px;
   border-radius: 50%;
   background: var(--accent);
   box-shadow: 0 0 0 2px var(--panel);
@@ -207,7 +203,7 @@ a.hm-made:focus-visible {
   outline-offset: -2px;
 }
 
-/* the phone: a finger-sized orb, the popover as wide as the screen allows */
+/* the phone: a finger-sized word, the popover as wide as the screen allows */
 .app.phone .ph-top .hum-brand {
   width: auto;
   flex: none;
@@ -219,10 +215,6 @@ a.hm-made:focus-visible {
   margin-left: -10px;
   padding: 0 8px 0 10px;
   justify-content: center;
-}
-.app.phone .ph-top .hum-btn .brand-mark {
-  width: 18px;
-  height: 18px;
 }
 .app.phone .ph-top .hum-pop {
   top: calc(100% + 4px);

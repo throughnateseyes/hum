@@ -24,7 +24,20 @@ export function cropOf(clipAspect: number, aspect: number, focus: { x: number; y
   const h = (wide ? 1 : clipAspect / aspect) / zoom;
   const u = Math.min(1 - w / 2, Math.max(w / 2, focus.x));
   const v = Math.min(1 - h / 2, Math.max(h / 2, focus.y));
-  return { u: flip ? 1 - u : u, v, w: flip ? -w : w, h };
+  // (the focus is a point of the clip, mirrored or not)
+  return { u, v, w: flip ? -w : w, h };
+}
+
+/** how far the clip's frame at a second is off its steadied path (frame heights; src/shot/steady.ts) */
+export type Off = (t: number) => { x: number; y: number };
+
+/** the same between two of the clip's samples: what is known only there moves evenly from one to the next, and so must the shake that is taken out of it */
+function offAt(s: ClipScene | null, t: number, off?: Off): { x: number; y: number } {
+  if (!s || !off || !s.times.length) return { x: 0, y: 0 };
+  const { i, j, k } = at(s, t);
+  const a = off(s.times[i]);
+  const b = i === j ? a : off(s.times[j]);
+  return { x: mix(a.x, b.x, k), y: mix(a.y, b.y, k) };
 }
 
 /** where clip second t falls among the samples: two neighbours and how far between them */
@@ -95,6 +108,8 @@ export interface Lens {
   move?: { x: number; y: number; z: number };
   /** how far the picture is turned to hold the subject still, in frame units (-1..1 across) */
   pan?: { x: number; y: number };
+  /** the part of the clip its depth maps are seen through at this moment (the maps still have the clip's shake in them) */
+  crop?: Crop;
   /** the clip's own lens, before the shot's camera moved: the one its depth maps were read through */
   still?: Lens;
 }
@@ -119,8 +134,9 @@ export const goesAhead = (s: ClipScene | null) => !!s && s.camera === 'ahead' &&
  * The projection for clip second `t` in a shot that began on second `from`. The camera is at height
  * EYE, at z = -ahead, looking down -z.
  */
-export function lens(s: ClipScene | null, clipAspect: number, t: number, from: number, crop: Crop, move?: CameraMove): Lens {
-  const base = clipLens(s, clipAspect, t, from, crop);
+/** `off`: the shake that is taken out of the picture (`crop` is then the steady window, and what stands in the place stands as still as the picture does) */
+export function lens(s: ClipScene | null, clipAspect: number, t: number, from: number, crop: Crop, move?: CameraMove, off?: Off): Lens {
+  const base = clipLens(s, clipAspect, t, from, crop, off);
   if (!move || (!move.x && !move.y && !move.z)) return base;
   // the camera slides across by (x, y): what is near moves most. Turning it back by what that does to
   // something of nearness `hold` keeps that thing where it was (an orbit round it)
@@ -131,15 +147,20 @@ export function lens(s: ClipScene | null, clipAspect: number, t: number, from: n
   const matrix = base.matrix.clone();
   matrix.elements[8] -= cx;
   matrix.elements[9] -= cy;
-  return { matrix, ahead: base.ahead + move.z, vp: { x: base.vp.x + cx / 2, y: base.vp.y + cy / 2 }, move: { x: move.x, y: move.y, z: move.z }, pan: { x: cx, y: cy }, still: base };
+  return { matrix, ahead: base.ahead + move.z, vp: { x: base.vp.x + cx / 2, y: base.vp.y + cy / 2 }, move: { x: move.x, y: move.y, z: move.z }, pan: { x: cx, y: cy }, crop: base.crop, still: base };
 }
 
-function clipLens(s: ClipScene | null, clipAspect: number, t: number, from: number, crop: Crop): Lens {
+function clipLens(s: ClipScene | null, clipAspect: number, t: number, from: number, crop: Crop, off?: Off): Lens {
   const moving = goesAhead(s);
-  const view = s ? viewAt(s, moving ? t : from) : NO_VIEW;
+  const o = offAt(s, t, off);
+  let view = s ? viewAt(s, moving ? t : from) : NO_VIEW;
+  if (moving) view = { ...view, u: view.u - o.x / clipAspect, v: view.v - o.y };
   const focal = s?.focal ?? 1.25;
   let sim: Sim = [1, 0, 0, 0];
-  if (s && !moving && s.times.length > 1) sim = mul(simOf(slideAt(s, t)), inv(simOf(slideAt(s, from))));
+  if (s && !moving && s.times.length > 1) {
+    const now = slideAt(s, t);
+    sim = mul(simOf({ ...now, x: now.x - o.x, y: now.y - o.y }), inv(simOf(slideAt(s, from))));
+  }
   // picture (frame heights) → frame (-1..1)
   const kx = 2 / (clipAspect * crop.w);
   const ky = 2 / crop.h;
@@ -160,7 +181,7 @@ function clipLens(s: ClipScene | null, clipAspect: number, t: number, from: numb
   m.set(kx * qx[0], kx * qx[1], -(kx * qx[2] + tx), 0, ky * qy[0], ky * qy[1], -(ky * qy[2] + ty), 0, 0, 0, -(far + near) / (far - near), (-2 * far * near) / (far - near), 0, 0, -1, 0);
   const fx = kx * (a * vx - b * vy + sx) + tx;
   const fy = ky * (b * vx + a * vy + sy) + ty;
-  return { matrix: m, ahead: moving && s ? aheadAt(s, t) - aheadAt(s, from) : 0, vp: { x: fx * 0.5 + 0.5, y: fy * 0.5 + 0.5 } };
+  return { matrix: m, ahead: moving && s ? aheadAt(s, t) - aheadAt(s, from) : 0, vp: { x: fx * 0.5 + 0.5, y: fy * 0.5 + 0.5 }, crop: o.x || o.y ? { ...crop, u: crop.u + o.x / clipAspect, v: crop.v + o.y } : crop };
 }
 
 /** a world point in the frame (0..1 from the bottom-left) and how far ahead it is */

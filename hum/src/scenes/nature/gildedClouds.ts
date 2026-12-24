@@ -2,12 +2,17 @@ import * as THREE from 'three';
 import type { ParamDef, SceneDef } from '../../core/types';
 import { num } from '../../core/uniforms';
 import { approach, stepDt } from '../three/common';
+import { Journey } from '../three/telling';
 import { DropTimer, VolumePipeline, dirFromAngles, linColor, tempoRate } from './volume';
 
 /**
  * Gilded Clouds: realistic volumetric cumulus lit by a low, golden sun on a dusty blue sky,
  * seen from the ground looking up. The bottom of the frame is the hazy horizon (calm for
  * lyrics), the big towers are overhead.
+ *
+ * The sun stands off to one side, out of the picture, so every tower has a gold flank and a blue
+ * one. On the drop the wind gets up and the sun swings into the frame behind the clouds, then it all
+ * settles again.
  *
  * Palette roles: bg = zenith sky, muted = horizon haze, fg = deep sky / shadow, accent = cloud
  * highlight, accent2 = the gold in the sunlight.
@@ -67,7 +72,7 @@ export const gildedClouds: SceneDef = {
   id: 'gilded-clouds',
   name: 'Gilded Clouds',
   description:
-    'Realistic volumetric cumulus lit by a low golden sun on a dusty blue sky, seen from the ground looking up. The clouds swell and glow on the kick and drift with the tempo, the sun sinks and the sky deepens in quiet parts, a build piles them higher and the drop floods them with light. The hazy horizon along the bottom keeps lyrics readable.',
+    'Realistic volumetric cumulus lit by a low golden sun on a dusty blue sky, seen from the ground looking up. The clouds swell and glow on the kick and drift with the tempo, the sun sinks and the sky deepens in quiet parts, a build piles them higher, and on the drop the wind gets up and the sun swings in behind them. The hazy horizon along the bottom keeps lyrics readable.',
   category: 'form',
   style: 'world',
   tags: ['dreamy', 'calm', 'romantic', 'tender', 'ambient', 'spacious', 'warm', 'soft', 'nature', 'organic', 'acoustic', 'indie', 'realistic'],
@@ -90,9 +95,16 @@ export const gildedClouds: SceneDef = {
     const vol = new VolumePipeline({ init, params, fragment, clouds: true, extra });
     const drop = new DropTimer();
     const wind = new THREE.Vector3();
+    // how far the clouds have drifted and how far the sun has swung in, worked out for a whole song at once:
+    // a jump to any moment finds the same sky that playing up to it would
+    const sky = new Journey([0, 0], (st, m, dt) => {
+      st[0] += dt * m.rate * (0.6 + 0.5 * m.energy + 0.8 * m.build + 4.5 * m.gust * Math.exp(-m.since * 0.25));
+      st[1] = approach(st[1], Math.max(m.gust, m.hush ? 0 : 0.55 * Math.min(1, Math.max(0, (m.energy - 0.7) / 0.2))), m.since < 2 ? 4 : 0.3, dt);
+    });
+    let gone = 0;
+    let swung = 0;
     let dusk = 0.5;
     let swellS = 0;
-    let detailT = 0;
     const col = new THREE.Color();
     return {
       render(frame, target) {
@@ -110,28 +122,39 @@ export const gildedClouds: SceneDef = {
         const build = Math.min(1, Math.max(0, a.build, feel.tension));
 
         // camera: on the ground, tilted up so the frame's bottom edge sits just above the horizon
-        const fov = vol.fitCamera(frame.aspect, 52, 64);
+        const tall = Math.min(1, Math.max(0, (1 - frame.aspect) / 0.44));
+        const fov = vol.fitCamera(frame.aspect, 52, 64 - 13 * tall);
         const pitch = fov / 2 + 1.2;
         vol.camera.position.set(0, 0.03, 0);
         vol.camera.rotation.set((pitch * Math.PI) / 180, 0, 0, 'YXZ');
 
         // sun: low and golden; sinks toward dusk in quiet parts
         const u = vol.march.uniforms;
-        // the shared light: behind-left early in the song, overhead-behind at its peak, behind-right by the end
-        dirFromAngles(24 - 9 * dusk + 5 * Math.sin(feel.light), -180 - 30 * Math.cos(feel.light), u.uSunDir.value as THREE.Vector3);
+        const song = frame.analysis?.sections.length ? frame.analysis : null;
+        if (song) [gone, swung] = sky.at(song, a.time);
+        else {
+          gone += dt * tempoRate(frame) * (0.6 + 0.5 * a.energy + 0.8 * build + 4.5 * drop.env * Math.exp(-Math.min(60, drop.since) * 0.25));
+          swung = approach(swung, drop.env, drop.env > swung ? 4 : 0.3, dt);
+        }
+        // it stands to the left and a little behind us, so the towers are lit and turn blue away from it; the drop swings it in
+        const come = swung * Math.min(1, num(p, 'dropGlow', 0.8) / 0.8);
+        const edge = (Math.atan(Math.tan((fov * Math.PI) / 360) * frame.aspect) * 180) / Math.PI;
+        const out = edge + 66 + 10 * Math.cos(feel.light);
+        dirFromAngles(23 - 9 * dusk + 3 * Math.sin(feel.light) + 4 * come, -(out + (edge * 0.52 - out) * come), u.uSunDir.value as THREE.Vector3);
 
-        // drift with the tempo (km/s); a build pushes the wind
-        const rate = num(p, 'speed', 0.7) * tempoRate(frame) * (0.6 + 0.5 * a.energy + 0.8 * build);
-        // the shared wind decides which way they drift, and gusts push them along
-        wind.x += dt * rate * 0.12 * feel.windX * (0.75 + 0.6 * feel.gust);
-        wind.z += dt * rate * 0.03;
-        detailT += dt * rate * 0.02;
+        // drift with the tempo; a build pushes the wind and the drop lets it go
+        const far = gone * num(p, 'speed', 0.7);
+        wind.set(far * 0.1, 0, far * 0.035);
         (u.uWind.value as THREE.Vector3).copy(wind);
-        u.uDetailT.value = detailT;
+        u.uDetailT.value = far * 0.02;
 
         col.copy(pal.accent).lerp(pal.accent2, num(p, 'gold', 0.85));
-        const sunI = 9 * (1 - 0.33 * dusk) * (1 + 0.25 * swellS + 1.3 * dEnv);
-        linColor(col, u.uSunCol.value as THREE.Vector3).multiplyScalar(sunI);
+        const sunI = 9.5 * (1 - 0.33 * dusk) * (1 + 0.25 * swellS + 0.5 * dEnv);
+        const sun = linColor(col, u.uSunCol.value as THREE.Vector3).multiplyScalar(sunI);
+        // a low sun is gold because the air has taken its blue: deeper at dusk and when it stands behind the clouds
+        const gold = num(p, 'gold', 0.85);
+        sun.y *= 1 - gold * (0.1 + 0.1 * dusk + 0.08 * come);
+        sun.z *= 1 - gold * (0.42 + 0.2 * dusk + 0.12 * come);
         // the sky deepens in quiet parts
         col.copy(pal.bg).lerp(pal.fg, 0.18 + 0.4 * dusk);
         linColor(col, u.uZenith.value as THREE.Vector3).multiplyScalar(0.95);
@@ -147,7 +170,7 @@ export const gildedClouds: SceneDef = {
         u.uErosion.value = 0.7;
 
         const c = vol.composite.uniforms;
-        c.uExposure.value = 0.72 + 0.15 * swellS + 0.25 * dEnv;
+        c.uExposure.value = 0.76 + 0.12 * swellS + 0.14 * dEnv;
         c.uGrain.value = num(p, 'grain', 0.03);
         c.uSat.value = 1.1;
         c.uLift.value = 0.02;

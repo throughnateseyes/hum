@@ -14,6 +14,14 @@
  * Hits: kick = a quarter-turn wave with overshoot · snare = a random third flip back the other way
  * and their gradients change · bass = the cubes swell · hats = a tiny shiver.
  *
+ * With the Big cube on, one cube several times the size of the rest stands in the middle and carries
+ * the song: every kick rolls it a quarter turn and the wave runs out from it, the others keep a clear
+ * ring round it, a build locks it into the wall as one big block, and the drop throws it at the lens.
+ *
+ * Light: a lamp from the upper left. It pools on the ground, and every cube casts a soft shadow on the
+ * ground and on whatever lies under it (drawn just before the cube itself, so it falls on all the cubes
+ * already painted). A build closes the pool in on the middle; the drop can flood the ground with colour.
+ *
  * Palette roles: bg = the ground. fg, accent, accent2 and muted = the four face colours. Twelve more
  * are derived from them (tints toward white, deep shades, pair mixes, mixes with the ground) and
  * cubes pick colour families from that table, so any palette gives a full toy box.
@@ -27,10 +35,11 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import { defineThreeScene } from '../../core/sceneHelpers';
 import { num } from '../../core/uniforms';
 import type { ParamDef } from '../../core/types';
-import { Spring, approach, beatsPerSecond, makeMaterial, stepDt, syncMaterial } from './common';
+import { BACKDROP_VERT, Spring, approach, beatsPerSecond, isLightPalette, makeBackdrop, makeMaterial, stepDt, syncMaterial } from './common';
 import { dropEdge } from './songInfo';
 
 const MAX = 240; // most cubes ever drawn
+const MAX1 = MAX + 1; // … and the big one
 const FOV = 16; // long lens: nearly orthographic, a little taper on each cube
 const CAM_D = 1 / Math.tan((FOV * Math.PI) / 360); // the frame is 2 units tall at z = 0
 const SIZE = 0.74; // cube edge as a share of its grid cell
@@ -41,6 +50,7 @@ const NSCH = 14;
 const params: ParamDef[] = [
   { id: 'density', label: 'Cubes across', group: 'Shape', type: 'number', min: 0.6, max: 1.6, step: 0.01, default: 1, hint: 'More, smaller cubes' },
   { id: 'tilt', label: 'Tumble', group: 'Shape', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6, hint: 'How far the cubes are tipped away from facing front' },
+  { id: 'hero', label: 'Big cube', group: 'Shape', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'One large cube in the middle that leads the rest; 0 leaves it out' },
   { id: 'spin', label: 'Idle turn', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.4, hint: 'Slow weightless turning, strongest in quiet parts' },
   { id: 'flow', label: 'Gradient drift', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5, hint: 'How fast the colours drift and how far vocals push them' },
   { id: 'wave', label: 'Kick wave', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5, hint: 'How long a kick takes to cross the frame (0 = all cubes at once)' },
@@ -49,7 +59,22 @@ const params: ParamDef[] = [
   { id: 'burst', label: 'Drop burst', group: 'Reactivity', type: 'number', min: 0, max: 1, step: 0.01, default: 0.7 },
   { id: 'variety', label: 'Colour mix', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.3, hint: 'Tidy colour families → every face its own colours' },
   { id: 'soft', label: 'Softness', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6, hint: 'Crisper shapes → fully airbrushed' },
+  { id: 'light', label: 'Light and shadow', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.7, hint: 'A lamp from the upper left: a pool on the ground and a soft shadow under every cube. 0 is flat' },
+  { id: 'flood', label: 'Drop colour', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0, hint: 'The drop floods the ground with the second accent until the song calms down' },
 ];
+
+/** the lamp, for the ground and the cubes alike: x, y in half frame heights from the middle */
+const LAMP = /* glsl */ `
+uniform float uSpot; // 0..1: how far a build has closed the light in on the middle
+float gcLamp(vec2 p) {
+  float w = max(uAspect, 0.8);
+  vec2 q = (p - vec2(-0.34 * w, 0.42)) / vec2(w * 1.15, 1.35);
+  float wide = mix(0.68, 1.3, exp(-dot(q, q) * 1.3));
+  vec2 c = p / vec2(mix(1.0, w, 0.45), 1.0);
+  float close = mix(0.3, 1.12, exp(-dot(c, c) * 1.7));
+  return mix(1.0, mix(wide, close, uSpot), u_light);
+}
+`;
 
 const VERT = /* glsl */ `
 attribute float aFace;   // which side of the cube: +x -x +y -y +z -z
@@ -57,6 +82,8 @@ attribute vec4 aLook;    // gradient seed A, seed B, A→B morph, hit glow
 uniform vec3 uCols[${NCOL}];
 uniform vec3 uSch[${NSCH}];
 uniform float uFlow, uPush;
+varying vec4 vShade;     // a shadow's quad: x, y from its middle and its half size (0 on the cube itself)
+varying float vSoft;
 varying vec3 vC0;
 varying vec3 vC1;
 varying vec3 vC2;
@@ -73,7 +100,9 @@ float gcH(float seed, float face, float n) { return hash11(seed * 13.71 + face *
 // It only depends on the seed and the face, so it is worked out per vertex and is constant
 // across the face; the fragment shader just paints it.
 void gcFace(float seed, float face, out vec3 c0, out vec3 c1, out vec3 c2, out vec4 sweep, out vec4 spotA, out vec4 spotB) {
-  vec3 sch = uSch[int(min(floor(hash11(seed * 7.31 + 1.7) * ${NSCH}.0), ${NSCH - 1}.0))];
+  // (a seed below zero names its colour family outright)
+  float fam = seed < 0.0 ? floor(-seed) : min(floor(hash11(seed * 7.31 + 1.7) * ${NSCH}.0), ${NSCH - 1}.0);
+  vec3 sch = uSch[int(fam)];
   float r = gcH(seed, face, 0.0);
   vec3 idx = r < 0.34 ? sch.xyz : (r < 0.67 ? sch.yzx : sch.zxy);
   if (gcH(seed, face, 1.0) < u_variety * 0.7) idx.z = floor(gcH(seed, face, 2.0) * ${NCOL - 0.01});
@@ -99,8 +128,40 @@ void gcFace(float seed, float face, out vec3 c0, out vec3 c1, out vec3 c2, out v
   spotB = vec4(cb, mix(0.4, 0.7, gcH(seed, face, 15.0)), step(0.5, gcH(seed, face, 16.0)) * 0.9);
 }
 
+// The shadow: a soft box the size and slant of the cube's outline, slid away from the lamp.
+void gcShadow() {
+  vec3 c = (instanceMatrix * vec4(0.0, 0.0, 0.0, 1.0)).xyz;
+  float s = length(instanceMatrix[0].xyz);
+  if (u_light < 0.004 || s < 0.004) { gl_Position = vec4(2.0, 2.0, 2.0, 1.0); return; }
+  vec3 ax = instanceMatrix[0].xyz / s; vec3 ay = instanceMatrix[1].xyz / s; vec3 az = instanceMatrix[2].xyz / s;
+  // the axis lying flattest against the ground gives the outline its straight side
+  vec3 a = abs(ax.z) < abs(ay.z) ? ax : ay;
+  if (abs(az.z) < abs(a.z)) a = az;
+  vec2 e = normalize(a.xy);
+  vec2 f = vec2(-e.y, e.x);
+  vec2 h = 0.5 * s * vec2(abs(dot(ax.xy, e)) + abs(dot(ay.xy, e)) + abs(dot(az.xy, e)),
+                          abs(dot(ax.xy, f)) + abs(dot(ay.xy, f)) + abs(dot(az.xy, f)));
+  float up = 0.16 * s + 0.15 * max(c.z, 0.0);   // higher cubes throw longer, softer shadows
+  vSoft = 0.03 + up * 0.62;
+  vec2 q = position.xy * (h + vSoft);
+  vShade = vec4(q, h);
+  vGlow = 1.0 / (1.0 + 1.6 * max(c.z, 0.0));   // … and fainter ones
+  c.xy += vec2(0.56, -0.83) * up + e * q.x + f * q.y;
+  c.z = min(c.z, 0.0);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(c, 1.0);
+}
+
 void main() {
   vUv = uv;
+  vShade = vec4(0.0);
+  vSoft = 0.0;
+  if (aFace < -0.5) {
+    vC0 = vC1 = vC2 = vN = vFN = vec3(0.0);
+    vSweep = vSpotA = vSpotB = vec4(1.0);
+    vGlow = 0.0;
+    gcShadow();
+    return;
+  }
   vec3 c0; vec3 c1; vec3 c2; vec4 sw; vec4 sa; vec4 sb;
   gcFace(aLook.x, aFace, c0, c1, c2, sw, sa, sb);
   if (aLook.z > 0.001) {
@@ -126,7 +187,11 @@ void main() {
 `;
 
 const FRAG = /* glsl */ `
+${LAMP}
+uniform vec3 uGround, uShadowCol;
 uniform float uBright, uBurst;
+varying vec4 vShade;
+varying float vSoft;
 varying vec3 vC0;
 varying vec3 vC1;
 varying vec3 vC2;
@@ -138,6 +203,14 @@ varying vec3 vFN;
 varying float vGlow;
 
 void main() {
+  if (vShade.z > 0.0) {
+    float rad = min(vShade.z, vShade.w) * 0.25;
+    vec2 q = abs(vShade.xy) - (vShade.zw - rad);
+    float d = length(max(q, 0.0)) + min(max(q.x, q.y), 0.0) - rad;
+    float a = smoothstep(vSoft, -vSoft, d);
+    gl_FragColor = vec4(uShadowCol, a * u_light * 0.74 * vGlow);
+    return;
+  }
   // the airbrushed face: base → sweep → two spots, all wide and smooth
   float s = vSweep.w * mix(0.4, 1.3, u_soft);
   float sw = smoothstep(-s, s, dot(vUv - 0.5, vSweep.xy) + vSweep.z);
@@ -152,14 +225,41 @@ void main() {
   vec3 n = normalize(vN);
   vec3 fn = normalize(vFN);
   vec3 L = normalize(vec3(-0.42, 0.62, 0.66));
-  float lit = mix(0.68, 1.04, smoothstep(-0.4, 0.95, dot(fn, L)));
+  float key = smoothstep(-0.4, 0.95, dot(fn, L));
+  float lit = mix(0.68, 1.04, key);
+  // (with the lamp on, the sides turned away from it fall further into shade)
+  lit = mix(lit, mix(0.36, 1.14, key), u_light);
   lit += dot(vUv - 0.5, vec2(-0.05, 0.07));                 // light falls off gently across a face
   // the rounded edge catches a little light or shade, depending on which way it turns
   lit += (dot(n, L) - dot(fn, L)) * 0.3;
+  vec3 face = col;
   col *= lit;
+  // … and pick up a little of the ground they face
+  col += face * uGround * u_light * 0.5 * (1.0 - key);
+  col *= gcLamp((gl_FragCoord.xy / uResolution - 0.5) * 2.0 * vec2(uAspect, 1.0));
 
+  // (too much light turns a face to its own full colour, not to white)
+  col /= max(1.0, max(col.r, max(col.g, col.b)) * 1.02);
   col = mix(col, min(col * 1.1 + 0.02, vec3(1.0)), vGlow);   // a hit lifts the cube for a moment
-  col *= uBright * (1.0 + 0.1 * uBurst);
+  col *= uBright * (1.0 + 0.1 * uBurst * (1.0 - u_light));
+  col += (hash21(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+const GROUND = /* glsl */ `
+${LAMP}
+uniform vec3 uFloodCol;
+uniform vec2 uFlood; // how far the drop's colour has run, how much of it is left
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0 * vec2(uAspect, 1.0);
+  float r = length(p);
+  vec3 col = mix(uBg, uFloodCol, uFlood.y * smoothstep(uFlood.x, uFlood.x - 0.35, r));
+  // the front of it runs out as a bright rim
+  float rim = (r - uFlood.x + 0.12) / 0.1;
+  col += uFloodCol * exp(-rim * rim) * uFlood.y * 0.5 * smoothstep(3.0, 1.0, uFlood.x);
+  col *= gcLamp(p);
+  col /= max(1.0, max(col.r, max(col.g, col.b))); // (cream paper stays cream under the lamp)
   col += (hash21(gl_FragCoord.xy) - 0.5) * (1.5 / 255.0);
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
 }
@@ -182,6 +282,9 @@ const SCHEMES: [number, number, number][] = [
   [14, 12, 7], // tan into deep accent and sand
   [0, 11, 4], // fg into hot mix and pale fg
 ];
+
+/** the families strong enough for the big cube: no pale or sandy ones */
+const VIVID = [4, 0, 1, 6, 11, 13];
 
 function mulberry(seed: number) {
   let s = seed | 0;
@@ -212,7 +315,7 @@ export const gradientCubes = defineThreeScene({
   id: 'gradient-cubes',
   name: 'Gradient Cubes',
   description:
-    'A frame packed with chunky matte cubes over a flat warm ground, every face an airbrushed gradient of two or three colours. Kicks send a quarter-turn travelling across the field, snares flip a third of them back and change their colours, bass makes them swell. Quiet parts leave a few large cubes turning slowly; builds line them up into a tight trembling wall that bursts apart on the drop.',
+    'A frame packed with chunky matte cubes over a flat warm ground, every face an airbrushed gradient of two or three colours. Kicks send a quarter-turn travelling across the field, snares flip a third of them back and change their colours, bass makes them swell. One large cube can lead the rest, lit by a lamp that throws soft shadows. Quiet parts leave a few large cubes turning slowly; builds line them up into a tight trembling wall that bursts apart on the drop.',
   category: 'form',
   style: 'form',
   tags: ['playful', 'happy', 'pop', 'bouncy', 'upbeat', 'tactile', 'graphic', 'warm', 'energetic', 'uplifting', 'euphoric'],
@@ -230,12 +333,22 @@ export const gradientCubes = defineThreeScene({
     camera.lookAt(0, 0, 0);
 
     // softly rounded unit cube; aFace tells the shader which of the six sides a vertex is on
-    const geo = new RoundedBoxGeometry(1, 1, 1, 1, 0.065);
-    const vcount = geo.getAttribute('position').count;
-    const faces = new Float32Array(vcount);
-    for (let i = 0; i < vcount; i++) faces[i] = Math.floor((i * 6) / vcount);
+    const box = new RoundedBoxGeometry(1, 1, 1, 1, 0.065);
+    const vcount = box.getAttribute('position').count;
+    // in front of each cube's own triangles come the two of its shadow, so it is painted first
+    const quad = [-1, -1, 1, -1, 1, 1, -1, -1, 1, 1, -1, 1];
+    const geo = new THREE.BufferGeometry();
+    for (const [name, size] of [['position', 3], ['normal', 3], ['uv', 2]] as const) {
+      const all = new Float32Array((vcount + 6) * size);
+      if (name === 'position') for (let i = 0; i < 6; i++) all.set([quad[i * 2], quad[i * 2 + 1]], i * 3);
+      all.set(box.getAttribute(name).array, 6 * size);
+      geo.setAttribute(name, new THREE.BufferAttribute(all, size));
+    }
+    box.dispose();
+    const faces = new Float32Array(vcount + 6).fill(-1);
+    for (let i = 0; i < vcount; i++) faces[i + 6] = Math.floor((i * 6) / vcount);
     geo.setAttribute('aFace', new THREE.BufferAttribute(faces, 1));
-    const look = new Float32Array(MAX * 4);
+    const look = new Float32Array(MAX1 * 4);
     const lookAttr = new THREE.InstancedBufferAttribute(look, 4);
     lookAttr.setUsage(THREE.DynamicDrawUsage);
     geo.setAttribute('aLook', lookAttr);
@@ -248,7 +361,11 @@ export const gradientCubes = defineThreeScene({
       fragment: FRAG,
       depthTest: false,
       depthWrite: false,
+      transparent: true, // (only the shadows are see-through)
       extra: {
+        uSpot: { value: 0 },
+        uGround: { value: new THREE.Color() },
+        uShadowCol: { value: new THREE.Color() },
         uCols: { value: cols },
         uSch: { value: SCHEMES.map((s) => new THREE.Vector3(s[0], s[1], s[2])) },
         uFlow: { value: 0 },
@@ -257,57 +374,73 @@ export const gradientCubes = defineThreeScene({
         uBurst: { value: 0 },
       },
     });
-    const mesh = new THREE.InstancedMesh(geo, mat, MAX);
+    const mesh = new THREE.InstancedMesh(geo, mat, MAX1);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
     mesh.frustumCulled = false;
     mesh.count = 0;
     scene.add(mesh);
+    const groundMat = makeMaterial({
+      params,
+      shared: init.shared,
+      vertex: BACKDROP_VERT,
+      fragment: GROUND,
+      extra: { uSpot: { value: 0 }, uFloodCol: { value: new THREE.Color() }, uFlood: { value: new THREE.Vector2() } },
+    });
+    scene.add(makeBackdrop(groundMat));
 
     /* ── per-cube state ── */
-    const gx = new Float32Array(MAX); // tidy grid position
-    const gy = new Float32Array(MAX);
-    const jx = new Float32Array(MAX); // how far it sits off the grid when loose (−0.5..0.5 of a cell)
-    const jy = new Float32Array(MAX);
-    const rank = new Float32Array(MAX); // when it appears as the song fills up (a checkerboard comes first)
-    const turnOrder = new Float32Array(MAX); // when it stands to attention in a build
-    const stack = new Float32Array(MAX); // who overlaps whom
-    const phi = new Float32Array(MAX); // resting in-plane angle
-    const tipDir = new Float32Array(MAX);
-    const tip = new Float32Array(MAX);
-    const spinRate = new Float32Array(MAX);
-    const tipRate = new Float32Array(MAX);
-    const fph = new Float32Array(MAX); // float phase
-    const pos = new Float32Array(MAX * 3);
-    const vel = new Float32Array(MAX * 3);
-    const angVel = new Float32Array(MAX * 3);
-    const scl = new Float32Array(MAX);
-    const sclVel = new Float32Array(MAX);
-    const free = new Float32Array(MAX); // 1 = thrown by the drop, flying on its own momentum
-    const freeRate = new Float32Array(MAX);
-    const tidy = new Float32Array(MAX);
-    const shown = new Uint8Array(MAX);
-    const glow = new Float32Array(MAX);
-    const lastAx = new Int8Array(MAX).fill(-1); // local axis and direction of its last kick turn
-    const lastSign = new Int8Array(MAX);
-    const seedA = new Float32Array(MAX);
-    const seedB = new Float32Array(MAX);
-    const morph = new Float32Array(MAX);
-    const key = new Float32Array(MAX);
-    const order = new Uint16Array(MAX);
-    const quat = Array.from({ length: MAX }, () => new THREE.Quaternion());
-    const turns = Array.from({ length: MAX }, () => new THREE.Quaternion()); // quarter turns so far (always one of the cube's 24 poses)
+    const gx = new Float32Array(MAX1); // tidy grid position
+    const gy = new Float32Array(MAX1);
+    const jx = new Float32Array(MAX1); // how far it sits off the grid when loose (−0.5..0.5 of a cell)
+    const jy = new Float32Array(MAX1);
+    const rank = new Float32Array(MAX1); // when it appears as the song fills up (a checkerboard comes first)
+    const turnOrder = new Float32Array(MAX1); // when it stands to attention in a build
+    const stack = new Float32Array(MAX1); // who overlaps whom
+    const phi = new Float32Array(MAX1); // resting in-plane angle
+    const tipDir = new Float32Array(MAX1);
+    const tip = new Float32Array(MAX1);
+    const spinRate = new Float32Array(MAX1);
+    const tipRate = new Float32Array(MAX1);
+    const fph = new Float32Array(MAX1); // float phase
+    const pos = new Float32Array(MAX1 * 3);
+    const vel = new Float32Array(MAX1 * 3);
+    const angVel = new Float32Array(MAX1 * 3);
+    const scl = new Float32Array(MAX1);
+    const sclVel = new Float32Array(MAX1);
+    const free = new Float32Array(MAX1); // 1 = thrown by the drop, flying on its own momentum
+    const freeRate = new Float32Array(MAX1);
+    const tidy = new Float32Array(MAX1);
+    const shown = new Uint8Array(MAX1);
+    const glow = new Float32Array(MAX1);
+    const lastAx = new Int8Array(MAX1).fill(-1); // local axis and direction of its last kick turn
+    const lastSign = new Int8Array(MAX1);
+    const seedA = new Float32Array(MAX1);
+    const seedB = new Float32Array(MAX1);
+    const morph = new Float32Array(MAX1);
+    const key = new Float32Array(MAX1);
+    const order = new Uint16Array(MAX1);
+    const quat = Array.from({ length: MAX1 }, () => new THREE.Quaternion());
+    const turns = Array.from({ length: MAX1 }, () => new THREE.Quaternion()); // quarter turns so far (always one of the cube's 24 poses)
 
     let n = 0;
     let cell = 0.4;
     let zfit = 1;
     let builtAspect = 0;
     let builtDensity = 0;
+    let builtHero = false;
+    let big = -1; // the big cube's place in the arrays, −1 without one
+    let bigSize = 0.9;
     let first = true;
 
-    const rnd = mulberry(90210); // live events (which cubes a snare picks, shivers); layout has its own
+    // live events (which cubes a snare picks, shivers); layout has its own. Every hit starts it again from
+    // the time it lands on, so a hit throws the same dice however the song got there
+    let rnd = mulberry(90210);
+    const dice = (time: number) => {
+      rnd = mulberry(Math.imul(Math.round(time * 10) + 1, 0x9e3779b1));
+    };
     const sgn = () => rnd() * 2 - 1;
 
-    function layout(aspect: number, density: number) {
+    function layout(aspect: number, density: number, hero: boolean) {
       // about 5 cubes across the short side of a 9:16 frame, 8 across a 16:9 one
       let c = (2 * Math.sqrt(aspect) * 0.163) / density;
       let nc = 0;
@@ -315,6 +448,11 @@ export const gradientCubes = defineThreeScene({
       for (;;) {
         nc = Math.ceil((2 * aspect) / c) + 2;
         nr = Math.ceil(2 / c) + 2;
+        if (hero) {
+          // odd both ways, so that the big cube takes the place of the middle nine
+          nc |= 1;
+          nr |= 1;
+        }
         if (nc * nr <= MAX) break;
         c *= 1.04;
       }
@@ -346,8 +484,27 @@ export const gradientCubes = defineThreeScene({
           freeRate[i] = 1 / (0.7 + r() * 0.75);
           seedA[i] = seedB[i] = 1 + r() * 997;
           morph[i] = 0;
+          if (hero && Math.abs(col - (nc - 1) / 2) < 1.5 && Math.abs(row - (nr - 1) / 2) < 1.5) rank[i] = 9; // never
         }
-      mesh.count = n;
+      big = hero ? n : -1;
+      if (hero) {
+        gx[n] = gy[n] = jx[n] = jy[n] = 0;
+        rank[n] = -1;
+        turnOrder[n] = 0.5;
+        stack[n] = 0.5;
+        phi[n] = 0.35;
+        tipDir[n] = 2.5;
+        tip[n] = 0;
+        spinRate[n] = 0.16;
+        tipRate[n] = 0.13;
+        fph[n] = 0;
+        freeRate[n] = 0.75;
+        seedA[n] = seedB[n] = -(VIVID[0] + 0.31);
+        morph[n] = 0;
+        // most of the frame's short side (the frame is 2 tall and 2 × aspect wide)
+        bigSize = 0.39 * Math.min(2, 2.35 * aspect);
+      }
+      mesh.count = n + (hero ? 1 : 0);
     }
 
     /* ── scene state ── */
@@ -360,6 +517,8 @@ export const gradientCubes = defineThreeScene({
     let build = 0;
     let push = 0.3;
     let burst = 0;
+    let floodR = 0;
+    let floodA = 0;
     let spinClock = 0;
     let flowClock = 0;
     let floatClock = 0;
@@ -422,7 +581,7 @@ export const gradientCubes = defineThreeScene({
     }
     function newGradient(i: number) {
       if (morph[i] > 0) seedA[i] = seedB[i];
-      seedB[i] = 1 + rnd() * 997;
+      seedB[i] = i === big ? -(VIVID[Math.floor(rnd() * VIVID.length)] + rnd() * 0.98) : 1 + rnd() * 997;
       morph[i] = 0.0001;
     }
 
@@ -434,12 +593,15 @@ export const gradientCubes = defineThreeScene({
         const a = frame.audio;
         const p = frame.params;
         syncMaterial(mat, frame, params);
+        syncMaterial(groundMat, frame, params);
         bg.copy(frame.palette.c.bg);
         fillTable(frame.palette.c);
 
         const density = num(p, 'density', 1);
-        if (Math.abs(frame.aspect - builtAspect) > 1e-3 || Math.abs(density / (builtDensity || 1) - 1) > 0.04) {
-          layout(frame.aspect, density);
+        const heroP = num(p, 'hero', 0);
+        if (heroP > 0.02 !== builtHero || Math.abs(frame.aspect - builtAspect) > 1e-3 || Math.abs(density / (builtDensity || 1) - 1) > 0.04) {
+          layout(frame.aspect, density, heroP > 0.02);
+          builtHero = heroP > 0.02;
           builtAspect = frame.aspect;
           builtDensity = density;
         }
@@ -465,28 +627,54 @@ export const gradientCubes = defineThreeScene({
         swell.step(Math.min(1, a.bass * 0.75 + a.sub * 0.5), dt);
         // quiet = closer in on fewer, larger cubes; a build shrinks the wall into the middle of the frame
         const wall = smooth(0.12, 1, build);
-        const zoomT = (1 + 0.3 * quiet) * (1 + (zfit - 1) * wall);
+        const zoomT = (1 + (big >= 0 ? 0.12 : 0.3) * quiet) * (1 + (zfit - 1) * wall);
         if (first) zoom.value = zoomT;
         zoom.step(zoomT, dt);
         const zm = Math.max(0.2, zoom.value);
         const grow = 1 + 0.22 * smooth(0.7, 0.2, pack);
         // quiet: the wide scatter · verse: the full checkerboard · chorus: every cube
-        const visLevel = Math.max(0.38 + 0.13 * smooth(0, 0.3, pack) + 0.49 * smooth(0.45, 1, pack), smooth(0, 0.4, build), burst > 0.3 ? 1 : 0);
+        const visLevel = Math.max((big >= 0 ? 0.5 : 0.38) + 0.13 * smooth(0, 0.3, pack) + 0.49 * smooth(0.45, 1, pack), smooth(0, 0.4, build), burst > 0.3 ? 1 : 0);
 
         const u = mat.uniforms;
         u.uFlow.value = flowClock;
         u.uPush.value = (push - 0.3) * (0.3 + flowP * 1.1);
-        u.uBright.value = 0.9 + 0.14 * pack;
+        u.uBright.value = 0.9 + 0.14 * pack + 0.1 * floodA * num(p, 'light', 0.7);
         u.uBurst.value = burst;
+        u.uSpot.value = groundMat.uniforms.uSpot.value = wall;
+
+        /* the ground: the drop's colour runs out from the middle, and drains away once the song calms down */
+        if (dropped) {
+          floodR = 0;
+          floodA = 1;
+        }
+        floodR = Math.min(9, floodR + dt * (1.6 + floodR * 2.4));
+        if (pack < 0.4 || wall > 0.3) floodA = approach(floodA, 0, 0.9, dt);
+        const pal = frame.palette.c;
+        const fc = groundMat.uniforms.uFloodCol.value as THREE.Color;
+        // a pale palette gets a tint, a deep one the colour itself
+        fc.copy(pal.accent2).lerp(isLightPalette(frame.palette) ? pal.bg : pal.accent2, 0.12);
+        const fl2 = floodA * num(p, 'flood', 0);
+        groundMat.uniforms.uFlood.value.set(floodR, fl2);
+        const gc = (u.uGround.value as THREE.Color).copy(pal.bg).lerp(fc, fl2 * Math.min(1, floodR / 2));
+        (u.uShadowCol.value as THREE.Color).setRGB(gc.r * gc.r * 0.42, gc.g * gc.g * 0.42, gc.b * gc.b * 0.42);
 
         /* ── hits ── */
+        if (a.kickHit || a.snareHit || dropped) dice(frame.audio.time);
+        if (dropped) {
+          // nobody can tell which way up a flying cube is: start the count of turns again
+          waveCount = 0;
+          for (let i = 0; i < mesh.count; i++) {
+            turns[i].identity();
+            lastAx[i] = -1;
+          }
+        }
         if (a.kickHit) {
           const A = frame.aspect / zm;
           const Y = 1 / zm;
           // each kick starts somewhere else: an edge, a corner, now and then the centre
           const o = [
             [-A, 0], [A, 0], [0, -Y], [0, Y], [0, 0], [-A, -Y], [A, Y], [-A, Y], [A, -Y],
-          ][Math.floor(rnd() * 9)];
+          ][big >= 0 ? 4 : Math.floor(rnd() * 9)]; // (the big cube is what sets the others off)
           const w = waves.length < 6 ? ({} as Wave) : waves.shift()!;
           w.age = 0;
           w.dur = ((0.04 + 0.86 * num(p, 'wave', 0.5)) * (0.75 + 0.25 * quiet)) / Math.max(0.5, bps);
@@ -513,14 +701,27 @@ export const gradientCubes = defineThreeScene({
         // loose homes: well off the grid while there is room, closer to it once the field is packed
         const jit = cell * (0.34 + 0.24 * (1 - smooth(0.45, 1, pack)));
 
-        for (let i = 0; i < n; i++) {
+        const all = mesh.count;
+        // room for the big cube: the others keep out of a ring round it
+        const ring = big >= 0 ? bigSize * (0.2 + 0.35 * heroP) : 0;
+        const heroS = bigSize * (0.7 + 0.6 * heroP) * (1 + 0.16 * pack);
+        const edgeX = Math.max(frame.aspect, 0.7) / zm;
+
+        for (let i = 0; i < all; i++) {
           const i3 = i * 3;
+          const lead = i === big;
           /* resting pose: one face toward us, tipped a little, turning slowly like a tile in water … */
           const td = tipDir[i] + spinClock * tipRate[i];
           AX.set(Math.cos(td), Math.sin(td), 0);
           qA.setFromAxisAngle(AX, tip[i] * tiltP * 1.6);
           qB.setFromAxisAngle(Z, phi[i] + spinClock * spinRate[i]);
           qA.multiply(qB);
+          if (lead) {
+            // the big one always shows three sides: tipped on a corner, slowly swinging round
+            qA.setFromAxisAngle(AX.set(1, 0, 0), 0.52 + 0.1 * Math.sin(spinClock * 0.31));
+            qB.setFromAxisAngle(AX.set(0, 1, 0), -0.62 + 0.34 * Math.sin(spinClock * 0.23));
+            qA.multiply(qB);
+          }
           /* … unless a build has called it to attention: then it faces front */
           const wantTidy = build > 0.06 + turnOrder[i] * 0.7 ? 1 : 0;
           tidy[i] = first ? wantTidy : approach(tidy[i], wantTidy, 9, dt);
@@ -528,33 +729,49 @@ export const gradientCubes = defineThreeScene({
           qT.copy(qA).multiply(turns[i]);
 
           /* kicks arrive as a wave; the cube rolls a quarter turn away from where it started */
-          const px0 = gx[i] + jx[i] * jit;
-          const py0 = gy[i] + jy[i] * jit;
+          let px0 = gx[i] + jx[i] * jit;
+          let py0 = gy[i] + jy[i] * jit;
+          let tz = 0;
+          if (big >= 0) {
+            const d = Math.hypot(px0, py0);
+            const out = d > 1e-4 ? Math.hypot(d, ring) / d : 1;
+            px0 *= out;
+            py0 *= out;
+            // the ones near the frame's edge stand closer to the lens, the ones round the big cube lie low
+            const rim = Math.max(Math.abs(px0) / edgeX, Math.abs(py0) * zm);
+            tz = lead ? 0.5 : -0.5 + stack[i] * 0.4 + 1.9 * smooth(0.6, 1.1, rim);
+          }
           for (const w of waves) {
             const dx = px0 - w.ox;
             const dy = py0 - w.oy;
             const dist = Math.hypot(dx, dy);
             const at = (dist / w.maxD) * w.dur;
-            if (w.age >= at && w.age - dt < at) {
-              if (w.flat || dist < 1e-4) turn(i, 0, 0, waveCount & 1 ? 1 : -1);
+            // (once the wall holds, the big cube stays locked in it and only trembles)
+            if (w.age >= at && w.age - dt < at && !(lead && tidy[i] > 0.5)) {
+              if (lead) {
+                // over its shoulder or round on the spot, with a hop toward the lens
+                const k = Math.floor(rnd() * 4);
+                turn(i, k === 0 ? 1 : k === 1 ? -1 : 0, k === 2 ? 1 : k === 3 ? -1 : 0, 0);
+                vel[i3 + 2] += 2.2 + 2.4 * pack;
+              } else if (w.flat || dist < 1e-4) turn(i, 0, 0, waveCount & 1 ? 1 : -1);
               else turn(i, -dy / dist, dx / dist, 0);
               glow[i] = 1;
-              sclVel[i] += 1.1 * base;
+              sclVel[i] += 1.1 * (lead ? heroS * 0.7 : base);
               qT.copy(qA).multiply(turns[i]);
             }
           }
           /* snares: a random third flip back the other way and change their gradients */
-          if (snareShare > 0 && rnd() < snareShare) {
+          if (snareShare > 0 && (lead ? wall < 0.3 && pack > 0.4 : rnd() < snareShare)) {
             if (lastAx[i] < 0) {
               lastAx[i] = Math.floor(rnd() * 3);
               lastSign[i] = rnd() < 0.5 ? 1 : -1;
             }
-            quarter(i, lastAx[i], -lastSign[i]);
+            if (!lead) quarter(i, lastAx[i], -lastSign[i]);
             newGradient(i);
             glow[i] = Math.max(glow[i], 0.6);
             qT.copy(qA).multiply(turns[i]);
           }
-          if (shiver > 0) {
+          if (shiver > 0 && !lead) {
             angVel[i3] += sgn() * shiver;
             angVel[i3 + 1] += sgn() * shiver;
             angVel[i3 + 2] += sgn() * shiver * 1.4;
@@ -575,7 +792,10 @@ export const gradientCubes = defineThreeScene({
           /* is it part of the picture yet? (a checkerboard of cubes comes first, the rest fill in) */
           if (rank[i] < visLevel) shown[i] = 1;
           else if (rank[i] > visLevel + 0.04) shown[i] = 0;
-          const sT = shown[i] ? base * (1 + (grow - 1) * (1 - ty)) * (1 + swell.value * swellP * 0.24 * (1 - 0.6 * ty)) : 0;
+          const sT = lead
+            ? // in the wall it fills the place of nine, gaps and all
+              (heroS + (cell * PULL * 2 + base - heroS) * ty) * (1 + swell.value * swellP * 0.16 * (1 - 0.6 * ty))
+            : shown[i] ? base * (1 + (grow - 1) * (1 - ty)) * (1 + swell.value * swellP * 0.24 * (1 - 0.6 * ty)) : 0;
 
           if (dropped) {
             /* the drop: thrown outward and toward the lens with real spin, every gradient changes */
@@ -583,8 +803,8 @@ export const gradientCubes = defineThreeScene({
             const sp = (0.9 + rnd() * 2.1) * burstP;
             vel[i3] += (px0 / d + sgn() * 0.35) * sp;
             vel[i3 + 1] += (py0 / d + sgn() * 0.35) * sp;
-            vel[i3 + 2] += (rnd() * 3.2 - 0.6) * burstP;
-            const sw = (6 + rnd() * 11) * burstP;
+            vel[i3 + 2] += lead ? 7.5 * burstP : (rnd() * 3.2 - 0.6) * burstP;
+            const sw = (lead ? 5 : 6 + rnd() * 11) * burstP;
             V.set(sgn(), sgn(), sgn()).normalize();
             angVel[i3] += V.x * sw;
             angVel[i3 + 1] += V.y * sw;
@@ -597,15 +817,16 @@ export const gradientCubes = defineThreeScene({
           if (first) {
             pos[i3] = tx;
             pos[i3 + 1] = tyy;
-            pos[i3 + 2] = 0;
+            pos[i3 + 2] = tz * (1 - ty);
             scl[i] = sT;
             quat[i].copy(qT);
           }
 
           /* springs */
           const hold = (1 - free[i]) * (1 - free[i]);
-          const kR = kRot * hold;
-          const dR = 0.5 + (dRot - 0.5) * hold;
+          // (the big one is heavier: it turns more slowly and lands with more swing)
+          const kR = (lead ? 24 + (kRot - 24) * 0.36 : kRot) * hold;
+          const dR = 0.5 + ((lead ? dRot * 0.55 : dRot) - 0.5) * hold;
           const kP = 64 * hold;
           const dP = 1.1 + (11 - 1.1) * hold;
           const q = quat[i];
@@ -626,7 +847,7 @@ export const gradientCubes = defineThreeScene({
             // position
             vel[i3] += (kP * (tx - pos[i3]) - dP * vel[i3]) * h;
             vel[i3 + 1] += (kP * (tyy - pos[i3 + 1]) - dP * vel[i3 + 1]) * h;
-            vel[i3 + 2] += (kP * -pos[i3 + 2] - dP * vel[i3 + 2]) * h;
+            vel[i3 + 2] += (kP * (tz * (1 - ty) - pos[i3 + 2]) - dP * vel[i3 + 2]) * h;
             pos[i3] += vel[i3] * h;
             pos[i3 + 1] += vel[i3 + 1] * h;
             pos[i3 + 2] += vel[i3 + 2] * h;
@@ -649,10 +870,10 @@ export const gradientCubes = defineThreeScene({
         }
 
         /* draw back to front */
-        const ord = order.subarray(0, n);
+        const ord = order.subarray(0, all);
         ord.sort((x, y) => key[x] - key[y]);
         const im = mesh.instanceMatrix.array;
-        for (let j = 0; j < n; j++) {
+        for (let j = 0; j < all; j++) {
           const i = ord[j];
           const i3 = i * 3;
           const s = Math.max(scl[i], 0) * zm;

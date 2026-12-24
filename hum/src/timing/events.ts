@@ -2,13 +2,14 @@
  * What happens in a clip, worked out from its frames.
  *
  *   stepOf       two frames a moment apart → how the camera went, how much else moved, where and which way
- *   findEvents   the steps of a whole clip → the moments a cut could land on
+ *   findEvents   the steps of one shot → the moments a cut could land on
+ *   eventsOfClip the same for a clip that is cut inside: each of its shots by itself
  *   pinPoint     frames close together round a moment → the exact second of it
  *
  * Pictures are brightness, 0..255, rows bottom to top (depth/frames.ts). Pure: the same every run.
  */
 import { corners, fitSlide, followBothWays, NO_SLIDE, pyramid, unslid } from '../depth/track';
-import type { ClipEvent, EventKind } from './types';
+import type { ClipEvent, ClipMotion, EventKind } from './types';
 
 /** the grid movement is located on */
 const GX = 16;
@@ -264,6 +265,46 @@ export function findEvents(steps: Step[], duration: number): ClipEvent[] {
     if (keep.filter((k) => k.kind !== 'cut').length >= 10) break;
   }
   return keep.sort((x, y) => x.at - y.at);
+}
+
+/** the most moments of one clip: a long one has more */
+const MOST = 60;
+
+/**
+ * What happens in a whole clip. Its shots (the seconds between its own cuts, src/log) are read one by one:
+ * what counts as a burst of movement depends on the shot it is in, and a cut itself is none.
+ */
+export function eventsOfClip(steps: Step[], duration: number, cuts: { out: number; in: number }[]): ClipEvent[] {
+  const out: ClipEvent[] = cuts.map((c) => ({ at: c.in, kind: 'cut', of: 'camera', strength: 1, x: 0.5, y: 0.5 }));
+  let from = 0;
+  for (const c of [...cuts, { out: duration, in: duration }]) {
+    const own = steps.filter((s) => s.t - s.dt / 2 >= from - 0.002 && s.t + s.dt / 2 <= c.out + 0.002);
+    const len = c.out - from;
+    if (own.length >= 5) for (const e of findEvents(own.map((s) => ({ ...s, t: s.t - from, torn: 0 })), len)) out.push({ ...e, at: e.at + from });
+    from = c.in;
+  }
+  const best = out.filter((e) => e.kind !== 'cut').sort((x, y) => y.strength - x.strength).slice(0, Math.min(MOST, Math.max(10, Math.round(duration / 3))));
+  return out.filter((e) => e.kind === 'cut' || best.includes(e)).sort((x, y) => x.at - y.at);
+}
+
+/** a clip's motion as it is kept, from its steps and its moments */
+export function motionOfSteps(v: number, steps: Step[], step: number, duration: number, fps: number, events: ClipEvent[]): ClipMotion {
+  const r3 = (x: number) => Math.round(x * 1000) / 1000;
+  const of = (get: (s: Step) => number) => steps.map((s) => r3(get(s)));
+  return {
+    v,
+    step: r3(step) === 0.1 ? 0.1 : step,
+    duration,
+    fps,
+    act: of((s) => s.act),
+    camX: of((s) => s.camX),
+    camY: of((s) => s.camY),
+    push: of((s) => s.push),
+    goX: of((s) => s.goX),
+    goY: of((s) => s.goY),
+    bright: of((s) => s.bright),
+    events: events.map((e) => ({ ...e, at: r3(e.at), strength: r3(e.strength), x: r3(e.x), y: r3(e.y) })).sort((x, y) => x.at - y.at),
+  };
 }
 
 /** the exact second of an event, from steps a frame or two apart round it */

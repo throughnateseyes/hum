@@ -133,15 +133,18 @@ export interface DepthProgress {
 }
 
 /**
- * Read the depth a render of this stretch draws from, in song order. Settles early when stopped: the shot
+ * Read the depth a render of this stretch draws from, in song order. A clip with some of it missing is read
+ * from its first shot in the song on: the same reading comes out wherever the render starts. Settles early when stopped: the shot
  * being read is let finish, and kept. Says nothing when all of it is read already.
  */
 export async function readStretch(from: number, to: number, o: { stopped: () => boolean; say: (p: DepthProgress) => void }): Promise<void> {
   const s = useStudio.getState();
-  const all = shownIn(from, to).flatMap(({ id, range }) => {
-    const asset = s.clips.find((c) => c.id === id) ?? s.photos.find((p) => p.id === id);
-    return asset ? [{ reading: readingOf(asset), range }] : [];
-  });
+  const shown = (since: number) =>
+    shownIn(since, to).flatMap(({ id, range }) => {
+      const asset = s.clips.find((c) => c.id === id) ?? s.photos.find((p) => p.id === id);
+      return asset ? [{ reading: readingOf(asset), range }] : [];
+    });
+  let all = shown(from);
   /** one reading, until it is done, stopped or stuck; what it says goes on */
   const read = async (reading: (typeof all)[number]['reading'], ranges: [number, number][], say: (p: ReadProgress) => void) => {
     let heard = performance.now();
@@ -161,6 +164,8 @@ export async function readStretch(from: number, to: number, o: { stopped: () => 
     if (o.stopped()) return;
     await read(reading, [], (p) => p.stage !== 'read' && o.say({ frac: 0, n: 0, of: 0, loading: p.stage === 'download' }));
   }
+  const short = new Set(all.filter((x) => !x.reading.has(x.range)).map((x) => x.reading));
+  all = shown(0).filter((x) => short.has(x.reading));
   const of = all.filter((x) => !x.reading.has(x.range)).length;
   let n = 0;
   for (const { reading, range } of all) {

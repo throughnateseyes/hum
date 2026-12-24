@@ -1,5 +1,5 @@
 /**
- * The hum menu: the brand (orb and "hum") in the top bar is a button that opens it. Appearance
+ * The hum menu: the brand (the word "hum") in the top bar is a button that opens it. Appearance
  * (light, dark, auto), the project (its name, whether it's saved, save and open), and who made Hum.
  * The project's parts are in ProjectMenu.tsx; what saving means is src/project/project.ts.
  */
@@ -34,8 +34,8 @@ const stops = (root: HTMLElement) =>
     return el.offsetParent !== null || el.getClientRects().length > 0;
   });
 
-/** the brand, as the button that opens the menu. word: show "hum" beside the orb (not on the phone) */
-export function HumMenu({ word = true }: { word?: boolean }) {
+/** the brand, as the button that opens the menu */
+export function HumMenu() {
   const sig = useProjectSignal();
   const { p } = sig;
   const theme = useTheme((s) => s.theme);
@@ -143,8 +143,10 @@ export function HumMenu({ word = true }: { word?: boolean }) {
         aria-expanded={shown}
         aria-label={`hum menu${about ? `. Project ${about}` : ''}`}
       >
-        <span className="brand-mark">{needs && <span className={`hum-dot ${needs}`} />}</span>
-        {word && <span className="brand-word">hum</span>}
+        <span className="brand-word">
+          hum
+          {needs && <span className={`hum-dot ${needs}`} />}
+        </span>
         <Chevron width={12} height={12} className="hum-caret" />
       </button>
       {shown && (

@@ -8,7 +8,8 @@
  *   versions/…              project.json as it was at earlier saves
  *
  * Everything the video needs is in it: it opens on another computer as it was. What was read of each
- * clip's depth isn't (it is big, and read again when needed).
+ * clip's depth isn't (it is big, and read again when needed), only the stretches it was read in, so that it
+ * comes out the same.
  *
  * A project may come from someone else: whatever is read here is checked, and what doesn't hold is left out.
  */
@@ -19,7 +20,9 @@ import { notesOf, recallNotes } from '../director/media';
 import { cleanAsset } from '../draw/session';
 import type { DrawingAsset, DrawPart } from '../draw/types';
 import { cleanDrawParts } from '../draw/parts';
+import type { How } from '../depth/store';
 import type { SongFeeling } from '../feeling';
+import { howOf } from '../inside/readings';
 import { getScene } from '../scenes';
 import { dealsHere } from '../state/popSeed';
 import { okShot, originalOf } from '../state/planCache';
@@ -43,6 +46,8 @@ export interface ProjectClip extends ProjectMedia {
   height: number;
   thumb: string;
   palette: ClipPalette;
+  /** the stretches its depth was read in */
+  how?: How;
 }
 
 export interface ProjectFile {
@@ -119,7 +124,7 @@ export async function collect(s: StudioState, id: string, name: string, song: { 
     if (track.source === 'file' && song) songPart.file = add(`song/${safeName(track.name)}.${extOf(song.blob, 'mp3')}`, async () => song.blob);
     if (a) songPart.analysis = add(`song/${safeName(track.name)} analysis.json`, async () => new Blob([packAnalysis(a)], { type: 'application/json' }));
   }
-  const clips = s.clips.map((c): ProjectClip => ({ id: c.id, name: c.name, duration: c.duration, width: c.width, height: c.height, thumb: c.thumb, palette: c.palette, file: add(`clips/${fileName(c.name, c.id, extOf(c.file, 'mp4'))}`, async () => c.file) }));
+  const clips = s.clips.map((c): ProjectClip => ({ id: c.id, name: c.name, duration: c.duration, width: c.width, height: c.height, thumb: c.thumb, palette: c.palette, ...(howOf(c.id)?.length ? { how: howOf(c.id) } : {}), file: add(`clips/${fileName(c.name, c.id, extOf(c.file, 'mp4'))}`, async () => c.file) }));
   const photos = s.photos.filter((p) => !p.builtin).map((p): ProjectMedia => ({ id: p.id, name: p.name, file: add(`photos/${fileName(p.name, p.id, 'jpg')}`, () => photoBlob(p)) }));
   const wanted = drawingIds(s);
   const gone = new Set(s.drawTrash);
@@ -217,6 +222,9 @@ const pathIn = (v: unknown, folder: string) => {
 };
 const colours = (v: unknown, n: number): string[] | null => (Array.isArray(v) && v.length === n && v.every((c) => typeof c === 'string' && /^#[0-9a-f]{3,8}$/i.test(c)) ? (v as string[]) : null);
 
+/** first and last sample, and a map every so many */
+const okStretch = (x: unknown) => Array.isArray(x) && x.length === 3 && x.every((n) => Number.isInteger(n) && n >= 0) && x[0] <= x[1] && x[2] > 0;
+
 function cleanClip(v: unknown): ProjectClip | null {
   if (!isObj(v) || !isObj(v.palette)) return null;
   const id = str(v.id, 60);
@@ -228,6 +236,7 @@ function cleanClip(v: unknown): ProjectClip | null {
     id,
     file,
     name: str(v.name, 120, 'clip'),
+    ...(Array.isArray(v.how) && v.how.length < 2000 && v.how.every(okStretch) ? { how: v.how as How } : {}),
     duration: num(v.duration, 0.05, 36000, 1),
     width: num(v.width, 2, 16384, 1280),
     height: num(v.height, 2, 16384, 720),

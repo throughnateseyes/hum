@@ -178,17 +178,16 @@ export const PRESETS: Preset[] = [
   P({
     id: 'rain-window',
     name: 'Rain Window',
-    description: 'Slow colour fields behind wet glass. For the 3am songs.',
+    description: 'Street lamps out of focus through a wet window, drops running down the glass. For the 3am songs.',
     tags: ['sad', 'melancholic', 'ambient', 'rain', 'spacious', 'piano', 'slow', 'calm'],
     sceneId: 'aura',
-    sceneParams: { speed: 0.3, count: 4, softness: 0.42, drift: 0.9, saturation: 1.4, bloom: 0.6 },
+    sceneParams: { speed: 0.3, count: 4, softness: 0.55, drift: 0.6, saturation: 1.1, bloom: 0.6, glass: 1, grain: 0.02 },
     effects: [
-      { effectId: 'smear', params: { mode: 'smear', angle: 270, length: 0.7, hold: 0.6 } },
-      { effectId: 'grain', params: { amount: 0.3 } },
-      { effectId: 'vignette', params: { amount: 0.3, color: 'black' } },
+      { effectId: 'grain', params: { amount: 0.16 } },
+      { effectId: 'vignette', params: { amount: 0.25, color: 'black' } },
     ],
     modulations: [],
-    palette: 'rain',
+    palette: 'rain-lamp',
   }),
   P({
     id: 'silk-mourning',
@@ -196,8 +195,9 @@ export const PRESETS: Preset[] = [
     description: 'A sheet of silk folding in the dark, catching light on the high notes.',
     tags: ['sad', 'melancholic', 'tender', 'romantic', 'slow', 'dreamy', 'piano'],
     sceneId: 'silk',
+    sceneParams: { shots: true },
     effects: [
-      { effectId: 'bloom', params: { strength: 0.45 } },
+      { effectId: 'bloom', params: { strength: 0.3 } },
       { effectId: 'grain', params: { amount: 0.25 } },
     ],
     modulations: [],
@@ -209,6 +209,7 @@ export const PRESETS: Preset[] = [
     description: 'Silk drawn in ink on paper — quiet, graphic, a little lonely.',
     tags: ['sad', 'minimal', 'calm', 'tender', 'ambient', 'melancholic'],
     sceneId: 'silk',
+    sceneParams: { shots: true },
     effects: [
       { effectId: 'halftone', params: { mode: 'mono', size: 4 } },
       { effectId: 'grain', params: { amount: 0.18 } },
@@ -255,9 +256,10 @@ export const PRESETS: Preset[] = [
   P({
     id: 'contours',
     name: 'Contours',
-    description: 'A topographic map of the song — the bass lifts the terrain, kicks drop ripples.',
+    description: 'A map of one mountain that grows with the song. Kicks run down its slopes, builds climb it and the drop turns the sheet to night.',
     tags: ['calm', 'minimal', 'ambient', 'spacious', 'hypnotic', 'driving'],
     sceneId: 'topo',
+    sceneParams: { peak: true, relief: 0.9, fill: 0.5, shatter: 0.35 },
     effects: [{ effectId: 'grain', params: { amount: 0.14 } }],
     modulations: [],
     palette: 'cream-violet',
@@ -265,13 +267,11 @@ export const PRESETS: Preset[] = [
   P({
     id: 'clay-pulse',
     name: 'Clay Pulse',
-    description: 'A soft clay blob on a studio sweep. The sub inflates it, kicks dent it.',
+    description: 'A lump of clay the song works like a potter: wrung tall in the build, leaping open on the drop as the studio changes colour.',
     tags: ['calm', 'minimal', 'bouncy', 'pop', 'warm', 'tender', 'lofi'],
     sceneId: 'clay-orb',
-    effects: [
-      { effectId: 'grain', params: { amount: 0.16 } },
-      { effectId: 'vignette', params: { amount: 0.3 } },
-    ],
+    sceneParams: { form: true, flood: 1, lamp: 0.85 },
+    effects: [{ effectId: 'grain', params: { amount: 0.12 } }],
     modulations: [],
     palette: 'clay',
   }),
@@ -371,6 +371,7 @@ export const PRESETS: Preset[] = [
     description: 'The clay orb crushed to Bayer dither, two inks on bone paper.',
     tags: ['glitch', 'minimal', 'lofi', 'bouncy', 'calm'],
     sceneId: 'clay-orb',
+    sceneParams: { form: true, lamp: 0.7 },
     effects: [{ effectId: 'dither', params: { colorMode: 'duo', pixelSize: 3, contrast: 1.4 } }],
     modulations: [],
     palette: 'bone-ink',
@@ -749,8 +750,8 @@ export const PRESETS: Preset[] = [
   }),
 
   /* ───────── looks built from the reference boards ───────── */
-  P({ id: 'gradient-cubes-toy-box', name: 'Toy Box', description: 'Candy-coloured gradient cubes tumbling over warm brown, rolling with every kick and bursting apart on the drop.', tags: ['playful', 'happy', 'pop', 'bouncy', 'upbeat', 'tactile', 'graphic', 'warm', 'energetic', 'uplifting'], sceneId: 'gradient-cubes', effects: [{ effectId: 'grain', params: { amount: 0.08, size: 1.2 } }], modulations: [], palette: 'toy-box' }),
-  P({ id: 'gradient-cubes-sorbet', name: 'Sorbet', description: 'Fewer, softer pastel cubes drifting on cream, turning gently with the beat.', tags: ['calm', 'tender', 'dreamy', 'playful', 'pop', 'indie', 'tactile', 'warm', 'lofi', 'romantic'], sceneId: 'gradient-cubes', sceneParams: { density: 0.85, tilt: 0.45, spin: 0.6, flow: 0.7, wave: 0.75, snap: 0.35, swell: 0.35, burst: 0.5, variety: 0.2, soft: 0.9 }, effects: [{ effectId: 'grain', params: { amount: 0.1, size: 1.4 } }], modulations: [], palette: 'sorbet-cream' }),
+  P({ id: 'gradient-cubes-toy-box', name: 'Toy Box', description: 'One big candy cube rolling with every kick in a ring of small ones, thrown at the lens on the drop as the ground floods with colour.', tags: ['playful', 'happy', 'pop', 'bouncy', 'upbeat', 'tactile', 'graphic', 'warm', 'energetic', 'uplifting'], sceneId: 'gradient-cubes', sceneParams: { hero: 0.5, flood: 1, light: 0.8 }, effects: [{ effectId: 'grain', params: { amount: 0.08, size: 1.2 } }], modulations: [], palette: 'toy-box' }),
+  P({ id: 'gradient-cubes-sorbet', name: 'Sorbet', description: 'One soft pastel cube and a few small ones drifting on cream, turning gently with the beat.', tags: ['calm', 'tender', 'dreamy', 'playful', 'pop', 'indie', 'tactile', 'warm', 'lofi', 'romantic'], sceneId: 'gradient-cubes', sceneParams: { density: 0.85, tilt: 0.45, spin: 0.6, flow: 0.7, wave: 0.75, snap: 0.35, swell: 0.35, burst: 0.5, variety: 0.2, soft: 0.9, hero: 0.4, light: 0.55, flood: 0.7 }, effects: [{ effectId: 'grain', params: { amount: 0.1, size: 1.4 } }], modulations: [], palette: 'sorbet-cream' }),
   P({ id: 'neurones', name: 'Neurones', description: 'A neon branching organism on black that grows with the song and fires signals from root to tip on every kick.', tags: ['dreamy', 'electronic', 'euphoric', 'hypnotic', 'organic', 'spacious', 'cinematic', 'uplifting', 'psychedelic', 'dark', 'futuristic'], sceneId: 'neurones', effects: [], modulations: [], palette: 'neon-synapse' }),
   P({ id: 'herbarium', name: 'Herbarium', description: 'The same organism as a botanical drawing: fine green and rust ink on cream paper, signals running through it as darker, heavier ink.', tags: ['organic', 'nature', 'calm', 'tender', 'acoustic', 'indie', 'minimal', 'graphic', 'tactile', 'warm', 'slow'], sceneId: 'neurones', sceneParams: { weight: 1.3, glow: 0.3, sway: 0.65, nodes: 0.9 }, effects: [{ effectId: 'grain', params: { amount: 0.1 } }], modulations: [], palette: 'pressed-fern' }),
   P({ id: 'willow-print', name: 'Willow', description: 'A woodblock willow lake in acid greens and teal: wind is the music, and the drop blows the curtain open to let the sun in.', tags: ['nature', 'organic', 'calm', 'nostalgic', 'graphic', 'tactile', 'dreamy', 'acoustic', 'indie', 'spacious', 'tender'], sceneId: 'willow', effects: [], modulations: [{ source: 'bass', target: 'scene.wind', amount: 0.12 }, { source: 'mid', target: 'scene.sun', amount: 0.15 }], palette: 'willow-green' }),
@@ -998,6 +999,28 @@ export const PRESETS: Preset[] = [
     effects: [],
     modulations: [],
     palette: 'paper-blue',
+  }),
+
+  /* ───────── the places the person's clips are shown in (src/scenes/reel) ───────── */
+  P({
+    id: 'night-square',
+    name: 'Night Square',
+    description: 'Your clips on a great screen over a wet square at night. They light the stone, the rain and the people watching, and on the drop screens come on all round with your other clips and photos.',
+    tags: ['footage', 'video', 'photo', 'cinematic', 'night', 'city', 'neon', 'euphoric', 'driving', 'nostalgic', 'melancholic', 'spacious', 'drops', 'pop', 'electronic', 'hiphop', 'indie', 'dark', '3d', 'personal'],
+    sceneId: 'reel-square',
+    effects: [],
+    modulations: [],
+    palette: 'midnight',
+  }),
+  P({
+    id: 'projection',
+    name: 'Projection',
+    description: 'Your clips thrown across a dark room by a projector, onto a wall that hangs in pieces along the beam. On the drop the pieces fly together and the picture is whole.',
+    tags: ['footage', 'video', 'photo', 'cinematic', 'dark', 'sculptural', 'minimal', 'tense', 'hypnotic', 'dreamy', 'wonder', 'drops', 'electronic', 'ambient', 'techno', 'indie', '3d', 'personal'],
+    sceneId: 'reel-beam',
+    effects: [],
+    modulations: [],
+    palette: 'midnight',
   }),
 ];
 

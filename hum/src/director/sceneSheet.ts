@@ -53,8 +53,10 @@ const GAP = 4;
 /** what is measured is measured on this many points */
 const PW = 96;
 const PH = 54;
-/** ms a frame at 1280x720 past which a scene is sent back before it goes on stage */
+/** ms a frame at 1280x720 past which a scene can't go on stage */
 export const TOO_SLOW = 30;
+/** past which it can't keep up 60 frames a second: sent back to be made lighter while there are tries left */
+export const HEAVY = 16;
 const PIXELS_720 = 1280 * 720;
 
 /** ms of work between two of the page's own frames */
@@ -163,7 +165,7 @@ export class SceneRoom {
 
   private source = '';
 
-  async look(spec: CustomShaderSpec): Promise<Look> {
+  async look(spec: CustomShaderSpec, limit = TOO_SLOW): Promise<Look> {
     const wide = frameAspect();
     const cellW = Math.round(wide >= 1 ? CELL : CELL * wide);
     const cellH = Math.round(wide >= 1 ? CELL / wide : CELL);
@@ -244,9 +246,12 @@ export class SceneRoom {
         const per: number[] = [];
         for (let i = 0; i < 3; i++) per.push((await this.timed(() => { for (let j = 0; j < 4; j++) draw(first, probe, rt); })) / 4);
         ms = Math.min(...per);
+      } else if (ms < 200) {
+        // one reading of a heavier scene can be half as much again: the best of three
+        for (let i = 0; i < 2; i++) ms = Math.min(ms, await this.timed(() => draw(first, probe, rt)));
       }
       const cost = Math.round(((ms * PIXELS_720) / (main.w * main.h)) * 10) / 10;
-      const tooSlow = cost > TOO_SLOW;
+      const tooSlow = cost > limit;
 
       const got: { what: string; t: number; m: Measured; moved: number; f: HeardFrame; lands: boolean }[] = [];
       for (const run of heard.runs) {

@@ -115,6 +115,7 @@ export class SceneLines {
     lens: Lens,
     material: THREE.Material,
   ) {
+    this.l = lens;
     let lo = Infinity;
     let hi = -Infinity;
     for (let k = 0; k <= 24; k++) {
@@ -177,7 +178,8 @@ export class SceneLines {
   }
 
   private toFrame(x: number, y: number): { x: number; y: number } {
-    const { scene, crop } = this.s;
+    const { scene } = this.s;
+    const crop = this.l.crop ?? this.s.crop;
     return { x: (x / scene.aspect + 0.5 - crop.u) / crop.w + 0.5, y: (y + 0.5 - crop.v) / crop.h + 0.5 };
   }
 
@@ -626,7 +628,8 @@ export class SceneLines {
 
   /** the outline of who is close by, drawn from the feet up and then a light running round it */
   private trace(t: number, beats: number, into: number, w: number, out: number) {
-    const { scene, crop, kicks, beat } = this.s;
+    const { scene, kicks, beat } = this.s;
+    const crop = this.l.crop ?? this.s.crop;
     const { i, j, k } = at(scene, this.clip);
     const pick = k < 0.5 ? i : j;
     if (this.traced?.i !== pick) {

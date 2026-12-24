@@ -34,7 +34,7 @@ function fitLine(f: LookFamily): string {
 export function TakesStrip({ compact = false }: { compact?: boolean }) {
   const presetId = useStudio((s) => s.presetId);
   // a footage look has no takes to hunt through: its styles and Shuffle sit under the look (PartPanel.tsx)
-  const footage = useStudio((s) => !!getScene(s.sceneId)?.usesClips);
+  const footage = useStudio((s) => !!getScene(s.sceneId)?.usesClips && !getScene(s.sceneId)?.ownPlace);
   // with a video plan the Part tab shows the part's own look and its takes (PartPanel.tsx): this strip,
   // which follows the look on screen, would show the same takes twice
   const planned = useStudio((s) => validPlan(s.plan, s.analysis));

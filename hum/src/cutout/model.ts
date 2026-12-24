@@ -18,6 +18,8 @@ import { ImageSegmenter } from '@mediapipe/tasks-vision';
 import wasmLoaderPath from '@mediapipe/tasks-vision/vision_wasm_internal.js?url';
 import wasmBinaryPath from '@mediapipe/tasks-vision/vision_wasm_internal.wasm?url';
 import type { Masker, MaskOptions, MaskSource, SubjectMask } from './mask';
+import { decodedLike } from '../shot/frameSource';
+import { plainFrame, plainPicture } from '../shot/hdr';
 import { useStudio } from '../state/store';
 
 export const MODEL_URL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/deeplab_v3/float32/1/deeplab_v3.tflite';
@@ -180,7 +182,9 @@ class Clip {
   w = WIDE;
   h = 216;
   ready: Promise<void>;
-  constructor(url: string) {
+  /** the clip decoded in order, where that shows what the player does: the same picture for a second every time */
+  frames: Awaited<ReturnType<typeof decodedLike>> = null;
+  constructor(url: string, file?: Blob) {
     const v = document.createElement('video');
     v.muted = true;
     v.playsInline = true;
@@ -191,7 +195,8 @@ class Clip {
     this.ready = new Promise<void>((res) => {
       v.addEventListener('loadeddata', () => res(), { once: true });
       v.addEventListener('error', () => ((this.failed = true), res()), { once: true });
-    }).then(() => {
+    }).then(async () => {
+      if (file && !this.failed) this.frames = await decodedLike(file, v).catch(() => null);
       if (v.videoWidth) this.h = Math.max(2, Math.round((WIDE * v.videoHeight) / v.videoWidth / 2) * 2);
     });
   }
@@ -215,7 +220,7 @@ class Clip {
 class ModelMasker implements Masker {
   readonly name = 'deeplab';
   private readonly clips = new Map<string, Clip>();
-  private readonly out = new Map<string, { texture: THREE.DataTexture; key: string; mask: SubjectMask }>();
+  private readonly out = new Map<string, { texture: THREE.DataTexture; key: string; from: SubjectMask | null; mask: SubjectMask }>();
   private readonly canvas = document.createElement('canvas');
   private readonly g = this.canvas.getContext('2d', { willReadFrequently: false })!;
   private person = 15;
@@ -233,12 +238,29 @@ class ModelMasker implements Masker {
     const id = src.id.replace(/#.*$/, '');
     let c = this.clips.get(id);
     if (!c) {
-      const url = src.url ?? useStudio.getState().clips.find((x) => x.id === id)?.url;
+      const clip = useStudio.getState().clips.find((x) => x.id === id);
+      const url = src.url ?? clip?.url;
       if (!url) return null;
-      c = new Clip(url);
+      c = new Clip(url, clip?.file);
       this.clips.set(id, c);
     }
     return c.failed ? null : c;
+  }
+
+  /** seconds asked for by a render, read before any other */
+  private readonly asked: { c: Clip; k: number; done: () => void }[] = [];
+
+  async need(src: MaskSource, t: number): Promise<void> {
+    const c = this.clipOf(src);
+    await c?.ready;
+    if (!c || c.failed) return;
+    const a = Math.floor(Math.max(0, t) / STEP);
+    const missing = [a, a + 1].filter((k) => !c.reads.has(k));
+    if (missing.length && !src.id.includes('#')) {
+      c.wantAt = a;
+      c.askedAt = performance.now();
+    }
+    await Promise.all(missing.map((k) => new Promise<void>((done) => this.asked.push({ c, k, done }))));
   }
 
   maskFor(src: MaskSource, t: number, o: MaskOptions = {}): SubjectMask | null {
@@ -257,9 +279,11 @@ class ModelMasker implements Masker {
     if (!A || !B) return this.fallback.maskFor(src, t, o);
     const f = Math.round((at - a) * 8) / 8;
     const outKey = `${src.id}|${one ? 1 : 0}`;
-    const key = `${a}:${f}:${c.reads.has(a)}:${c.reads.has(a + 1)}:${src.scene ? Math.round((Math.max(0, t) / STEP) * 4) : '-'}`;
+    const key = `${a}:${f}:${c.reads.has(a)}:${c.reads.has(a + 1)}`;
+    // depth fills in what the model lost, where it is allowed to (round the people found)
+    const d = this.fallback.maskFor(src, t, o);
     let out = this.out.get(outKey);
-    if (out && out.key === key) return out.mask;
+    if (out && out.key === key && out.from === d) return out.mask;
     const { w, h } = c;
     if (!out || out.texture.image.width !== w || out.texture.image.height !== h) {
       out?.texture.dispose();
@@ -268,12 +292,10 @@ class ModelMasker implements Masker {
       texture.magFilter = THREE.LinearFilter;
       texture.colorSpace = THREE.NoColorSpace;
       texture.generateMipmaps = false;
-      out = { texture, key: '', mask: null as unknown as SubjectMask };
+      out = { texture, key: '', from: null, mask: null as unknown as SubjectMask };
       this.out.set(outKey, out);
     }
     const data = out.texture.image.data as Uint8Array;
-    // depth fills in what the model lost, where it is allowed to (round the people found)
-    const d = this.fallback.maskFor(src, t, o);
     const dd = d && d.texture.image.width === w && d.texture.image.height === h ? (d.texture.image.data as Uint8Array) : null;
     const allow = f < 0.5 ? A.allow : B.allow;
     for (let i = 0; i < w * h; i++) {
@@ -284,6 +306,7 @@ class ModelMasker implements Masker {
     out.texture.needsUpdate = true;
     const l = (p: number, q: number) => p + (q - p) * f;
     out.key = key;
+    out.from = d;
     out.mask = {
       texture: out.texture,
       area: l(A.area, B.area),
@@ -296,7 +319,9 @@ class ModelMasker implements Masker {
   }
 
   /** the next second to read: of the clip asked for most lately, the first unread from its ask onward */
-  private next(): { c: Clip; k: number } | null {
+  private next(): { c: Clip; k: number; done?: () => void } | null {
+    const first = this.asked.shift();
+    if (first) return first;
     const now = performance.now();
     const clips = [...this.clips.values()].filter((c) => !c.failed && now - c.askedAt < 4000).sort((x, y) => y.askedAt - x.askedAt);
     for (const c of clips) {
@@ -314,11 +339,12 @@ class ModelMasker implements Masker {
         continue;
       }
       try {
-        await this.read(job.c, job.k);
+        if (!job.c.reads.has(job.k)) await this.read(job.c, job.k);
       } catch (err) {
         stats.error = err instanceof Error ? err.message : String(err);
         job.c.reads.set(job.k, { m: new Uint8Array(job.c.w * job.c.h) });
       }
+      job.done?.();
       // let the page draw between reads
       await new Promise((r) => setTimeout(r, 0));
     }
@@ -330,7 +356,8 @@ class ModelMasker implements Masker {
     const t0 = performance.now();
     const v = c.video;
     const t = Math.min(k * STEP, Math.max(0, (v.duration || 0) - 0.05));
-    if (Math.abs(v.currentTime - t) > 1e-3) {
+    const got = c.frames && (await c.frames.at(t).catch(() => null));
+    if (!got && Math.abs(v.currentTime - t) > 1e-3) {
       await new Promise<void>((res) => {
         const done = () => res();
         v.addEventListener('seeked', done, { once: true });
@@ -343,7 +370,11 @@ class ModelMasker implements Masker {
       this.canvas.width = w;
       this.canvas.height = h;
     }
-    this.g.drawImage(v, 0, 0, w, h);
+    // (in place of the last picture: drawn over it, that one would show through along the edges)
+    this.g.globalCompositeOperation = 'copy';
+    const pic = got ? plainFrame(got) : plainPicture(v);
+    this.g.drawImage(pic, 0, 0, w, h);
+    if (got) (pic as VideoFrame | ImageBitmap).close();
     const t1 = performance.now();
     const res = this.seg.segment(this.canvas);
     const conf = res.confidenceMasks?.[this.person]?.getAsFloat32Array();
@@ -364,10 +395,32 @@ class ModelMasker implements Masker {
   }
 }
 
+/** one for the whole page */
+let segmenter: Promise<ImageSegmenter> | null = null;
+function theSegmenter(): Promise<ImageSegmenter> {
+  segmenter ??= makeSegmenter().catch((err) => {
+    segmenter = null;
+    throw err;
+  });
+  return segmenter;
+}
+
+/** how surely each point of a picture is a person, 0..255, rows top to bottom (src/sight finds who to follow with it); throws when the model can't load */
+export async function peopleIn(picture: ImageData): Promise<Uint8Array> {
+  const seg = await theSegmenter();
+  const i = seg.getLabels().findIndex((l) => /person/i.test(l));
+  const res = seg.segment(picture);
+  const conf = res.confidenceMasks?.[i >= 0 ? i : 15]?.getAsFloat32Array();
+  const m = new Uint8Array(picture.width * picture.height);
+  if (conf?.length === m.length) for (let k = 0; k < m.length; k++) m[k] = Math.round(Math.min(1, Math.max(0, conf[k])) * 255);
+  res.close();
+  return m;
+}
+
 /** load the model and make a masker of it (null: it could not load; depth answers instead) */
 export async function startModel(fallback: Masker): Promise<Masker | null> {
   try {
-    const seg = await makeSegmenter();
+    const seg = await theSegmenter();
     if (import.meta.env.DEV) (window as unknown as Record<string, unknown>).__cutout = stats;
     return new ModelMasker(seg, fallback);
   } catch (err) {

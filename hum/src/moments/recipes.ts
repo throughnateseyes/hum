@@ -33,7 +33,7 @@ export interface Recipe {
   burst: number;
   peak: number;
   camera: (s: ShotAt) => { zoom: number; x: number };
-  /** how the part arrives, and how its shots change, best first */
+  /** how the part arrives, and how its shots change, best first: a plain cut on the beat, and a soft join only where the song itself is soft */
   into: TransitionId[];
   within: TransitionId[];
   /** how lyrics sit on it, best first */
@@ -54,8 +54,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0.5,
     peak: 1.2,
     camera: ({ u }) => ({ zoom: mix(1.02, 1.16, u), x: 0 }),
-    into: ['crossfade', 'luma', 'fade-bg'],
-    within: ['crossfade', 'luma'],
+    into: ['cut', 'crossfade'],
+    within: ['cut', 'crossfade'],
     lyric: ['sparse', 'subtitle'],
   },
   hush: {
@@ -67,8 +67,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0,
     peak: 0.6,
     camera: ({ u }) => ({ zoom: mix(1.03, 1.06, u), x: 0 }),
-    into: ['fade-black', 'crossfade', 'fade-bg'],
-    within: ['crossfade'],
+    into: ['crossfade', 'fade-black'],
+    within: ['crossfade', 'cut'],
     lyric: ['sparse', 'subtitle'],
   },
   held: {
@@ -81,7 +81,7 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0,
     peak: 0.04,
     camera: ({ u }) => ({ zoom: mix(1.04, 1.22, u * u), x: 0 }),
-    into: ['cut', 'crossfade'],
+    into: ['cut'],
     within: ['cut'],
     lyric: ['sparse', 'subtitle'],
   },
@@ -94,8 +94,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 1,
     peak: 3.2,
     camera: ({ u }) => ({ zoom: mix(1.2, 1.02, ease(u)), x: 0 }),
-    into: ['luma', 'crossfade', 'wipe'],
-    within: ['cut', 'luma'],
+    into: ['cut'],
+    within: ['cut'],
     lyric: ['sparse', 'big'],
   },
   rush: {
@@ -107,8 +107,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 1.6,
     peak: 3.4,
     camera: ({ u }) => ({ zoom: mix(1.04, 1.12, u), x: 0 }),
-    into: ['cut', 'push'],
-    within: ['cut', 'push'],
+    into: ['cut'],
+    within: ['cut'],
     lyric: ['subtitle', 'big'],
   },
   release: {
@@ -121,8 +121,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 2.4,
     peak: 3.4,
     camera: ({ tau, beat }) => ({ zoom: mix(1.24, 1.02, out(Math.min(1, tau / (beat * 4)))), x: 0 }),
-    into: ['cut', 'push'],
-    within: ['cut', 'push'],
+    into: ['cut'],
+    within: ['cut'],
     lyric: ['big', 'subtitle'],
   },
   float: {
@@ -134,8 +134,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0.4,
     peak: 1,
     camera: ({ u }) => ({ zoom: 1.12, x: mix(-0.8, 0.8, ease(u)) }),
-    into: ['luma', 'crossfade', 'ripple'],
-    within: ['crossfade', 'luma'],
+    into: ['crossfade', 'cut'],
+    within: ['cut', 'crossfade'],
     lyric: ['subtitle', 'sparse'],
   },
   fury: {
@@ -160,8 +160,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 1,
     peak: 1.8,
     camera: ({ u }) => ({ zoom: mix(1, 1.09, u), x: 0 }),
-    into: ['luma', 'crossfade'],
-    within: ['luma', 'crossfade'],
+    into: ['cut', 'crossfade'],
+    within: ['cut', 'crossfade'],
     lyric: ['big', 'subtitle'],
   },
   drift: {
@@ -173,8 +173,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0.8,
     peak: 2.4,
     camera: ({ u }) => ({ zoom: 1.08, x: mix(0.7, -0.7, u) }),
-    into: ['cut', 'crossfade'],
-    within: ['cut', 'crossfade'],
+    into: ['cut'],
+    within: ['cut'],
     lyric: ['subtitle', 'sparse'],
   },
   reveal: {
@@ -186,8 +186,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 1.4,
     peak: 2.4,
     camera: ({ u }) => ({ zoom: mix(1.45, 1, ease(Math.min(1, u * 1.15))), x: 0 }),
-    into: ['cut', 'iris', 'luma'],
-    within: ['cut', 'crossfade'],
+    into: ['cut'],
+    within: ['cut'],
     lyric: ['sparse', 'subtitle'],
   },
   aftermath: {
@@ -199,8 +199,8 @@ export const RECIPES: Record<MomentId, Recipe> = {
     burst: 0.6,
     peak: 0.6,
     camera: ({ u }) => ({ zoom: mix(1.1, 1.01, out(u)), x: 0 }),
-    into: ['crossfade', 'fade-bg', 'fade-black'],
-    within: ['crossfade'],
+    into: ['crossfade', 'fade-black'],
+    within: ['crossfade', 'cut'],
     lyric: ['sparse', 'subtitle'],
   },
 };

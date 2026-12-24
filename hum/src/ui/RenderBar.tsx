@@ -15,7 +15,7 @@ import type { TrackAnalysis } from '../core/types';
 import { sectionIndexAt, sectionNames } from '../state/plan';
 import { useStudio, type ClipProgress } from '../state/store';
 import { timeLeftText } from '../render/timeLeft';
-import { cancelRender, RENDER_SIZES, renderBlocker, renderVideos, setRenderPreview, type RenderSize } from '../render/timeline';
+import { atDetail, bigBlocker, cancelRender, RENDER_SIZES, renderBlocker, renderGuess, renderVideos, setRenderPreview, sizeNamed, type Detail, type RenderSize } from '../render/timeline';
 import { beginScrub, endScrub, scrubTo, showMoment } from '../state/scrub';
 import './render.css';
 
@@ -29,23 +29,24 @@ interface RenderMode {
   forSong: number;
   sizes: SizeId[];
   fps: 30 | 60;
+  detail: Detail;
   /** while an edge is being dragged: which one, and where (the stage shows that moment) */
   scrub: { edge: 'start' | 'end'; t: number } | null;
 }
 
 const SAVE_KEY = 'hum.render';
-function loadPrefs(): Pick<RenderMode, 'sizes' | 'fps'> {
+function loadPrefs(): Pick<RenderMode, 'sizes' | 'fps' | 'detail'> {
   try {
     const j = JSON.parse(localStorage.getItem(SAVE_KEY) ?? '{}');
     const sizes = Array.isArray(j.sizes) ? j.sizes.filter((x: string) => RENDER_SIZES.some((s) => s.id === x)) : [];
-    return { sizes: sizes.length ? sizes : ['9:16'], fps: j.fps === 60 ? 60 : 30 };
+    return { sizes: sizes.length ? sizes : ['9:16'], fps: j.fps === 60 ? 60 : 30, detail: j.detail === '4K' ? '4K' : '1080p' };
   } catch {
-    return { sizes: ['9:16'], fps: 30 };
+    return { sizes: ['9:16'], fps: 30, detail: '1080p' };
   }
 }
-function savePrefs(m: Pick<RenderMode, 'sizes' | 'fps'>) {
+function savePrefs(m: Pick<RenderMode, 'sizes' | 'fps' | 'detail'>) {
   try {
-    localStorage.setItem(SAVE_KEY, JSON.stringify({ sizes: m.sizes, fps: m.fps }));
+    localStorage.setItem(SAVE_KEY, JSON.stringify({ sizes: m.sizes, fps: m.fps, detail: m.detail }));
   } catch {
     /* private window */
   }
@@ -267,7 +268,15 @@ export function RenderBar() {
   const a = useStudio((s) => s.analysis);
   const clip = useStudio((s) => s.clip);
   const blocked = useStudio((s) => renderBlocker({ ...s, clip: null }));
-  const { range, sizes, fps } = useRenderMode();
+  const { range, sizes, fps, detail } = useRenderMode();
+  // why 4K can't be made here (null: it can; undefined: still being found out)
+  const [noBig, setNoBig] = useState<string | null | undefined>(undefined);
+  useEffect(() => {
+    let on = true;
+    void bigBlocker(fps).then((x) => on && setNoBig(x));
+    return () => void (on = false);
+  }, [fps]);
+  const big = detail === '4K' && !noBig;
 
   // a new song: start over from its best part
   useEffect(() => {
@@ -277,15 +286,19 @@ export function RenderBar() {
 
   if (clip && clip.count !== undefined) return <RenderProgress clip={clip} />;
 
-  const chosen = RENDER_SIZES.filter((z) => sizes.includes(z.id));
+  const chosen = RENDER_SIZES.filter((z) => sizes.includes(z.id)).map((z) => atDetail(z, big ? '4K' : '1080p'));
   const toggleSize = (id: SizeId) => {
     const next = sizes.includes(id) ? sizes.filter((x) => x !== id) : RENDER_SIZES.map((z) => z.id).filter((x) => x === id || sizes.includes(x));
     useRenderMode.setState({ sizes: next });
-    savePrefs({ sizes: next, fps });
+    savePrefs({ sizes: next, fps, detail });
   };
   const setFps = (v: 30 | 60) => {
     useRenderMode.setState({ fps: v });
-    savePrefs({ sizes, fps: v });
+    savePrefs({ sizes, fps: v, detail });
+  };
+  const setDetail = (v: Detail) => {
+    useRenderMode.setState({ detail: v });
+    savePrefs({ sizes, fps, detail: v });
   };
   const go = () => {
     if (!range || !chosen.length || clip) return;
@@ -293,6 +306,8 @@ export function RenderBar() {
   };
   const why = blocked ?? (!range ? 'Drag across the song to pick a stretch' : !chosen.length ? 'Pick at least one size' : null);
   const what = range ? (range.label === 'your selection' ? 'Your selection' : cap(range.label)) : '';
+
+  const guess = range && chosen.length ? guessText(renderGuess(chosen, range.end - range.start, fps)) : '';
 
   const whole = !!a && !!range && range.start <= 0.05 && range.end >= a.duration - 0.05;
   const best = !!range && !whole && range.label !== 'your selection';
@@ -327,7 +342,7 @@ export function RenderBar() {
         </span>
         <div className="rb-sizes" role="group" aria-label="Sizes">
           {RENDER_SIZES.map((z) => (
-            <label key={z.id} className={`rb-size ${sizes.includes(z.id) ? 'on' : ''}`} data-tip-title={`${z.w}×${z.h}`} data-tip={z.hint}>
+            <label key={z.id} className={`rb-size ${sizes.includes(z.id) ? 'on' : ''}`} data-tip-title={big ? `${z.w * 2}×${z.h * 2}` : `${z.w}×${z.h}`} data-tip={z.hint}>
               <input type="checkbox" checked={sizes.includes(z.id)} onChange={() => toggleSize(z.id)} />
               <span className="rb-frame">
                 <i className="rb-shape" style={{ aspectRatio: `${z.w} / ${z.h}`, ...(z.w > z.h ? { width: 28 } : { height: 28 }) }} />
@@ -336,6 +351,21 @@ export function RenderBar() {
             </label>
           ))}
         </div>
+      </div>
+
+      <div className="rb-f rb-fps">
+        <span className="rb-l">
+          Detail
+          <span>{big ? 'Takes about four times as long' : ''}</span>
+        </span>
+        <div className="seg full" role="group" aria-label="Detail">
+          {(['1080p', '4K'] as const).map((v) => (
+            <button key={v} className={(big ? '4K' : '1080p') === v ? 'on' : ''} aria-pressed={(big ? '4K' : '1080p') === v} disabled={v === '4K' && !!noBig} onClick={() => setDetail(v)}>
+              {v}
+            </button>
+          ))}
+        </div>
+        <p className="field-note">{noBig ?? (big ? 'Four times the pixels. Worth it when your clips are 4K or the video goes on a big screen.' : 'Right for phones and for clips filmed in 1080p.')}</p>
       </div>
 
       <div className="rb-f rb-fps">
@@ -355,16 +385,24 @@ export function RenderBar() {
       <button className="btn primary rb-go" disabled={!!why} onClick={go}>
         Render {chosen.length > 1 ? `${chosen.length} videos` : 'video'}
       </button>
-      <p className="field-note rb-why">{why ?? 'Nothing plays while it works. Keep this tab in front: browsers slow down hidden ones.'}</p>
+      <p className="field-note rb-why">{why ?? `${guess}Nothing plays while it works. Keep this tab in front: browsers slow down hidden ones.`}</p>
     </div>
   );
+}
+
+/** "About 4 min and 96 MB. ": how long it may take (once this computer has made a video) and how large the files are */
+function guessText(g: { bytes: number; seconds: number | null }): string {
+  const mb = g.bytes / 1e6;
+  const size = mb < 1000 ? `${Math.max(1, Math.round(mb))} MB` : `${(mb / 1000).toFixed(1)} GB`;
+  const time = g.seconds === null ? '' : timeLeftText(Math.max(5, g.seconds)).replace(/^about | left$/g, '');
+  return `About ${time ? `${time} and ` : ''}${size}. `;
 }
 
 const clock = (s: number) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
 /** the row while it renders: the depth being read first, then how far, how long it has been and has left, and Cancel */
 function RenderProgress({ clip }: { clip: ClipProgress }) {
-  const which = RENDER_SIZES.find((z) => `${z.w}×${z.h}` === clip.size);
+  const which = sizeNamed(clip.size);
   const n = clip.count ?? 1;
   const at = (clip.index ?? 0) + 1;
   // the whole batch, not just the file being made
@@ -385,7 +423,7 @@ function RenderProgress({ clip }: { clip: ClipProgress }) {
         <i style={{ transform: `scaleX(${all})` }} />
       </div>
       <div className="rb-info">
-        <span>{clip.phase === 'prep' ? 'Getting ready' : clip.phase === 'depth' ? depthText(clip) : clip.phase === 'save' ? 'Saving the file' : `Rendering ${which?.id ?? clip.size}`}</span>
+        <span>{clip.phase === 'prep' ? 'Getting ready' : clip.phase === 'depth' ? depthText(clip) : clip.phase === 'save' ? 'Saving the file' : `Rendering ${which?.id ?? clip.size}${which && which.w * which.h > 4e6 ? ' in 4K' : ''}`}</span>
         {n > 1 && clip.phase !== 'depth' && (
           <span>
             Video {at} of {n}

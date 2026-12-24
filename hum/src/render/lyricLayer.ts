@@ -1,3 +1,4 @@
+import { quality } from './quality';
 import * as THREE from 'three';
 import type { AudioFrame, LyricLine, Palette, TrackAnalysis } from '../core/types';
 import { createFullscreenQuad } from '../core/sceneHelpers';
@@ -354,7 +355,7 @@ export class LyricLayer {
     // it out (only knockout lines use the bridge; see holdTo)
     const bridging = !cur && i >= 0 && i + 1 < shows.length && shows[i + 1].t - shows[i].end < KO_BRIDGE;
     if (bridging) cur = { i, line: shows[i] };
-    const scale = Math.min(1, 1600 / Math.max(o.width, 1));
+    const scale = Math.min(1, (quality.isFrozen ? 3840 : 1600) / Math.max(o.width, 1));
     const W = Math.max(2, Math.round(o.width * scale));
     const H = Math.max(2, Math.round(o.height * scale));
     const scene = getScene(st.sceneId);

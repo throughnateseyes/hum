@@ -138,8 +138,17 @@ every hit when the music plays. Tasteful and editorial, not a rainbow visualiser
 
 ## 8. The studio
 
-The tool around the pictures follows the same idea of one clear thing at a time. The start screen asks
-for one thing, a song. Loading carries the start screen on rather than cutting to a spinner. Nothing
+The tool around the pictures follows the same idea of one clear thing at a time. The start screen is
+one of Hum's own scenes, live and filling the window, and one question: What are you listening to? The
+scene goes by the time of day (sun through leaves, an autumn avenue, clouds at sunset, a city or a wet
+window at night) and plays quietly until a song is on its way: then it wakes, and the lights come up.
+Loading is the same scene, lighting up as Hum listens, rather than a spinner.
+
+Hum has no brand colour, mark or display face. Its name is the word in plain type, and its colour is the
+scene's: the accent and a faint tint in the panels come from the look playing. What people should
+remember is the picture.
+
+Nothing
 needs saving: every change is kept as it's made and can be undone. One click makes a whole video, and
 everything after that is editing.
 

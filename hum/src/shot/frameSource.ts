@@ -30,9 +30,13 @@ const SLOW_MS = 8000;
 
 /** how often a player is asked before it is believed to show something else */
 const TRIES = 3;
+/** and how often it may be late (over a second and a half) before it is taken to have nothing to show */
+const LATE = 8;
 
 const open: FrameSource[] = [];
 const verdicts = new WeakMap<Blob, boolean>();
+/** how often a clip could not be compared at all */
+const unsure = new WeakMap<Blob, number>();
 
 export class FrameSource {
   private dec: VideoDecoder | null = null;
@@ -102,18 +106,32 @@ export class FrameSource {
       good = true;
       for (const t of this.spots(player.duration - 0.1)) {
         const mine = await this.at(t);
-        // (a player just opened can say it is there a moment before its picture is)
-        for (let tries = 0; tries < TRIES; tries++) {
+        // (a player just opened can say it is there a moment before its picture is; on a busy computer it may
+        // not get there in time at all, which says nothing about the pictures)
+        for (let tries = 0, late = 0; tries < TRIES; tries++) {
           const theirs = await player.show(t);
-          good = !!theirs && (await alike(theirs, mine));
-          theirs?.close();
+          if (!theirs && late++ < LATE) {
+            tries--;
+            continue;
+          }
+          if (!theirs) {
+            mine.close();
+            throw new Error('its player did not follow');
+          }
+          good = await alike(theirs, mine);
+          theirs.close();
           if (good) break;
         }
         mine.close();
         if (!good) break;
       }
-    } catch {
-      good = false;
+    } catch (err) {
+      // a computer too busy to tell says nothing about the clip: it is asked again the next time, for a while
+      const n = (unsure.get(this.file) ?? 0) + 1;
+      unsure.set(this.file, n);
+      if (n > 3) verdicts.set(this.file, false);
+      if (!this.gone) console.warn('[hum] a clip could not be decoded to compare with its player; the player is used for now', err);
+      return false;
     }
     verdicts.set(this.file, good);
     return good;
@@ -161,7 +179,15 @@ export class FrameSource {
   /** The picture on show at second t: the caller's own, to close. */
   at(t: number): Promise<VideoFrame> {
     this.busy++;
-    const mine = this.turn.then(() => this.get(this.place(t))).finally(() => this.busy--);
+    const place = this.place(t);
+    // (a busy computer's decoder can stop: a new one has it)
+    const again = (err: unknown) => {
+      if (this.gone) throw err;
+      this.shut();
+      this.failed = null;
+      return this.get(place);
+    };
+    const mine = this.turn.then(() => this.get(place).catch(again).catch(again)).finally(() => this.busy--);
     this.turn = mine.catch(() => undefined);
     return mine;
   }
@@ -292,6 +318,23 @@ export class FrameSource {
     }
     return (await b.data).subarray(at - b.from, end - b.from);
   }
+}
+
+/** a clip's pictures decoded, when a player open on it shows the very same ones; null: the player has to be put on each second */
+export async function decodedLike(file: Blob, v: HTMLVideoElement): Promise<FrameSource | null> {
+  const src = await FrameSource.open(file);
+  if (!src) return null;
+  const show = async (t: number) => {
+    const came = await new Promise<boolean>((r) => {
+      v.addEventListener('seeked', () => r(true), { once: true });
+      v.currentTime = t;
+      setTimeout(() => r(false), 1500);
+    });
+    return came ? new VideoFrame(v) : null;
+  };
+  if (await src.proves({ duration: v.duration, show })) return src;
+  src.close();
+  return null;
 }
 
 /** are two pictures the same, to the byte, and shown at the same moment? */

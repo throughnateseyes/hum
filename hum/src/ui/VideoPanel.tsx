@@ -19,7 +19,9 @@ import { activeFinish, playingDirection } from '../state/direction';
 import { setGraphic } from '../state/graphics';
 import { inked } from '../state/inks';
 import { InkControls } from './InkColours';
+import { GRADE_IDS, GRADE_NAMES, type GradeSetting } from '../shot/develop';
 import { GRAPHIC_IDS, GRAPHICS } from '../shot/graphics';
+import { developsNow } from '../state/develop';
 import { validPlan } from '../state/plan';
 import { useStudio, type LyricStyle, type Pace, type PopupMode, type SongColors, type TypeKitSetting, type WindowKind } from '../state/store';
 import { changeLyrics } from './lyricsOpen';
@@ -43,6 +45,7 @@ export function VideoPanel() {
         <FinishSection />
         <FramesSection />
         <ColourSection />
+        <DevelopSection />
         <TransitionSection />
         <WordsSection />
         <CoversSection />
@@ -340,6 +343,40 @@ function SmoothField() {
   const on = useStudio((s) => s.smoothSlow);
   if (!clips) return null;
   return <SwitchRow label="Smooth slow motion" note="Slow clips glide instead of stepping from frame to frame" on={on} onChange={(v) => useStudio.getState().set({ smoothSlow: v })} />;
+}
+
+/* ───────── the footage's own light and colour ───────── */
+
+const GRADE_TIPS: Record<GradeSetting, string> = {
+  auto: 'Warmer where the song is bright, cooler where it is dark, a little more in the loud parts',
+  none: 'Balanced, and nothing more',
+  warm: 'Late sun: honey in the lights',
+  cool: 'An overcast evening: blue in the shadows',
+  faded: 'An old print: soft blacks, quiet colours',
+  rich: 'Slide film: deep and full of colour',
+  muted: 'Hard light, very little colour',
+};
+const GRADES = GRADE_IDS.map((v) => ({ v, label: GRADE_NAMES[v], span: v === 'auto' || v === 'none' ? 5 : 2 }));
+
+/** clips and photos put right and matched, and one grade over them; only once there are any */
+function DevelopSection() {
+  const ready = useStudio((s) => s.clips.length > 0 || s.photos.some((p) => !p.builtin));
+  const on = useStudio(developsNow);
+  const grade = useStudio((s) => s.grade);
+  const set = useStudio((s) => s.set);
+  const [hover, setHover] = useState<GradeSetting | null>(null);
+  if (!ready) return null;
+  return (
+    <Section id="video.develop" title="Footage colour" value={on ? GRADE_NAMES[grade] : 'As filmed'} collapsible defaultOpen={false}>
+      <SwitchRow label="Balance my footage" note="Fixes dark, washed-out, tinted or soft clips, and makes them match" on={on} onChange={(v) => set({ develop: v })} />
+      {on && (
+        <Field label="Grade" tip="One film look over all your clips and photos.">
+          <Seg value={grade} cols={10} options={GRADES} onChange={(v) => set({ grade: v })} onHover={setHover} tryOn={(v) => set({ grade: v })} label="Grade" />
+          <p className="field-note">{GRADE_TIPS[hover ?? grade]}.</p>
+        </Field>
+      )}
+    </Section>
+  );
 }
 
 /* ───────── pop-ups ───────── */

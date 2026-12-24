@@ -11,6 +11,9 @@
  *   - kicks launch a pulse at g = 0 that runs out to the tips, snares fire one family only;
  *   - a build sends faster and faster pulses back INTO the root while the tips dim;
  *   - a drop fires the whole network and sprouts a second organism in the opposite corner.
+ * The camera keeps whatever has grown in the middle of the frame. A build draws it in to the root, where
+ * the light is gathering, and the drop throws it back to show both organisms, their tips letting go of a
+ * cloud of sparks. Behind them hangs a haze that the roots and the crown light up, with dust in front.
  * Branches are screen-space ribbons (hair-fine at any resolution), nodes are round point sprites.
  *
  * Palette roles: bg = the dark; fg = the white-hot pulse, growing tips and node flashes (also one
@@ -21,7 +24,7 @@ import * as THREE from 'three';
 import { defineThreeScene } from '../../core/sceneHelpers';
 import { num } from '../../core/uniforms';
 import type { ParamDef } from '../../core/types';
-import { approach, beatsPerSecond, GLSL_RIBBON, isLightPalette, makeMaterial, setAdaptiveBlending, Spring, stepDt, syncMaterial } from './common';
+import { approach, BACKDROP_VERT, beatsPerSecond, GLSL_RIBBON, isLightPalette, makeBackdrop, makeMaterial, setAdaptiveBlending, Spring, stepDt, syncMaterial } from './common';
 
 /** pulses alive at once (kicks, snares, build, heartbeat) */
 const NP = 10;
@@ -38,9 +41,11 @@ const params: ParamDef[] = [
   { id: 'sway', label: 'Sway', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5, hint: 'Underwater drift of the branches, strongest at the tips; the bass pushes it' },
   { id: 'drift', label: 'Camera drift', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.5 },
   { id: 'zoom', label: 'Camera follows growth', group: 'Motion', type: 'number', min: 0, max: 1, step: 0.01, default: 0.85, hint: 'Moves in close on the small core in quiet parts and pulls back as it grows' },
+  { id: 'centre', label: 'Keep it in the middle', group: 'Motion', type: 'bool', default: true, hint: 'The frame closes on what has grown, goes in to the root in a build and falls back on the drop' },
   { id: 'pulse', label: 'Pulse strength', group: 'Reactivity', type: 'number', min: 0, max: 1.5, step: 0.01, default: 1, hint: 'Brightness of the signals that kicks and snares send from root to tip' },
   { id: 'speed', label: 'Signal speed', group: 'Reactivity', type: 'number', min: 0.3, max: 2.5, step: 0.01, default: 1, hint: '1 = a pulse runs from the root to the furthest tip in about a beat and a half' },
   { id: 'glow', label: 'Glow', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6 },
+  { id: 'haze', label: 'Haze and sparks', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 0.6, hint: 'Lit air behind it, dust in front, and the sparks its tips let go of on the drop' },
   { id: 'variety', label: 'Colour variety', group: 'Color', type: 'number', min: 0, max: 1, step: 0.01, default: 1, hint: '0 draws every branch in the accent colour, 1 gives each family its own' },
 ];
 
@@ -154,12 +159,12 @@ void main() {
   float dim = mix(1.0, vGrow.w, smoothstep(0.1, 0.55, vG));
   base = base * dim + (1.0 - vGrow.w) * 1.4 * (1.0 - smoothstep(0.0, 0.4, vG));
   pulse *= 0.35 + 0.65 * dim;
-  float hot = clamp(pulse * 0.75 + tip + uFire * 0.25, 0.0, 1.6);
+  float hot = clamp(pulse * 0.75 + tip + uFire * 0.12, 0.0, 1.6);
   if (uLight > 0.5) {
     vec3 col = mix(vCol, uFg, clamp(hot, 0.0, 1.0) * 0.85);
     gl_FragColor = vec4(col, a * clamp(0.45 + base * 0.7 + hot, 0.0, 1.0));
   } else {
-    vec3 col = vCol * (base + pulse * 0.8 + uFire * 0.75) + uFg * hot * 0.7;
+    vec3 col = vCol * (base + pulse * 0.8 + uFire * 0.5) + uFg * hot * 0.7;
     gl_FragColor = vec4(col, a);
   }
 }
@@ -244,6 +249,80 @@ void main() {
 }
 `;
 
+// The air behind: deep colour round the roots, the crown's own colour further out, uneven like smoke.
+const HAZE_FRAG = /* glsl */ `
+uniform vec3 uR0, uR1, uCrown; // screen x, y (half frame heights) and brightness
+uniform float uFire, uLight, uDrift;
+void main() {
+  vec2 p = (vUv - 0.5) * 2.0 * vec2(uAspect, 1.0);
+  float n = 0.5 + 0.5 * snoise(p * 0.9 + vec2(uDrift * 0.05, -uDrift * 0.03));
+  n = mix(n, 0.5 + 0.5 * snoise(p * 2.3 - vec2(uDrift * 0.04, uDrift * 0.06)), 0.35);
+  float smoke = 0.35 + 0.9 * n * n;
+  float a = exp(-length(p - uR0.xy) * 1.7) * uR0.z;
+  float b = exp(-length(p - uR1.xy) * 2.2) * uR1.z;
+  vec2 c = p - uCrown.xy;
+  float d = exp(-dot(c, c) * 1.3) * uCrown.z;
+  vec3 air = (uMuted * a + mix(uMuted, uAccent2, 0.55) * b) * smoke + mix(uAccent, uMuted, 0.45) * d * smoke;
+  air += mix(uAccent, uAccent2, n) * uFire * 0.4 * smoke * exp(-dot(p, p) * 0.35);
+  air *= u_haze;
+  vec3 col;
+  if (uLight > 0.5) {
+    // on paper: washes of thin colour that soak in, darker where they pool
+    float w = clamp(dot(air, vec3(0.8)), 0.0, 1.0);
+    col = uBg * mix(vec3(1.0), clamp(air / max(max(air.r, max(air.g, air.b)), 1e-3), 0.0, 1.0) * 0.55 + 0.45, w * 0.55);
+  } else col = uBg + air * 1.15;
+  col += (hash21(gl_FragCoord.xy) - 0.5) * (2.0 / 255.0);
+  gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
+}
+`;
+
+// Dust that hangs in front, and the sparks the tips let go of. A spark's whole flight is a function of the
+// time since the drop, so nothing has to be added up.
+const SPARK_VERT = /* glsl */ `
+${SHARED}
+attribute vec4 aS; // organism (-1 = dust), random, random, family
+uniform float uDrift, uView;
+varying vec3 vCol;
+varying float vA;
+void main() {
+  vec3 q; float r;
+  if (aS.x < -0.5) {
+    q = position * vec3(uAspect * 1.25, 1.25, 1.0);
+    q += 0.12 * vec3(sin(uDrift * 0.21 + aS.y * 40.0), sin(uDrift * 0.17 + aS.z * 50.0), 0.0);
+    vA = (0.1 + 0.16 * aS.y) * (0.5 + 0.5 * sin(uDrift * (0.3 + aS.z) + aS.y * 60.0)) * u_haze;
+    r = mix(1.2, 5.5, pow(aS.z, 4.0)) * (1.0 + max(position.z, 0.0) * 1.6);
+    vA /= 1.0 + max(position.z, 0.0) * 1.5;
+  } else {
+    float age = uFeelSinceDrop - aS.y * 0.35;
+    float life = 2.5 + aS.z * 7.0;
+    vec4 xf = aS.x < 0.5 ? uXf0 : uXf1;
+    q = nrPlace(position, 1.0, xf);
+    vec2 way = normalize(q.xy - xf.xy + 1e-4);
+    float go = 1.0 - exp(-max(age, 0.0) * 1.5);
+    q.xy += way * go * (0.15 + 0.75 * aS.z * aS.z + 0.35 * aS.y) + vec2(-way.y, way.x) * go * (aS.y - 0.5) * 0.3;
+    q.xy += 0.05 * go * vec2(sin(age * 1.1 + aS.z * 30.0), cos(age * 0.9 + aS.y * 30.0)) + vec2(0.0, 0.012 * max(age, 0.0));
+    q.z += go * (aS.y - 0.3) * 0.9;
+    vA = step(0.0, age) * pow(clamp(1.0 - age / life, 0.0, 1.0), 1.5) * u_haze * 1.4;
+    vA *= 0.7 + 0.3 * sin(age * (3.0 + aS.z * 5.0) + aS.y * 50.0);
+    r = mix(1.6, 3.6, aS.z);
+  }
+  vCol = mix(nrFamily(aS.w), uFg, 0.35);
+  gl_Position = projectionMatrix * modelViewMatrix * vec4(q, 1.0);
+  gl_PointSize = clamp(r * uPx * uView * 5.0, 2.0, 90.0);
+  if (vA < 0.004) gl_Position = vec4(2.0, 2.0, 2.0, 1.0);
+}
+`;
+const SPARK_FRAG = /* glsl */ `
+uniform float uLight;
+varying vec3 vCol;
+varying float vA;
+void main() {
+  float d = length(gl_PointCoord - 0.5) * 2.0;
+  float a = smoothstep(0.42, 0.26, d) + 0.3 * pow(max(1.0 - d, 0.0), 2.0);
+  gl_FragColor = vec4(vCol, min(a * vA * (uLight > 0.5 ? 0.7 : 1.0), 1.0));
+}
+`;
+
 /* ───────────────────────── Growing the tree ───────────────────────── */
 
 /** one top-level branch family: a fan of branches leaving the root in one direction */
@@ -297,6 +376,7 @@ function mulberry32(seed: number) {
 
 const SUPPORT_N = 72;
 const EXTENT_N = 16;
+const REACH_N = 24;
 
 interface Organisms {
   pos: Float32Array;
@@ -312,6 +392,8 @@ interface Organisms {
   support: Float32Array[];
   /** the big one, per growth step: centre x, centre y and radius of what has grown so far */
   extent: Float32Array;
+  /** the big one, per growth step: how far it reaches in each of REACH_N directions */
+  reach: Float32Array;
 }
 
 let cached: Organisms | null = null;
@@ -329,6 +411,7 @@ function buildOrganisms(): Organisms {
   const NM: number[] = [];
   const support: Float32Array[] = [];
   const extent = new Float32Array((EXTENT_N + 1) * 3);
+  const reach = new Float32Array((EXTENT_N + 1) * REACH_N);
 
   const organism = (ci: number, fams: Fam[], seed: number) => {
     const R = mulberry32(seed);
@@ -504,6 +587,15 @@ function buildOrganisms(): Organisms {
 
     // what has grown by each growth step (the camera frames it)
     if (ci === 0) {
+      for (let i = v0; i < v1; i += 6) {
+        const e = Math.min(EXTENT_N, Math.ceil((A[i * 4] / FULL) * EXTENT_N));
+        for (let d = 0; d < REACH_N; d++) {
+          const an = (d / REACH_N) * Math.PI * 2;
+          const v = P[i * 3] * Math.cos(an) + P[i * 3 + 1] * Math.sin(an);
+          if (v > reach[e * REACH_N + d]) reach[e * REACH_N + d] = v;
+        }
+      }
+      for (let i = REACH_N; i < reach.length; i++) reach[i] = Math.max(reach[i], reach[i - REACH_N]);
       for (let e = 0; e <= EXTENT_N; e++) {
         const f = (e / EXTENT_N) * FULL;
         let x0 = 0;
@@ -541,6 +633,7 @@ function buildOrganisms(): Organisms {
     nM: new Float32Array(NM),
     support,
     extent,
+    reach,
   };
   return cached;
 }
@@ -647,6 +740,63 @@ export const neurones = defineThreeScene({
     nodes.renderOrder = 2;
     scene.add(lines, nodes);
 
+    const hazeMat = makeMaterial({
+      params,
+      shared: init.shared,
+      vertex: BACKDROP_VERT,
+      fragment: HAZE_FRAG,
+      extra: {
+        uR0: { value: new THREE.Vector3() },
+        uR1: { value: new THREE.Vector3() },
+        uCrown: { value: new THREE.Vector3() },
+        uFire: { value: 0 },
+        uLight: { value: 0 },
+        uDrift: { value: 0 },
+      },
+    });
+    scene.add(makeBackdrop(hazeMat));
+
+    const DUST = 130;
+    const SPARKS = 620;
+    const sp = new Float32Array((DUST + SPARKS) * 3);
+    const sa = new Float32Array((DUST + SPARKS) * 4);
+    const R = mulberry32(4099);
+    const tips = org.nA.length / 4;
+    for (let i = 0; i < DUST + SPARKS; i++) {
+      if (i < DUST) {
+        sp.set([R() * 2 - 1, R() * 2 - 1, R() * 1.9 - 0.9], i * 3);
+        sa.set([-1, R(), R(), Math.floor(R() * 6)], i * 4);
+        continue;
+      }
+      // any tip but a root's glow, mostly the long sprays'
+      let k = 0;
+      for (let tries = 0; tries < 8; tries++) {
+        k = Math.floor(R() * tips);
+        if (org.nM[k * 2 + 1] > 0 && Math.hypot(org.nPos[k * 3], org.nPos[k * 3 + 1]) > 0.45) break;
+      }
+      sp.set([org.nPos[k * 3], org.nPos[k * 3 + 1], org.nPos[k * 3 + 2]], i * 3);
+      sa.set([org.nM[k * 2], R(), R(), org.nA[k * 4 + 2]], i * 4);
+    }
+    const sparkGeo = new THREE.BufferGeometry();
+    sparkGeo.setAttribute('position', new THREE.BufferAttribute(sp, 3));
+    sparkGeo.setAttribute('aS', new THREE.BufferAttribute(sa, 4));
+    const sparkMat = makeMaterial({
+      params,
+      shared: init.shared,
+      vertex: SPARK_VERT,
+      fragment: SPARK_FRAG,
+      transparent: true,
+      depthTest: false,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      extra: { ...sharedUniforms(), uDrift: { value: 0 }, uView: { value: 1 } },
+    });
+    const sparks = new THREE.Points(sparkGeo, sparkMat);
+    sparks.frustumCulled = false;
+    sparks.renderOrder = 3;
+    scene.add(sparks);
+    const rootAt = new THREE.Vector3();
+
     // ── state ──
     const pulses: Pulse[] = Array.from({ length: NP }, () => ({ pos: 0, fam: -1, str: 0, tail: 0.1, vel: 0 }));
     let pulseI = 0;
@@ -692,6 +842,16 @@ export const neurones = defineThreeScene({
       const f = t * SUPPORT_N;
       const i = Math.floor(f) % SUPPORT_N;
       return lerp(s[i], s[(i + 1) % SUPPORT_N], f - Math.floor(f));
+    };
+    /** how far the big one reaches toward `ang` once it has grown to step `e` */
+    const reachAt = (ang: number, e: number) => {
+      const t = (((ang / (Math.PI * 2)) % 1) + 1) % 1;
+      const f = t * REACH_N;
+      const i = Math.floor(f) % REACH_N;
+      const j = (i + 1) % REACH_N;
+      const e0 = Math.min(EXTENT_N - 1, Math.floor(e)) * REACH_N;
+      const at = (o: number) => lerp(org.reach[o + i], org.reach[o + j], f - Math.floor(f));
+      return lerp(at(e0), at(e0 + REACH_N), Math.min(1, e - e0 / REACH_N));
     };
     /** put organism `ci`, turned by `rot`, inside a rectangle, pushed toward (ax, ay) of it */
     const fit = (out: THREE.Vector4, ci: number, rot: number, x0: number, x1: number, y0: number, y1: number, ax: number, ay: number) => {
@@ -804,7 +964,11 @@ export const neurones = defineThreeScene({
         const m = 0.1;
         const t = clamp01((frame.aspect - 0.62) / (1.6 - 0.62));
         const drift = num(p, 'drift', 0.5);
-        camT += dt;
+        // (a known song's own clock, so that a jump lands on the same view)
+        camT = frame.analysis?.sections.length ? frame.audio.time : camT + dt;
+        syncMaterial(hazeMat, frame, params);
+        syncMaterial(sparkMat, frame, params);
+        setAdaptiveBlending(sparkMat, light);
         const turn = Math.sin(camT * 0.09) * 0.05 * drift;
         fit(xf0, 0, lerp(-1.2, 0.3, t) + turn, -hw + m * 1.6, lerp(hw - m, hw * 0.4, t), lerp(-0.36, -1 + m, t), 1 - m, lerp(0.5, 0, t), 1);
         fit(xf1, 1, lerp(2.5, 2.72, t) - turn * 1.4, lerp(-hw * 0.85, hw * 0.34, t), hw - m, -1 + m * 0.8, lerp(-0.3, 0.05, t), 1, 0);
@@ -821,14 +985,35 @@ export const neurones = defineThreeScene({
         const cy = xf0.y + (sr * ex(0) + cr * ex(1)) * xf0.z;
         let h = Math.min(1, Math.max(0.36, (1.5 * ex(2) * xf0.z) / Math.min(1, Math.pow(frame.aspect, 0.8))));
         h = lerp(h, 1, smooth(0, 0.3, front2 / FULL));
-        const follow = num(p, 'zoom', 0.85) * (1 - smooth(0.6, 1, h));
+        const zoomP = num(p, 'zoom', 0.85);
+        const follow = zoomP * (1 - smooth(0.6, 1, h));
         // a build leans in a little, the drop falls back
-        const hT = lerp(1, h, num(p, 'zoom', 0.85)) * (1 - 0.08 * build);
+        let hT = lerp(1, h, zoomP) * (1 - 0.08 * build);
+        let xT = cx * follow;
+        let yT = cy * follow;
+        const centred = p.centre !== false;
+        if (centred) {
+          // the box round what has grown (or round all of it, as far as the zoom setting doesn't follow)
+          const e = lerp(EXTENT_N, ef, zoomP);
+          const r0 = reachAt(-xf0.w, e) * xf0.z;
+          const l0 = reachAt(Math.PI - xf0.w, e) * xf0.z;
+          const u0 = reachAt(Math.PI / 2 - xf0.w, e) * xf0.z;
+          const d0 = reachAt(-Math.PI / 2 - xf0.w, e) * xf0.z;
+          const both = smooth(0, 0.3, front2 / FULL);
+          hT = Math.min(1.05, Math.max(0.3, 1.16 * Math.max((u0 + d0) / 2, (r0 + l0) / 2 / frame.aspect)));
+          xT = xf0.x + (r0 - l0) / 2;
+          yT = xf0.y + (u0 - d0) / 2;
+          // a build goes in to the root, where the light is pouring
+          const inn = smooth(0.2, 1, build) * 0.82 * (1 - both);
+          hT = lerp(lerp(hT, 0.34, inn), 1.02, both);
+          xT = lerp(xT, xf0.x, inn) * (1 - both);
+          yT = lerp(yT, xf0.y, inn) * (1 - both);
+        }
         const rate = first ? 1e3 : 0.9 + rush * 4;
         viewH = approach(viewH, hT, rate, dt);
-        viewX = approach(viewX, cx * follow, rate, dt);
-        viewY = approach(viewY, cy * follow, rate, dt);
-        const yaw = Math.sin(camT * 0.13) * 0.16 * drift + a.sway * 0.015;
+        viewX = approach(viewX, xT, rate, dt);
+        viewY = approach(viewY, yT, rate, dt);
+        const yaw = Math.sin(camT * 0.13) * (centred ? 0.34 : 0.16) * drift + a.sway * 0.015;
         const pitch = Math.sin(camT * 0.097 + 1.3) * 0.1 * drift;
         const dist = D0 * viewH;
         camera.position.set(viewX + Math.sin(yaw) * Math.cos(pitch) * dist, viewY + Math.sin(pitch) * dist, Math.cos(yaw) * Math.cos(pitch) * dist);
@@ -854,6 +1039,25 @@ export const neurones = defineThreeScene({
         nu.uHatE.value = hatE;
         nu.uRoot.value = Math.min(1.6, build * 1.1 + Math.max(0, kick.value) * 0.35 + fire * 0.9);
         nu.uView.value = Math.pow(1 / Math.max(0.3, viewH), 0.5);
+
+        // ── the air: lit by the roots and the crown, brightest as everything fires ──
+        const hu = hazeMat.uniforms;
+        const spread = 1 / Math.max(0.3, viewH);
+        const glow = Math.max(0, kick.value) * 0.25 + fire * 0.7;
+        camera.updateMatrixWorld();
+        rootAt.set(xf0.x, xf0.y, 0).project(camera);
+        hu.uR0.value.set(rootAt.x * frame.aspect, rootAt.y, (0.42 + 0.9 * build + glow) * Math.min(1.4, spread));
+        rootAt.set(xf1.x, xf1.y, 0).project(camera);
+        hu.uR1.value.set(rootAt.x * frame.aspect, rootAt.y, (0.5 + glow) * clamp01(front2 / FULL));
+        rootAt.set(cx, cy, 0).project(camera);
+        hu.uCrown.value.set(rootAt.x * frame.aspect, rootAt.y, (0.12 + 0.34 * energy + fire * 0.5) * (1 - 0.8 * build));
+        hu.uFire.value = fire;
+        hu.uLight.value = light ? 1 : 0;
+        hu.uDrift.value = camT;
+        const su = sparkMat.uniforms;
+        for (const k of ['uSwayT', 'uSwayA', 'uBreath', 'uPx', 'uLight']) su[k].value = lineMat.uniforms[k].value;
+        su.uDrift.value = camT;
+        su.uView.value = nu.uView.value;
         first = false;
       },
     };

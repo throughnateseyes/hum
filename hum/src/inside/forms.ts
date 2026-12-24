@@ -178,20 +178,26 @@ export class Forms {
       const c = unproject(p.lens, fx, p.lens.vp.y, w);
       const foot = this.foot(c.x, c.z);
       if (foot === null) continue;
-      const share = 0.2 + 0.5 * this.rnd();
+      const share = 0.16 + 0.34 * this.rnd();
       const tall = this.tall(w) * share;
       let seen = 0;
       for (let q = 0; q < 10; q++) {
         const fy = foot + (share * (q + 0.5)) / 10;
         if (fy < 1 && p.spot.near(fx, fy) < (z / w) * 1.1) seen++;
       }
-      tried.push({ x: c.x, z: c.z, tall, wide: Math.min(this.tall(w) * 0.085, tall * (0.14 + 0.16 * this.rnd())), fx, w, good: seen / 10 - Math.abs(fx - 0.5) * 0.1 });
+      tried.push({ x: c.x, z: c.z, tall, wide: Math.min(this.tall(w) * 0.075 * Math.min(1, p.aspect), tall * (0.14 + 0.16 * this.rnd())), fx, w, good: seen / 10 - Math.abs(fx - 0.5) * 0.1 });
     }
     tried.sort((a, b) => b.good - a.good);
+    // they stand in the place, never in front of it: together they take a small part of the frame
+    let taken = 0;
     for (const t of tried) {
-      if (this.seats.length >= 4 + Math.round(5 * this.spec.level) || t.good < 0.45) break;
+      if (this.seats.length >= 4 + Math.round(3 * this.spec.level) || t.good < 0.45) break;
+      const size = this.tall(t.w);
+      const area = ((t.wide * 1.3) / size / p.aspect) * (t.tall / size);
+      if (taken + area > 0.09) continue;
       if (this.seats.some((o) => Math.hypot(o.x - t.x, (o.z - t.z) * 0.4) < t.wide + o.wide)) continue;
       this.seats.push(t);
+      taken += area;
     }
   }
   private foot(x: number, z: number): number | null {

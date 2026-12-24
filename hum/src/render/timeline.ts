@@ -21,13 +21,14 @@ import { pickClip, type ClipWindow } from '../audio/clipWindow';
 import { live } from '../state/live';
 import { planSequencerState, restorePlanSequencer } from '../state/plan';
 import { quality } from './quality';
+import { loadKitFonts } from './typeKits/fonts';
 import { autopilotTick } from '../state/autopilot';
 import { songLabel } from '../state/songName';
 import { useStudio, type StudioState } from '../state/store';
 import { songBuffer } from '../state/tracks';
 import { Stage } from './stage';
 import { download } from './recorder';
-import { encodeAudio, offlineBlocker, sliceSong, VideoFileWriter, videoConfig } from './encode';
+import { encodeAudio, fileSize, offlineBlocker, sliceSong, VideoFileWriter, videoConfig } from './encode';
 import { holdReading } from '../inside/readings';
 import { exportClip } from './clipExport';
 import { frameWeight, RenderClock, type RenderTime } from './timeLeft';
@@ -46,6 +47,41 @@ export const RENDER_SIZES: RenderSize[] = [
   { id: '1:1', w: 1080, h: 1080, hint: 'Square' },
   { id: '16:9', w: 1920, h: 1080, hint: 'YouTube, widescreen' },
 ];
+
+/** how fine a video is: 1080p, or 4K (the same pictures at twice the width and height) */
+export type Detail = '1080p' | '4K';
+
+export const atDetail = (z: RenderSize, d: Detail): RenderSize => (d === '4K' ? { ...z, w: z.w * 2, h: z.h * 2 } : z);
+
+/** which size a progress label ("2160×3840") belongs to, at either detail */
+export const sizeNamed = (label: string | undefined): RenderSize | undefined => RENDER_SIZES.flatMap((z) => [z, atDetail(z, '4K')]).find((z) => `${z.w}×${z.h}` === label);
+
+/**
+ * Why this computer can't make 4K videos, or null when it can: the browser has to be able to write them, and the
+ * graphics card to draw them.
+ */
+export async function bigBlocker(fps: 30 | 60): Promise<string | null> {
+  for (const [w, h] of [[3840, 2160], [2160, 3840]]) if (!(await videoConfig(w, h, fps))) return `This browser can't write 4K video${fps === 60 ? ' at 60 frames a second' : ''}.`;
+  const memory = (navigator as { deviceMemory?: number }).deviceMemory;
+  if (memory !== undefined && memory < 8) return "This computer hasn't enough memory for 4K.";
+  const gl = live.stage?.renderer.getContext();
+  if (gl && Math.min(gl.getParameter(gl.MAX_TEXTURE_SIZE) as number, gl.getParameter(gl.MAX_RENDERBUFFER_SIZE) as number) < 4096) return "This computer's graphics card can't draw 4K.";
+  return null;
+}
+
+/** seconds a frame of 1080p took in the last render on this computer (frameWeight 1), to say how long the next may take */
+const PACE_KEY = 'hum.render.pace';
+export function renderGuess(sizes: RenderSize[], seconds: number, fps: number): { bytes: number; seconds: number | null } {
+  const bytes = sizes.reduce((sum, z) => sum + fileSize(z.w, z.h, fps, seconds), 0);
+  let pace = NaN;
+  try {
+    pace = Number(localStorage.getItem(PACE_KEY) ?? NaN);
+  } catch {
+    /* private window */
+  }
+  const work = sizes.reduce((sum, z) => sum + frameWeight(z.w, z.h), 0) * (seconds + DRAW_PREROLL) * fps;
+  return { bytes, seconds: pace > 0 ? pace * work : null };
+}
 
 export interface RenderRequest {
   start: number;
@@ -196,6 +232,20 @@ const snapLook = (): LookSnapshot => {
   return Object.fromEntries(LOOK_KEYS.map((k) => [k, s[k]])) as LookSnapshot;
 };
 
+/* ───────── the typefaces ───────── */
+
+/**
+ * Canvas text is drawn in a stand-in until its typeface is in, and typefaces are only fetched when something first
+ * asks for them. So all of them are fetched before the first frame, and a frame waits for any that is asked for later
+ * (another alphabet). Words the live picture drew too soon are kept too: shot/faceIn.ts has them drawn again.
+ */
+async function typefaces(): Promise<void> {
+  if (!document.fonts) return;
+  await Promise.all((['tape', 'film', 'print'] as const).map((k) => loadKitFonts(k)));
+  const all = new Set([...document.fonts].map((f) => `${f.style === 'italic' ? 'italic ' : ''}${/^\d+$/.test(f.weight) ? f.weight : 400} 48px "${f.family.replace(/"/g, '')}"`));
+  await Promise.all([...all].map((f) => document.fonts.load(f).catch(() => [])));
+}
+
 /* ───────── one video ───────── */
 
 /** how many frames of a stretch are drawn: the run-up (thrown away), and the video */
@@ -259,6 +309,9 @@ async function renderOne(req: RenderRequest, size: RenderSize, shared: Shared, a
     let lastYield = performance.now();
     for (let k = -pre; k < total; k++) {
       if (isCancelled()) throw new Cancelled();
+      if (document.fonts?.status === 'loading') await unlessCancelled(document.fonts.ready.then(() => undefined), isCancelled);
+      // the browser takes the graphics card away when a picture is too much for it: black frames from there on
+      if (stage.renderer.getContext().isContextLost()) throw new Error(w * h > 4e6 ? 'the graphics card ran out of memory at 4K. Close other tabs and apps, or make it at 1080p.' : 'the graphics card stopped answering. Close other tabs and apps, and try again.');
       const t = req.start + k / fps;
       const a = frames.advanceTo(t);
       const songFrame = Math.round(t * fps);
@@ -391,6 +444,7 @@ export async function renderVideos(req: RenderRequest): Promise<RenderResult> {
   const weights = job.sizes.map((z) => frameWeight(z.w, z.h));
   const clock = new RenderClock(weights.reduce((sum, x) => sum + x * (each.pre + each.total), 0), t0, req.fps);
   let time: RenderTime = { elapsed: 0 };
+  let drawFrom = t0;
   try {
     const channels = Array.from({ length: buf!.numberOfChannels }, (_, c) => buf!.getChannelData(c));
     const pcm = { channels, sampleRate: buf!.sampleRate };
@@ -404,6 +458,8 @@ export async function renderVideos(req: RenderRequest): Promise<RenderResult> {
       say: (p) => set({ phase: 'depth', frac: p.frac, start, end, size: sizeLabel(job.sizes[0]), index: 0, count, n: p.n, of: p.of, loading: p.loading }),
     });
     if (stopped()) throw new Cancelled();
+    await typefaces();
+    drawFrom = performance.now();
     for (let i = 0; i < count; i++) {
       if (cancelled) throw new Cancelled();
       const size = job.sizes[i];
@@ -464,6 +520,13 @@ export async function renderVideos(req: RenderRequest): Promise<RenderResult> {
     }
   }
   const secs = ((performance.now() - t0) / 1000).toFixed(1);
+  if (!failure && !cancelled && saved.length === count) {
+    try {
+      localStorage.setItem(PACE_KEY, String((performance.now() - drawFrom) / 1000 / (weights.reduce((sum, x) => sum + x, 0) * (each.pre + each.total))));
+    } catch {
+      /* private window */
+    }
+  }
   const len = Math.round(end - start);
   const flash = useStudio.getState().flash;
   if (saved.length && useStudio.getState().track === track) useStudio.getState().set({ rendered: track });

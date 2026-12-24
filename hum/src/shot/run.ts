@@ -22,12 +22,14 @@
  * Everything is worked out from the song's parts and the looks' settings alone, so it is a pure
  * function of song time: seeking anywhere, or rendering frame by frame, gives the same picture.
  */
+import type { MediaNotes } from '../core/types';
+import { stayClear, stayIn } from '../log/stay';
 import type { DrawnShot } from '../inside/drawnIds';
 import type { ClipAsset, ParamValues, PartShot, PhotoAsset, TrackAnalysis, TrackSection } from '../core/types';
 import type { Curves } from '../feeling';
 import { num, str } from '../core/uniforms';
 import { PRESETS } from '../presets';
-import { useStudio } from '../state/store';
+import { MAX_CLIPS, useStudio, type StudioState } from '../state/store';
 import type { Colour } from './kit';
 import { isMoment } from '../moments';
 import { isMotion } from './motion';
@@ -59,6 +61,8 @@ export interface RunPart {
   hit?: { clip: number; on: number; ramp: RampId };
   /** what the part is meant to feel like (src/moments) */
   moment?: string;
+  /** Inside: colour takes most of the picture here */
+  full?: boolean;
   /** Inside: the words that stand in the picture when nothing is sung */
   say?: string;
   /** Inside: a drawing that stands in the picture */
@@ -77,6 +81,10 @@ export interface RunInput {
   parts: (RunPart | null)[];
   /** the deck's lengths (s; a still lasts for ever), at least one */
   clips: number[];
+  /** each clip's own shots, where they are known (src/log): no stretch then runs across one of a clip's own cuts */
+  takes?: (NonNullable<MediaNotes['takes']> | undefined)[];
+  /** the seconds of each clip in which something is right in front of the lens (src/log): kept out of the shots whose second nobody chose */
+  blocked?: ([number, number][] | undefined)[];
   /** words to set in type, dealt to the shots in turn */
   words: string[];
   /** what the song feels like as it goes (src/feeling); missing: the moments alone */
@@ -122,12 +130,17 @@ export function footageRun(o: RunInput): Run {
   // where each clip has got to (s): a clip used again carries on from here
   const cursor = o.clips.map(() => 0.05);
   const usableOf = (c: number) => Math.max(0.5, (o.clips[c] ?? 1e6) - 0.25);
+  /** `from`, moved as little as keeps the stretch inside one of the clip's own shots (left alone when none is long enough) */
+  const clear = (c: number, from: number, need: number) => {
+    const t = o.takes?.[c];
+    return t && t.length > 1 ? (stayIn(t, from, need) ?? from) : from;
+  };
   /** take `need` seconds of clip c from where it stopped (round to its start when it runs out), or from second `at` */
-  const take = (c: number, need: number, at?: number): { from: number; k: number } => {
+  const take = (c: number, need: number, at?: number, opens = false): { from: number; k: number } => {
     const usable = usableOf(c);
     if (at !== undefined && need < usable - 0.05) {
       // a chosen start is kept as near as the clip's length allows; a clip used again carries on from its end
-      const from = Math.max(0.05, Math.min(at, usable - need));
+      const from = clear(c, Math.max(0.05, Math.min(at, usable - need)), need);
       cursor[c] = from + need;
       return { from, k: 1 };
     }
@@ -136,8 +149,9 @@ export function footageRun(o: RunInput): Run {
       return { from: 0.05, k: Math.min(1, (usable - 0.05) / need) };
     }
     if (cursor[c] + need > usable) cursor[c] = 0.05;
-    const from = cursor[c];
-    cursor[c] += need;
+    const t = o.takes?.[c];
+    const from = o.blocked?.[c]?.length && t ? Math.min(usable - need, stayClear(t, o.blocked[c], cursor[c], need, opens) ?? cursor[c]) : clear(c, cursor[c], need);
+    cursor[c] = from + need;
     return { from, k: 1 };
   };
 
@@ -218,6 +232,7 @@ export function footageRun(o: RunInput): Run {
         treatment,
         motion,
         ...(moment ? { moment } : {}),
+        ...(o2.full && j === 0 ? { full: true } : {}),
         ...(o2.say ? { say: o2.say } : {}),
         ...(o2.drawn ? { drawn: o2.drawn } : {}),
       };
@@ -232,7 +247,7 @@ export function footageRun(o: RunInput): Run {
       if (!landed) delete shot.hit;
       const need = footageNeed(seq, shot);
       // the part's chosen second is for its first shot; the ones after carry on
-      const own = landed ?? take(c, need, j === 0 && mine.length ? o2.from : undefined);
+      const own = landed ?? take(c, need, j === 0 && mine.length ? o2.from : undefined, j === 0 && (i === 0 || hitIn));
       shot.clipFrom = own.from;
       shot.clipRate = own.k;
       if (style === 'split') {
@@ -323,6 +338,7 @@ export function withOwn(look: RunPart, own: PartShot | null | undefined, deckIds
     // and so does what lands
     ...(typeof own.hit === 'number' && typeof own.on === 'number' && media.length && deckIds[media[0]] === own.media?.[0] ? { hit: { clip: own.hit, on: own.on, ramp: isRamp(own.ramp) ? own.ramp : 'ride' } } : {}),
     ...(isMoment(own.moment) ? { moment: own.moment } : {}),
+    ...(own.full ? { full: true } : {}),
     ...(own.say ? { say: own.say } : {}),
     ...(own.drawn ? { drawn: own.drawn } : {}),
     ...(own.pin ? { pin: own.pin } : {}),
@@ -358,20 +374,31 @@ export function planParts(a: TrackAnalysis, deckIds: string[]): { parts: (RunPar
 
 /* ───────── the deck ───────── */
 
-/** how many clips one picture opens players for, and how many photos its deck holds */
-export const MAX_OPEN = 6;
+/** how many photos a deck holds */
 export const MAX_STILLS = 24;
+
+/**
+ * How many of the person's clips a video deals from: all they can add. A video made while it was only the
+ * first six (one without `develop`, which came at the same time) keeps to those, or every cut in it would move.
+ */
+export function mostClips(s: Made = useStudio.getState()): number {
+  return madeBefore(s) ? 6 : MAX_CLIPS;
+}
+
+type Made = Pick<StudioState, 'planOn' | 'plan' | 'planning'>;
+/** a video from before footage was developed: what has been learnt about dealing clips since then leaves its cuts alone */
+export const madeBefore = (s: Made = useStudio.getState()): boolean => !!(s.planOn && s.plan && !s.plan.develop && !s.planning);
 
 /** when a clip or photo was added (its id carries the time it was made) */
 export const addedAt = (id: string) => parseInt(id.split('-')[1] ?? '', 36) || 0;
 
 /**
- * The ids of the pictures a footage look deals from, in order: the person's clips (the first six) and
+ * The ids of the pictures a footage look deals from, in order: the person's clips (as many as mostClips) and
  * photos, in the order they were added; with neither, the built-in placeholder photo.
  */
 export function deckIdsOf(clips: ClipAsset[], photos: PhotoAsset[]): string[] {
   const own = photos.filter((p) => !p.builtin).slice(0, MAX_STILLS);
-  const ids = [...clips.slice(0, MAX_OPEN).map((c) => c.id), ...own.map((p) => p.id)];
+  const ids = [...clips.slice(0, mostClips()).map((c) => c.id), ...own.map((p) => p.id)];
   ids.sort((x, y) => addedAt(x) - addedAt(y));
   return ids.length ? ids : photos.slice(0, 1).map((p) => p.id);
 }

@@ -8,12 +8,13 @@
  *               corners, found once on a small copy (about 64 px) and kept with the picture
  */
 import * as THREE from 'three';
+import { plainPicture } from './hdr';
 
 /** a point of a picture, 0..1 from its bottom-left (texture space) */
 export type Anchor = [number, number];
 
-/** the longest side a grabbed still is kept at */
-const STILL_SIDE = 1280;
+/** the longest side a grabbed still is kept at: a clip's own size up to a little over full HD (one is kept for every clip) */
+const STILL_SIDE = 2560;
 /** where in the clip the still is taken (a share of its length) */
 export const STILL_AT = 0.35;
 
@@ -21,13 +22,15 @@ export const STILL_AT = 0.35;
 export function canvasTexture(c: HTMLCanvasElement): THREE.CanvasTexture {
   const t = new THREE.CanvasTexture(c);
   t.colorSpace = THREE.NoColorSpace;
-  t.minFilter = THREE.LinearFilter;
-  t.generateMipmaps = false;
+  // (cut out small, a large still would sparkle and lose its fine lines without smaller copies to read)
+  t.minFilter = THREE.LinearMipmapNearestFilter;
+  t.generateMipmaps = true;
+  t.anisotropy = 4;
   t.needsUpdate = true;
   return t;
 }
 
-/** one frame of a clip at full size (up to 1280 px on its long side), with its anchors */
+/** one frame of a clip at full size (up to 2560 px on its long side), with its anchors */
 export function grabStill(url: string): Promise<{ texture: THREE.CanvasTexture; anchors: Anchor[] }> {
   return new Promise((resolve, reject) => {
     const v = document.createElement('video');
@@ -53,7 +56,9 @@ export function grabStill(url: string): Promise<{ texture: THREE.CanvasTexture; 
             const c = document.createElement('canvas');
             c.width = Math.max(1, Math.round(v.videoWidth * k));
             c.height = Math.max(1, Math.round(v.videoHeight * k));
-            c.getContext('2d')!.drawImage(v, 0, 0, c.width, c.height);
+            const g = c.getContext('2d')!;
+            g.imageSmoothingQuality = 'high';
+            g.drawImage(plainPicture(v), 0, 0, c.width, c.height);
             done();
             resolve({ texture: canvasTexture(c), anchors: anchorsOf(c, c.width, c.height) });
           },

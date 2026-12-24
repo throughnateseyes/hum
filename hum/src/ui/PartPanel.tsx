@@ -457,7 +457,8 @@ function PartBody({ a, parts, picked }: { a: TrackAnalysis; parts: number[]; pic
 
 /** a look built on the person's clips (the footage looks): styles and Shuffle stand in for takes */
 function isFootage(p: Preset): boolean {
-  return !!getScene(p.sceneId)?.usesClips;
+  const sc = getScene(p.sceneId);
+  return !!sc?.usesClips && !sc.ownPlace;
 }
 
 /**

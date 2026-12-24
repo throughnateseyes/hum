@@ -8,6 +8,7 @@ import { canListenToTab, handleFiles, loadDemo, restoreSession, useMic, useTab }
 import { renderBlocker } from './render/timeline';
 import { Bottom } from './ui/Bottom';
 import { toggleHand } from './ui/hand';
+import { startLook } from './state/startScene';
 import { validPlan } from './state/plan';
 import { BrowserTab, Camera, Chevron, Expand, Film, Mic, Upload } from './ui/Icons';
 import { DirectorPanel, focusDirector } from './ui/Director';
@@ -47,9 +48,16 @@ export default function App() {
   const land = useLayout((s) => s.land);
   // before a song is in, the start screen is the whole app: the panels, the timeline and the
   // render buttons have nothing to work on yet, so they wait (index.css .app.bare)
-  const bare = useStudio((s) => !s.track);
+  // (a song chosen there keeps it that way while Hum listens: the studio comes in with its video)
+  const noSong = useStudio((s) => !s.track);
+  const starting = useStudio((s) => !!s.track && s.track.source !== 'mic' && (s.analyzing || !!s.startup));
+  const [fromStart, setFromStart] = useState(true);
+  useEffect(() => {
+    if (noSong) setFromStart(true);
+    else if (!starting) setFromStart(false);
+  }, [noSong, starting]);
+  const bare = noSong || (fromStart && starting);
 
-  // initial look
   // the song and the clips from last time come back (state/saved.ts)
   useEffect(() => {
     void restoreSession();
@@ -58,7 +66,7 @@ export default function App() {
   useEffect(() => {
     const s = useStudio.getState();
     if (!s.sceneId) {
-      const first = PRESETS.find((p) => getScene(p.sceneId) && lookShows(p));
+      const first = startLook() ?? PRESETS.find((p) => getScene(p.sceneId) && lookShows(p));
       if (first) s.applyPreset(first);
       else if (allScenes()[0]) s.setScene(allScenes()[0].id);
     }
@@ -96,6 +104,9 @@ export default function App() {
         else seekBy(dir * SEEK_STEP);
       } else if ((e.key === 'ArrowRight' || e.key === 'ArrowLeft') && e.defaultPrevented) {
         // a part is picked: the timeline moved the pick instead (Timeline.tsx)
+        return;
+      } else if (!s.track && (e.key.startsWith('Arrow') || /^[\][rhkx/]$/i.test(e.key))) {
+        // the start screen: there's no video to change yet, and its scene is its own
         return;
       } else if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === ']' || e.key === '[') {
         const looks = PRESETS.filter(lookShows);
@@ -257,7 +268,7 @@ function PhoneTopbar() {
   };
   return (
     <header className="topbar ph-top">
-      <HumMenu word={false} />
+      <HumMenu />
       <SourceMenu onOpenFiles={openFiles} />
       <button className="btn icon ghost ph-open" aria-label="Open a song" onClick={openFiles}>
         <Upload width={18} height={18} />
@@ -351,7 +362,7 @@ function SourceMenu({ onOpenFiles }: { onOpenFiles: () => void }) {
             <span style={{ fontSize: 8 }}>♪</span>
           ) : null}
         </span>
-        <span className="name">{track ? label || track.name : 'Choose a song'}</span>
+        <span className="name">{track ? label || track.name : canListenToTab() ? 'Listen to a mic or a tab' : 'Use the microphone'}</span>
         {track && analysis && (
           <span className="meta">
             {Math.round(analysis.bpm)} bpm · {analysis.tags.slice(0, 3).join(', ')}

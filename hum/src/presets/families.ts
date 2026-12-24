@@ -423,7 +423,7 @@ export const FAMILY_TABLE: Record<string, FamilyDef> = {
   /* ───────── paper & print ───────── */
   'clay-orb': {
     name: 'Clay Orb',
-    blurb: 'A soft blob on a studio sweep. The sub inflates it, kicks dent it.',
+    blurb: 'A lump of clay on a studio floor: wrung tall in the build, leaping open in spikes on the drop as the studio changes colour.',
     takes: { 'clay-pulse': 'Clay', 'one-bit-orb': '1-bit' },
     roles: ['verse', 'intro', 'break'],
     energy: [0.2, 0.6],
@@ -503,7 +503,7 @@ export const FAMILY_TABLE: Record<string, FamilyDef> = {
   },
   'gradient-cubes': {
     name: 'Gradient Cubes',
-    blurb: 'Candy-coloured gradient cubes tumbling and rolling with the beat, bursting apart on the drop.',
+    blurb: 'One big candy cube rolls with every kick in a ring of small ones; the build locks it into a wall and the drop throws it at the lens as the ground floods with colour.',
     takes: { 'gradient-cubes-toy-box': 'Toy box', 'gradient-cubes-sorbet': 'Sorbet' },
     roles: ['peak', 'verse', 'build'],
     energy: [0.35, 0.85],
@@ -680,6 +680,26 @@ export const FAMILY_TABLE: Record<string, FamilyDef> = {
     energy: [0.3, 0.8],
     motion: 'pulsing',
     themes: ['photo', 'data'],
+  },
+
+  /* ───────── places the person's clips are shown in ───────── */
+  'night-square': {
+    name: 'Night Square',
+    blurb: 'Your clips on great screens over a wet square at night, lighting the stone, the rain and the people watching; the drop lights every screen.',
+    roles: ['outro', 'bridge', 'peak', 'verse', 'break', 'intro', 'build'],
+    energy: [0.05, 1],
+    motion: 'drifting',
+    themes: ['photo', 'city'],
+    pairs: ['projection'],
+  },
+  projection: {
+    name: 'Projection',
+    blurb: 'Your clips thrown across a dark room onto a wall in pieces, which comes together on the drop.',
+    roles: ['build', 'peak', 'verse', 'bridge', 'intro', 'outro'],
+    energy: [0.05, 0.95],
+    motion: 'drifting',
+    themes: ['photo', 'light'],
+    pairs: ['night-square'],
   },
 
   /* ───────── line figures: the objects drawn for this song ───────── */

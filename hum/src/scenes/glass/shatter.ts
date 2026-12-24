@@ -828,7 +828,10 @@ export const glassShatter: SceneDef = {
         const now = told ? story.at(frame) : null;
         const song = told && frame.analysis?.sections.length ? frame.analysis : null;
         // how far day has come: a long slow dawn, and a stride at every strong drop
-        const come = !now ? 1 : now.turnsInAll ? Math.max(0.62 * now.rise + 0.38 * (now.turns / now.turnsInAll), smooth(0, 0.25, now.peak)) : 1 - (1 - now.rise) * Math.pow(0.7, now.turns);
+        let come = !now ? 1 : now.turnsInAll ? Math.max(0.62 * now.rise + 0.38 * (now.turns / now.turnsInAll), smooth(0, 0.25, now.peak)) : 1 - (1 - now.rise) * Math.pow(0.7, now.turns);
+        // the first break always lets the morning in: a long song has more windows to come, and the one mended
+        // after its first chorus used to stand in the dark, with the moon down and the sun not yet up
+        if (now) come += (1 - come) * 0.4 * smooth(0, 1, now.turns);
         const fresh = !cur;
         if (!cur) winSeed = songSeed(frame);
         // a new size of frame or pane count: rebuild what is whole

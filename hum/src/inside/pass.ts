@@ -5,7 +5,7 @@
  */
 import * as THREE from 'three';
 import { EYE, type ClipScene } from '../depth/types';
-import { at, pushCentre, type Crop, type Lens } from './place';
+import { at, pushCentre, type Crop, type Lens, type Off } from './place';
 import { BED, FINISH, FULLSCREEN_VERT, NEARNESS, OVER, WARP } from './shaders';
 
 /** everything that says how the clip is painted this frame */
@@ -99,6 +99,9 @@ function nearestRead(s: ClipScene, want: number): number {
 const full = (fragmentShader: string, uniforms: Record<string, THREE.IUniform>) => new THREE.ShaderMaterial({ vertexShader: FULLSCREEN_VERT, fragmentShader, uniforms, depthTest: false, depthWrite: false });
 const color = () => ({ value: new THREE.Color() });
 
+/** how much more of the clip than the frame is drawn for a camera that moves away from the clip's own: it looks past the frame's edge */
+const WIDE = 1.18;
+
 export class InsidePass {
   readonly place: PlaceUniforms;
   readonly camera = new THREE.PerspectiveCamera();
@@ -138,7 +141,7 @@ export class InsidePass {
       uCrop: { value: new THREE.Vector4(0.5, 0.5, 1, 1) },
     };
     const { tFootage, uCrop, tNear } = this.place;
-    this.near = full(NEARNESS, { tFootage, uCrop, tMapA: { value: BLANK }, tMapB: { value: BLANK }, uMapMix: { value: 0 }, uHasMap: { value: 0 }, uMapSize: { value: new THREE.Vector2(1, 1) }, uClipTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) } });
+    this.near = full(NEARNESS, { tFootage, uCrop, tMapA: { value: BLANK }, tMapB: { value: BLANK }, uMapMix: { value: 0 }, uHasMap: { value: 0 }, uMapSize: { value: new THREE.Vector2(1, 1) }, uOff: { value: new THREE.Vector4() }, uClipTexel: { value: new THREE.Vector2(1 / 1920, 1 / 1080) } });
     this.bed = full(BED, {
       tFootage, uCrop, tNear: { value: tNear.value },
       uTexel: { value: new THREE.Vector2(1 / width, 1 / height) },
@@ -151,7 +154,7 @@ export class InsidePass {
       uFigureK: { value: 0 }, uAiry0: { value: 0 }, uAiry1: { value: 0 }, uGroundK: { value: 0 }, uGrade: { value: 0 }, uLineK: { value: 0 },
       uGround: { value: new THREE.Vector3() },
     });
-    this.warp = full(WARP, { tNearSrc: { value: null }, tBedSrc: { value: null }, uE: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2() }, uC: { value: new THREE.Vector2() }, uPush: { value: 0 }, uMode: { value: 0 } });
+    this.warp = full(WARP, { tNearSrc: { value: null }, tBedSrc: { value: null }, uE: { value: new THREE.Vector2() }, uA: { value: new THREE.Vector2() }, uC: { value: new THREE.Vector2() }, uPush: { value: 0 }, uMode: { value: 0 }, uWide: { value: WIDE } });
     this.over = full(OVER, { tBed: { value: this.bedRT.texture }, tOver: { value: this.overRT.texture } });
     this.finish = full(FINISH, { tPicture: { value: this.outRT.texture }, uVp: { value: new THREE.Vector2(0.5, 0.5) }, uSmear: { value: 0 }, uZoom: { value: 1 }, uFlash: { value: 0 }, uFlashC: color() });
     this.quad = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), this.near);
@@ -177,7 +180,7 @@ export class InsidePass {
     c.matrixWorldAutoUpdate = false;
   }
 
-  render(o: { scene: ClipScene | null; t: number; footage: THREE.Texture; clipAspect: number; crop: Crop; lens: Lens; paint: Paint; finish: Finish; place: THREE.Scene; target: THREE.WebGLRenderTarget | null }) {
+  render(o: { scene: ClipScene | null; t: number; footage: THREE.Texture; clipAspect: number; crop: Crop; shake?: { now: { x: number; y: number }; of: Off } | null; lens: Lens; paint: Paint; finish: Finish; place: THREE.Scene; target: THREE.WebGLRenderTarget | null }) {
     const r = this.renderer;
     const { scene, lens: l } = o;
     // a camera that has moved away from the clip's: the clip is drawn as its own camera sees it, then looked at from where this one is
@@ -185,7 +188,8 @@ export class InsidePass {
     const src = moved ? this.sources() : null;
     const clipLens = l.still ?? l;
     this.place.tFootage.value = o.footage;
-    this.place.uCrop.value.set(o.crop.u, o.crop.v, o.crop.w, o.crop.h);
+    const wide = src ? WIDE : 1;
+    this.place.uCrop.value.set(o.crop.u, o.crop.v, o.crop.w * wide, o.crop.h * wide);
     this.place.uZScale.value = scene?.zScale ?? 1;
 
     const u = this.near.uniforms;
@@ -201,6 +205,15 @@ export class InsidePass {
         u.tMapA.value = A ?? BLANK;
         u.tMapB.value = B ?? BLANK;
         u.uMapMix.value = k;
+        // each map is of a frame of its own, shaken its own way: how far off this frame's picture it lies
+        const off = u.uOff.value as THREE.Vector4;
+        off.set(0, 0, 0, 0);
+        if (o.shake) {
+          const p = o.shake.of(scene.times[a >= 0 ? a : b]);
+          const q = o.shake.of(scene.times[b >= 0 ? b : a]);
+          const { now } = o.shake;
+          off.set((p.x - now.x) / o.clipAspect, p.y - now.y, (q.x - now.x) / o.clipAspect, q.y - now.y);
+        }
         u.uMapSize.value.set(scene.width, scene.height);
         u.uHasMap.value = A || B ? 1 : 0;
       }
@@ -231,7 +244,7 @@ export class InsidePass {
     b.uCuts.value.set(p.cuts[0], p.cuts[1]);
     b.uClipTexel.value.set(1 / (720 * o.clipAspect), 1 / 720);
     // how near flat ground is at each point of the frame: linear, so three points settle it
-    const g = (fx: number, fy: number) => groundNear(clipLens, fx, fy, scene?.zScale ?? 1);
+    const g = (fx: number, fy: number) => groundNear(clipLens, 0.5 + (fx - 0.5) * wide, 0.5 + (fy - 0.5) * wide, scene?.zScale ?? 1);
     const g0 = g(0, 0);
     b.uGround.value.set(g(1, 0) - g0, g(0, 1) - g0, g0);
     this.draw(this.bed, src?.bed ?? this.bedRT);
@@ -250,6 +263,8 @@ export class InsidePass {
       w.uMode.value = 1;
       this.draw(this.warp, this.bedRT);
     }
+    // (what stands in the place looks the clip up by where it is in the frame)
+    this.place.uCrop.value.set(o.crop.u, o.crop.v, o.crop.w, o.crop.h);
 
     this.aim(l);
     r.setRenderTarget(this.overRT);
@@ -270,8 +285,10 @@ export class InsidePass {
 
   private sources() {
     if (!this.srcRT) {
-      const near = new THREE.WebGLRenderTarget(this.width, this.height, { depthBuffer: false, type: THREE.HalfFloatType });
-      const bed = new THREE.WebGLRenderTarget(this.width, this.height, { depthBuffer: false });
+      const w = Math.round(this.width * WIDE);
+      const h = Math.round(this.height * WIDE);
+      const near = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false, type: THREE.HalfFloatType });
+      const bed = new THREE.WebGLRenderTarget(w, h, { depthBuffer: false });
       near.texture.colorSpace = bed.texture.colorSpace = THREE.NoColorSpace;
       this.srcRT = { near, bed };
     }

@@ -384,6 +384,16 @@ export interface MediaNotes {
   faces: boolean;
   text: boolean;
   measure: MediaMeasure;
+  /**
+   * A clip's own shots, in clip seconds, in order (src/log): `good` 0..1 is how usable its best seconds
+   * are, `energy` how much moves in it. What it shows, where its subject sits and how close it is are there
+   * once Claude has said so (counted as above, from the left and the bottom). Measured, so they are there without notes too: logOf(id) in src/log.
+   */
+  takes?: { from: number; to: number; good: number; focusX?: number; focusY?: number; what?: string; size?: string; energy?: number; runsOn?: true; like?: string }[];
+  /** 0..1: how good the file is as a whole (sharp, steady, something to see) */
+  good?: number;
+  /** files that show nearly the same thing share this */
+  like?: string;
 }
 
 /**
@@ -423,6 +433,8 @@ export interface PartShot {
   graphics?: 'off' | 'on';
   /** the inks a drawn or printed finish uses here: 'look', 'clips', 'video', 'own' or a palette id (missing: as the video) */
   inks?: string;
+  /** Inside only: colour takes most of the picture here, not just what is far off (short, and rare: director/budget.ts) */
+  full?: boolean;
   /** Inside only: the words that stand in the picture when nothing is sung there (a few, in order) */
   say?: string;
   /** Inside only: the 3D form that stands in the picture, 'none' for none (missing: by the song; inside/formIds.ts) */
@@ -530,6 +542,9 @@ export interface SceneDef {
   usesPhotos?: boolean;
   /** true when the scene is built on the person's video clips (the footage looks) */
   usesClips?: boolean;
+  /** with `usesClips`: the clips are shown in a place of the scene's own. It takes a part's pictures, start and
+   *  framing, and none of what the footage styles add (style, treatment, motion, words standing in the clip) */
+  ownPlace?: boolean;
   /** true when the scene draws the line figures made for the person (src/figures) */
   usesFigures?: boolean;
   /** true when the scene is built on the drawings made for the song (the Sketchbook looks) */

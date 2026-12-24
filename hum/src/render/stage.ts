@@ -14,6 +14,7 @@ import { getEffect } from '../fx';
 import { getScene } from '../scenes';
 import { createPlaceholderPhoto } from '../scenes/photo/placeholder';
 import { resolveParams } from '../state/modulation';
+import { lastStirred, startFrame, startPlaying, startSun, stillScene } from '../state/startScene';
 import { useStudio, type StudioState } from '../state/store';
 import { autopilotTick } from '../state/autopilot';
 import { findLook, planShots, planTick, popLevelAt, shotIndexAt, validPlan } from '../state/plan';
@@ -133,6 +134,8 @@ interface FrameStep {
   now: number;
   dt: number;
   s: StudioState;
+  /** the scene behind the start screen, playing to its own quiet sound (state/startScene.ts) */
+  start: boolean;
   finish: ReturnType<typeof activeFinish>;
   handOn: boolean;
   audio: AudioFrame;
@@ -151,6 +154,9 @@ const LOOK_AHEAD_S = 7;
 
 const BREATHES = new Set<TransitionId>(TRANSITIONS.filter((t) => t.breathes).map((t) => t.id));
 const tmpColor = new THREE.Color();
+
+/** how long the start scene plays before it holds still, for people who asked for less motion */
+const STILL_AFTER_MS = 2500;
 
 export class Stage {
   readonly renderer: THREE.WebGLRenderer;
@@ -227,6 +233,8 @@ export class Stage {
   width = 2;
   height = 2;
   fps = 60;
+  /** when the picture last changed size (a held still has to be drawn again) */
+  private sized = 0;
 
   constructor(readonly canvas: HTMLCanvasElement) {
     const renderer = new THREE.WebGLRenderer({
@@ -364,6 +372,7 @@ export class Stage {
     if (w === this.width && h === this.height && sw === this.sceneW && sh === this.sceneH && fw === this.fxW && fh === this.fxH) return;
     this.width = w;
     this.height = h;
+    this.sized = performance.now();
     // MSAA on the look's target: ×4 when it's small, ×2 around 1080p, none past that (the pixels are
     // small enough already, and on Direct3D the multisampled target and its resolve cost bandwidth on
     // every frame). A render at a fixed output size keeps ×4, so exports look as they always have.
@@ -453,6 +462,11 @@ export class Stage {
           perfMonitor.skip();
           return;
         }
+      }
+      // less motion asked for: the start scene settles, then holds as a picture until something changes it
+      if (now - Math.max(lastStirred(), this.sized) > STILL_AFTER_MS && stillScene() && startPlaying(useStudio.getState(), audioEngine.playing)) {
+        perfMonitor.skip();
+        return;
       }
       lastDraw = now;
       // only frames shown on screen teach the quality governor (not captures or offline renders)
@@ -876,17 +890,23 @@ export class Stage {
     this.fps = this.fps * 0.95 + (1 / Math.max(dt, 1e-3)) * 0.05;
     this.frameNo++;
     if (!o) audioEngine.sensitivity = useStudio.getState().sensitivity;
-    const raw = o ? o.audio : audioEngine.update(dt);
-    autopilotTick(raw);
-    planTick(raw);
-    if (!o) this.lookAhead(raw);
+    const heard = o ? o.audio : audioEngine.update(dt);
+    autopilotTick(heard);
+    planTick(heard);
+    if (!o) this.lookAhead(heard);
     // read the state after the sequencers, so a look they switch to (and its transition) lands this frame
-    const s = useStudio.getState();
+    const st = useStudio.getState();
+    // before a song (and while one is being read) the look plays to a quiet sound of its own, as it is:
+    // no finish, no held drawings, no punch on the hits, no pop-ups
+    const start = !o && startPlaying(st, heard.playing);
+    const raw = start ? startFrame(dt) : heard;
+    const sun = start ? startSun(st.sceneId) : null;
+    const s = start ? { ...st, sceneParams: sun ? { ...st.sceneParams, ...sun.params } : st.sceneParams, impact: 0, text: '', lyrics: null, hand: { ...st.hand, fps: 60 as const } } : st;
     // the finish follows the part being drawn (a part can be set hand-drawn or not on its own)
-    const finish = activeFinish(s, raw.time);
+    const finish = start ? 'clean' : activeFinish(s, raw.time);
     const handOn = finish === 'hand';
-    const audio = this.shape(raw, s.impact);
-    const feel = this.feel.update(raw, s.analysis, dt);
+    const audio = this.shape(raw, start ? 1 : s.impact);
+    const feel = this.feel.update(raw, start ? null : s.analysis, dt);
 
     // shared audio textures
     const sd = this.shared.spectrumTex.image.data as Float32Array;
@@ -897,6 +917,10 @@ export class Stage {
     this.shared.waveformTex.needsUpdate = true;
 
     resolvePalette(s.palette, this.palette);
+    if (sun) {
+      this.palette.c.bg.multiplyScalar(sun.sky);
+      this.palette.c.accent2.multiplyScalar(sun.sun);
+    }
     if (!s.sceneId || this.width <= 2) return null; // wait for the first real layout size
     this.applyRung();
     this.syncLook(s, audio, now);
@@ -909,7 +933,7 @@ export class Stage {
     // land on time.
     const hit = this.hitEdge(audio);
     const hold = s.hand.fps < 60 && this.holdReady && time - this.lastDrawing < 1 / s.hand.fps - 0.004 && !hit;
-    return { o, now, dt, s, finish, handOn, audio, feel, time, hold };
+    return { o, now, dt, s, start, finish, handOn, audio, feel, time, hold };
   }
 
   /** the pop-ups and look windows of the part playing as they come up now (Arrange changes them by hand) */
@@ -922,7 +946,7 @@ export class Stage {
 
   /** The second half of a frame: draw everything for the step advance() made. */
   private draw(f: FrameStep) {
-    const { o, now, dt, s, finish, handOn, audio, feel, time } = f;
+    const { o, now, dt, s, start, finish, handOn, audio, feel, time } = f;
     if (!this.current) return;
     if (f.hold) {
       this.shared.blit(this.holdRT.texture, null);
@@ -1024,10 +1048,10 @@ export class Stage {
     const clips = !!this.current.def.usesClips || !!this.current.def.usesDrawings || !!this.current.def.usesFigures;
     const wordy = !board && !!this.current.def.showsLyrics;
     const pops = {
-      instruments: (t: number) => windowLevels(popLevelAt(t), kind, false).instruments,
-      looks: (t: number) => windowLevels(popLevelAt(t), kind, false).looks,
-      showInstruments: clips || wordy ? 0 : board ? 1 : 4,
-      showLooks: clips || wordy ? 0 : board ? 1 : 3,
+      instruments: (t: number) => (start ? 0 : windowLevels(popLevelAt(t), kind, false).instruments),
+      looks: (t: number) => (start ? 0 : windowLevels(popLevelAt(t), kind, false).looks),
+      showInstruments: start || clips || wordy ? 0 : board ? 1 : 4,
+      showLooks: start || clips || wordy ? 0 : board ? 1 : 3,
     };
     const winOpts = { level: pops.looks, show: pops.showLooks, mainPresetId: s.presetId, mainSceneId: s.sceneId };
     const showLyrics = !!s.lyrics?.synced && s.lyricStyle !== 'off';

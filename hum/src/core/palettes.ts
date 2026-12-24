@@ -14,6 +14,7 @@ export const PALETTES: Palette[] = [
   { id: 'acid', name: 'Acid', bg: '#050505', fg: '#f4f4f4', accent: '#c6ff1a', accent2: '#1affd5', muted: '#1c1c1c' },
   { id: 'bruise', name: 'Bruise', bg: '#0c0a14', fg: '#ece6ff', accent: '#7a3cff', accent2: '#ff3c8a', muted: '#231d33' },
   { id: 'rain', name: 'Rain', bg: '#111418', fg: '#cfd8e3', accent: '#7f97b3', accent2: '#3e5470', muted: '#232a33' },
+  { id: 'rain-lamp', name: 'Rain Lamp', bg: '#0b121c', fg: '#ffe9cc', accent: '#4f7cab', accent2: '#ff9b4a', muted: '#1c2b3b' },
   { id: 'marble', name: 'Marble (blue/gold)', bg: '#140f3d', fg: '#f5e9c8', accent: '#3b2dd6', accent2: '#e8b13a', muted: '#2a2270' },
   { id: 'mono', name: 'Mono', bg: '#000000', fg: '#ffffff', accent: '#bdbdbd', accent2: '#5c5c5c', muted: '#1a1a1a' },
   { id: 'blush', name: 'Blush', bg: '#f6ecea', fg: '#2a1a1d', accent: '#ff5a7a', accent2: '#ffb38a', muted: '#e2cfcb' },

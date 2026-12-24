@@ -2,16 +2,17 @@
  * Cells: the picture rebuilt on a character grid (reference: a figure in blocks, digits and
  * punctuation in grey, yellow, magenta and green on black).
  *
- * The rule: each cell reads the picture's brightness under it and its edge. Bright cells are solid
- * blocks and shades in grey and white, so the figures stay readable as silhouettes; mid-dark cells are
- * digits and punctuation; dark cells are the field with a stray dot; a strong edge is a half block or
- * a slash in one of the flat colours, turned with the edge. Cells flip to another glyph of their kind
+ * The rule: each cell reads the picture's colour under it and its edge, and is set in that colour on a dark
+ * shade of it, so from a step back it is still the picture. Bright cells are solid blocks and shades;
+ * mid-dark cells are digits and punctuation; dark cells hold a stray dot; the strongest edges are a half
+ * block or a slash in one of the flat colours, turned with the edge. It grows in from the edges of the
+ * frame toward the subject, cell by cell, and never covers them. Cells flip to another glyph of their kind
  * on the hats, a few columns slide by whole cells on each bar, and a few cells carry real data: the
  * bar, the time, the tempo.
  */
 import * as THREE from 'three';
 import { ATLAS_GLSL, BLOCK, TEXT_GLSL, TextLines, atlasTexture, glyphOf } from './glyphs';
-import { HEAD_GLSL, TAIL_GLSL, barOf, clock, headUniforms, hitsBefore, makeMaterial, readable, strictFor, unit, type TreatFrame } from './common';
+import { HEAD_GLSL, TAIL_GLSL, arcOf, barOf, clock, headUniforms, hitsBefore, makeMaterial, nth, readable, strictFor, unit, type TreatFrame } from './common';
 
 const FRAG = /* glsl */ `
 ${HEAD_GLSL}
@@ -20,8 +21,8 @@ ${TEXT_GLSL}
 ${TAIL_GLSL}
 uniform float uCell;
 uniform vec2 uCuts;
-uniform float uBarN, uHatN, uSinceBar, uSeed, uHues;
-uniform vec3 uField, uGrey, uWhite, uA, uB, uC;
+uniform float uBarN, uHatN, uSinceBar, uSeed, uHues, uArc;
+uniform vec3 uField, uWhite, uA, uB, uC;
 
 // glyphs by kind, two or three of each so a cell can flip to another of its kind
 float pick3(float a, float b, float c, float v) { return v < 0.34 ? a : v < 0.67 ? b : c; }
@@ -41,6 +42,14 @@ void main() {
   vec2 cell = floor(q / uCell);
   vec2 local = fract(q / uCell);
   vec4 b = bed(vUv);
+
+  // the cells take the picture from the outside in, each at its own time; the subject is never one of them
+  vec2 mid = (off + (cell + 0.5) * uCell) / uRes;
+  float far = away(mid);
+  float turn = 1.0 - clamp((far - 0.24) / 0.75, 0.0, 1.0);
+  float when = 0.08 + 0.66 * turn + 0.22 * hash(cell * 1.7 + uSeed);
+  bool on = far > 0.27 && uArc > when;
+  if (!on) { gl_FragColor = finish(textOver(px, b.rgb), b); return; }
 
   // a few columns slide by whole cells on each bar (a quick slide in the bar's first moment)
   float bar = uBarN;
@@ -76,9 +85,12 @@ void main() {
   if (hash(src + vec2(floor(uHatN) * 0.613, 3.7)) < 0.33) v = fract(v + 0.37 + 0.21 * hash1(floor(uHatN)));
   float hv = hash(src * 2.17 + 5.3);
 
+  // the picture's own colour, lit up for the glyph and dark behind it
+  vec3 own = c0 * (1.0 + 0.55 * (1.0 - l)) + 0.03;
+  vec3 back = c0 * mix(0.3, 0.55, k) + uField * 0.5;
   float g = 0.0;
-  vec3 ink = uGrey;
-  if (edge > 0.3 && k > 0.15 && hv < 0.8) {
+  vec3 ink = own;
+  if (edge > 0.34 && k > 0.2 && hv < 0.34) {
     // an edge: a half block or a slash in a flat colour, turned with the edge
     bool across = abs(gx) > abs(gy) * 1.4;
     bool along = abs(gy) > abs(gx) * 1.4;
@@ -90,28 +102,27 @@ void main() {
     float dirHue = across ? 0.0 : along ? 1.0 : 2.0;
     ink = hue(min(uHues - 1.0, dirHue));
     if (uHues < 1.5 && !across) ink = uWhite;
+    ink = mix(own, ink, 0.8);
   } else if (k > 0.8) {
     g = v < 0.8 ? ${BLOCK.full}.0 : ${BLOCK.dark}.0;
-    ink = mix(uGrey, uWhite, step(0.93, k));
   } else if (k > 0.6) {
     g = v < 0.7 ? ${BLOCK.dark}.0 : ${BLOCK.mid}.0;
-    ink = uGrey;
   } else if (k > 0.42) {
     g = pick3(${BLOCK.mid}.0, ${BLOCK.light}.0, ${glyphOf('0')}.0, v);
-    ink = uGrey * 0.8;
+    ink = own * 1.1;
   } else if (k > 0.24) {
     g = pick3(${glyphOf('0')}.0, ${glyphOf('1')}.0, ${glyphOf('0')}.0, v);
     if (hv > 0.86) g = pick3(${glyphOf(':')}.0, ${glyphOf('"')}.0, ${glyphOf('/')}.0, v);
-    ink = uWhite;
+    ink = own * 1.35;
   } else if (k > 0.1) {
     g = hv > 0.55 ? pick3(${glyphOf('.')}.0, ${glyphOf(':')}.0, ${glyphOf('·')}.0, v) : 0.0;
-    ink = uGrey * 0.75;
+    ink = own * 1.4;
   } else {
     g = hv > 0.965 ? ${glyphOf('·')}.0 : 0.0;
-    ink = uGrey * 0.5;
+    ink = own;
   }
   // a few specks of colour inside the body, like stuck pixels
-  if (k > 0.5 && hv > 0.99) {
+  if (k > 0.5 && hv > 0.994) {
     g = ${BLOCK.full}.0;
     ink = hue(mod(floor(hv * 97.0), uHues));
   }
@@ -119,7 +130,7 @@ void main() {
   // a sliding column draws between whole cells while it moves
   vec2 gl = local;
   gl.y = fract(local.y + (roll - rollCells));
-  vec3 col = mix(uField, ink, atlas(g, gl));
+  vec3 col = mix(back, ink, atlas(g, gl));
   col = textOver(px, col);
   gl_FragColor = finish(col, b);
 }
@@ -141,8 +152,8 @@ export class Cells {
       uSinceBar: { value: 0 },
       uSeed: { value: 0 },
       uHues: { value: 3 },
+      uArc: { value: 1 },
       uField: { value: new THREE.Color() },
-      uGrey: { value: new THREE.Color() },
       uWhite: { value: new THREE.Color() },
       uA: { value: new THREE.Color() },
       uB: { value: new THREE.Color() },
@@ -153,8 +164,10 @@ export class Cells {
   update(f: TreatFrame, w: number, h: number) {
     const u = this.material.uniforms;
     const short = Math.min(w, h);
-    // about 56 cells across the short side
-    const cell = Math.max(6, Math.round(short / 56));
+    // about 64 cells across the short side
+    const cell = Math.max(6, Math.round(short / 64));
+    const arc = arcOf('grow', f);
+    u.uArc.value = arc;
     u.uCell.value = cell;
     (u.uCuts.value as THREE.Vector2).set(f.scheme.cuts[0], f.scheme.cuts[1]);
     const barLen = f.beat * 4;
@@ -166,7 +179,6 @@ export class Cells {
     const s = strictFor(f.scheme, f.palette, f.colour);
     u.uHues.value = s.hues;
     (u.uField.value as THREE.Color).copy(s.field);
-    (u.uGrey.value as THREE.Color).copy(s.grey);
     (u.uWhite.value as THREE.Color).copy(s.white);
     (u.uA.value as THREE.Color).copy(s.a);
     (u.uB.value as THREE.Color).copy(s.b);
@@ -190,8 +202,9 @@ export class Cells {
       [2 + Math.floor(r(3) * (cols - 16)), Math.floor(rows * (0.35 + r(4) * 0.3))],
     ];
     spots.forEach(([c, row], i) => {
+      if (arc < 0.4) return;
       const [x, y] = at(c, row);
-      L.add(items[(i + barN) % items.length], x, y, cell, i === 2 ? readable(s.a, s.field) : s.white, s.field, cell);
+      L.add(nth(items, i + barN), x, y, cell, i === 2 ? readable(s.a, s.field) : s.white, s.field, cell);
     });
     L.without(f.taken, w, h);
     L.commit();
