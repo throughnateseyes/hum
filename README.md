@@ -147,3 +147,8 @@ The decisions behind the design, and why, are in [hum/docs/DESIGN.md](hum/docs/D
 ## The full guide
 
 [hum/README.md](hum/README.md) explains every feature, the keyboard shortcuts, how the app is built, and how to add your own scenes, effects and looks.
+
+## License
+
+[MIT](LICENSE): use it, change it, share it. Code and models Hum borrows keep their own licenses, listed in
+[hum/THIRD_PARTY.md](hum/THIRD_PARTY.md). The license covers Hum, not the songs, photos and videos you put into it.
