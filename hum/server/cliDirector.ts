@@ -62,11 +62,43 @@ function whyAgain(out: string): string {
   return why.join(' | ') || 'no error given: an extra turn, perhaps words instead of the form';
 }
 
+/**
+ * The two tools that look things up online, and nothing that touches this computer. Searching is free;
+ * pages are opened on the named sites only, so a page can't talk Claude into carrying anything of the
+ * person's off to an address of its own. Whatever isn't allowed here is refused without asking anybody.
+ */
+const webArgs = (sites: string[]) => [
+  '--tools', 'WebSearch,WebFetch',
+  '--allowedTools', ['WebSearch', ...sites.flatMap((s) => [`WebFetch(domain:${s})`, `WebFetch(domain:*.${s})`])].join(','),
+  '--permission-mode', 'dontAsk',
+];
+
+/** everything its searches and pages answered, and the addresses it opened: what a claim can be held against */
+function whatItSaw(out: string): string {
+  const saw: string[] = [];
+  const opened = new Map<string, string>();
+  for (const l of out.split('\n')) {
+    if (!l.includes('"tool_result"') && !l.includes('"tool_use"')) continue;
+    try {
+      const m = JSON.parse(l) as { message?: { content?: unknown } };
+      for (const c of Array.isArray(m.message?.content) ? (m.message.content as { type?: string; id?: string; tool_use_id?: string; input?: { url?: unknown }; is_error?: boolean; content?: unknown }[]) : []) {
+        if (c?.type === 'tool_use' && c.id && typeof c.input?.url === 'string') opened.set(c.id, c.input.url);
+        if (c?.type !== 'tool_result' || c.is_error) continue;
+        saw.push(opened.get(c.tool_use_id ?? '') ?? '', typeof c.content === 'string' ? c.content : JSON.stringify(c.content ?? ''));
+      }
+    } catch {
+      /* not a whole line */
+    }
+  }
+  return saw.join('\n').slice(0, 2_000_000);
+}
+
 /** what one call used, for the dev server's log. One answer is two turns (the answer, and the CLI taking it); more means it didn't fit its form and was written again */
 function usageLine(mode: string, model: string, effort: string, d: CliJson, out: string, ms: number): string {
   const u = d.usage ?? {};
   const n = (v: number | undefined) => String(v ?? 0);
-  const again = (d.num_turns ?? 2) - 2;
+  // (looking things up takes turns of its own)
+  const again = out.includes('"name":"WebSearch"') || out.includes('"name":"WebFetch"') ? 0 : (d.num_turns ?? 2) - 2;
   return `[hum-director] ${mode} on ${model} (${effort}) took ${Math.round(ms / 1000)} s: in ${n(u.input_tokens)} new, ${n(u.cache_creation_input_tokens)} written to cache, ${n(u.cache_read_input_tokens)} from cache; out ${n(u.output_tokens)} (${n(u.output_tokens_details?.thinking_tokens)} thinking)${again > 0 ? `; written ${again + 1} times (${whyAgain(out)})` : ''}`;
 }
 
@@ -98,7 +130,7 @@ export function cliBackend(env: DirectorEnv): LocalBackend | null {
         // a pure text-in / JSON-out call: no tools, MCP servers, slash commands or saved session,
         // and --safe-mode keeps your personal CLAUDE.md, plugins and hooks out of the prompt
         '--safe-mode',
-        '--tools', '',
+        ...(req.web ? webArgs(req.web) : ['--tools', '']),
         '--strict-mcp-config',
         '--disable-slash-commands',
         '--no-session-persistence',
@@ -108,6 +140,7 @@ export function cliBackend(env: DirectorEnv): LocalBackend | null {
       delete childEnv.ANTHROPIC_API_KEY;
       delete childEnv.ANTHROPIC_BASE_URL;
       delete childEnv.CLAUDECODE;
+      if (req.maxTokens) childEnv.CLAUDE_CODE_MAX_OUTPUT_TOKENS = String(req.maxTokens);
 
       // run outside the project so no CLAUDE.md or project settings leak into the prompt
       const child = spawn(bin, args, { cwd: tmpdir(), env: childEnv, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -138,7 +171,8 @@ export function cliBackend(env: DirectorEnv): LocalBackend | null {
       child.on('close', (code) => {
         let data: CliJson | null = null;
         try {
-          data = JSON.parse(out.trim().split('\n').pop() ?? '') as CliJson;
+          // the result is the last thing it says, but for a note or two after a run with tools
+          data = JSON.parse(out.trim().split('\n').findLast((l) => l.includes('"type":"result"')) ?? '') as CliJson;
         } catch {
           data = null;
         }
@@ -150,12 +184,13 @@ export function cliBackend(env: DirectorEnv): LocalBackend | null {
           } else if (/usage limit|rate limit|429/.test(text)) {
             finish({ ok: false, status: 429, error: 'upstream_rate_limited', note: 'You’ve hit your Claude plan’s usage limit for now.' });
           } else {
-            const why = (data?.result ?? err).trim().slice(0, 200) || `exit code ${code}`;
+            const why = (data?.result || err).trim().slice(0, 200) || data?.subtype || `exit code ${code}`;
             finish({ ok: false, status: 502, error: 'cli_error', note: `claude CLI error: ${why}` });
           }
           return;
         }
-        finish({ ok: true, output: data.structured_output });
+        const u = data.usage;
+        finish({ ok: true, output: data.structured_output, ...(u ? { usage: { written: u.output_tokens ?? 0, read: (u.input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) } } : {}), ...(req.web ? { saw: whatItSaw(out) } : {}) });
       });
 
       // a child that dies early must not take the dev server down with it

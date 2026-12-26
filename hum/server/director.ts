@@ -50,12 +50,17 @@ export interface LocalRequest {
   tier?: Tier;
   /** how long this one may take (ms), when it needs longer than usual */
   patienceMs?: number;
+  /** room for a long answer (thinking included), when the CLI's own limit is too small */
+  maxTokens?: number;
+  /** may search the web, and open pages of these sites and no others */
+  web?: string[];
   /** JPEGs that go before the prompt */
   images?: StepImage[];
   /** the browser stopped waiting: Claude stops working on it too */
   signal?: AbortSignal;
 }
-export type LocalResult = { ok: true; output: unknown } | { ok: false; status: number; error: string; note: string };
+/** `saw`: the text of the searches and pages it looked at, when it had the web */
+export type LocalResult = { ok: true; output: unknown; saw?: string; usage?: { written: number; read: number } } | { ok: false; status: number; error: string; note: string };
 export type LocalBackend = (req: LocalRequest) => Promise<LocalResult>;
 
 export interface DirectorOptions {
@@ -550,7 +555,7 @@ export async function handleDirector(body: unknown, ip: string, env: DirectorEnv
   if (step) {
     if (who === null) return { status: 403, json: { error: 'access_code', note: 'A valid access code is required.' } };
     if (step.needs === 'draw' && !canDraw(env, who, useLocal)) return { status: 403, json: { error: 'not_allowed', note: 'Drawings aren’t part of this access code.' } };
-    if (step.on && !step.on(env, useLocal, body)) return { status: 403, json: { error: 'not_allowed', note: 'That step is switched off on this site.' } };
+    if (step.on && !step.on(env, useLocal, body)) return { status: 403, json: { error: 'not_allowed', note: step.off ?? 'That step is switched off on this site.', kind: 'request' } };
     const gate = async (): Promise<DirectorResult | null> => {
       if (useLocal) return null;
       const g = await checkLimits(env, { ip, code: who });

@@ -107,7 +107,10 @@ export async function checkCode(code: string, signal?: AbortSignal): Promise<Che
       body: JSON.stringify({ mode: 'check', accessCode: code || undefined }),
       signal,
     });
-    const json = (await res.json().catch(() => null)) as { error?: string; can?: { draw?: boolean } } | null;
+    const json = (await res.json().catch(() => null)) as { error?: string; via?: string; can?: { draw?: boolean } } | null;
+    // (which Claude answers: the person's own plan on their own computer, or a hosted site's key. A server
+    // that only stumbled says nothing about it)
+    if (res.ok || res.status === 403 || res.status === 501) useAccessGate.setState({ via: res.ok && json?.via === 'subscription' ? 'subscription' : 'api' });
     if (res.ok) {
       // a late answer about another code must not unlock anything
       if (code === currentCode() || !currentCode()) useAccessGate.setState({ canDraw: json?.can?.draw === true });
@@ -140,9 +143,11 @@ interface GateState {
   canDraw: boolean;
   /** what the server wants (see ServerNeed); 'unknown' until learnNeed or a real request finds out */
   need: ServerNeed;
+  /** 'subscription': Hum runs on the person's own computer with their Claude plan, the only place a song can be drawn */
+  via: 'unknown' | 'subscription' | 'api';
 }
 
-export const useAccessGate = create<GateState>(() => ({ open: false, mode: 'code', error: '', saved: !!readAccessCode(), pending: false, canDraw: false, need: 'unknown' }));
+export const useAccessGate = create<GateState>(() => ({ open: false, mode: 'code', error: '', saved: !!readAccessCode(), pending: false, canDraw: false, need: 'unknown', via: 'unknown' }));
 
 let waiting: ((r: GateOutcome) => void)[] = [];
 

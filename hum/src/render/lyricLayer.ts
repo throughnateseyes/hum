@@ -10,6 +10,8 @@ import { FAMILY_FONTS, dropMoment, drawLine, layoutLine, moving, treatmentFor, v
 import { hostFor, type HostLine } from './lyricHosts';
 import { COVER, FrameProbe, Guard, NEAR_BLACK, NEAR_WHITE, NO_KEEP_OUT, accentOr, applyShadow, badShare, coverNow, coveredL, coveredShare, css, drawBacking, drawHalo, drawKeyline, hexRGB, inksFor, judge, lumOf, regionStats, type Backing, type KeepOut, type RGB, type Rect, type RegionStats } from './legibility';
 import { ladderFor, profileFor, type LyricProfile, type Zone } from './lyricProfiles';
+import { saidInPicture } from '../painted/letters/lines';
+import { isPainted } from '../painted/looks';
 import { chooseForLine, lyricPlanNow, seeded, setLyricNow, type LyricChoice, type LyricMoment } from '../state/lyricPlan';
 import { FACES, LYRIC_FAMILIES, ensureLyricFont, lyricFontVersion } from './lyricFonts';
 import { takeInside } from '../inside/reading';
@@ -189,6 +191,8 @@ interface LineState {
   /** with everything the kit draws round it (its plate, frame and small lines): what windows keep clear of */
   room?: Rect;
   ladder: Backing[];
+  /** nothing but a shadow and a thin line round the letters may ever go behind it (a drawn place) */
+  bare?: boolean;
   target: number;
   inks: 'look' | 'light' | 'dark';
   /** stats of the picture under the text (last probe) */
@@ -348,12 +352,13 @@ export class LyricLayer {
   private facts(o: LyricOpts): FrameFacts {
     const t = o.t + LEAD;
     const st = useStudio.getState();
-    const shows = showings(o.lines);
+    // (in a drawn song a line that is written in the picture has no subtitle: it is left out of what is shown)
+    const shows = isPainted(st.presetId) ? saidInPicture(st.presetId, o.lines, showings(o.lines)) : showings(o.lines);
     const i = showingAt(shows, t);
-    let cur = i >= 0 && t < shows[i].end + FADE_OUT ? { i, line: shows[i] } : null;
+    let cur = i >= 0 && shows[i].words.length && t < shows[i].end + FADE_OUT ? { i, line: shows[i] } : null;
     // a short gap before the next showing: a knockout word holds through it until the next one knocks
     // it out (only knockout lines use the bridge; see holdTo)
-    const bridging = !cur && i >= 0 && i + 1 < shows.length && shows[i + 1].t - shows[i].end < KO_BRIDGE;
+    const bridging = !cur && i >= 0 && shows[i].words.length > 0 && i + 1 < shows.length && shows[i + 1].t - shows[i].end < KO_BRIDGE;
     if (bridging) cur = { i, line: shows[i] };
     const scale = Math.min(1, (quality.isFrozen ? 3840 : 1600) / Math.max(o.width, 1));
     const W = Math.max(2, Math.round(o.width * scale));
@@ -515,6 +520,7 @@ export class LyricLayer {
       else this.guard.propose(v, now);
       this.accentOK = this.accentReads(L, o.palette);
     }
+    this.guard.crisp = !!L.bare;
     this.guard.step(dt, now);
     // a hosted line skips the scrims but still reads the picture under it: the host answers in its
     // own world's terms (a darker wall behind a neon sign, a soft dark in the water)
@@ -630,6 +636,8 @@ export class LyricLayer {
   private ladderNow(L: LineState, st: RegionStats): Backing[] {
     // knockout answers a busy picture with its field, not a halo
     if (L.medium === 'knockout') return L.ladder;
+    // a look that wants its words bare (a drawn place) gets no halo either
+    if (L.bare) return L.ladder;
     // drawn over by hand, a thin keyline or a glow round small type dissolves into the marks: it gets a torn
     // strip of paper instead. Large type keeps the halo, which the drawing lays down as one flat ink
     if (this.finish === 'hand' && L.target < 4) return ['none', 'halo'];
@@ -694,7 +702,7 @@ export class LyricLayer {
     const R = seeded(choice?.seed ?? li * 7919 + 1);
     const portrait = H > W * 1.2;
     const unit = Math.min(W, H);
-    const base: LineState = { key, i: li, medium, moment, choice, zone: 'middle', rect: { x0: 0.1, y0: 0.4, x1: 0.9, y1: 0.6 }, ladder: ladderFor(look), target: 3, inks: look.ink, stats: null, why, kit, start: 0, nth: 0, of: 0 };
+    const base: LineState = { key, i: li, medium, moment, choice, zone: 'middle', rect: { x0: 0.1, y0: 0.4, x1: 0.9, y1: 0.6 }, ladder: ladderFor(look), bare: look.bare, target: 3, inks: look.ink, stats: null, why, kit, start: 0, nth: 0, of: 0 };
     if (quiet(medium)) return base;
 
     // the font picked in the lyrics panel wins; on Auto, the song's family (Claude's plan or the local one)

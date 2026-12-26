@@ -8,6 +8,7 @@
  */
 import type { DirectorEnv } from '../director';
 import type { Tier } from '../models';
+import type { StepImage } from './images';
 
 export interface StepTool {
   name: string;
@@ -27,8 +28,12 @@ export interface StepCall {
   maxTokens: number;
   /** how long the local backend may take (ms), when the usual three minutes are too short */
   patienceMs?: number;
-  /** check and clean Claude's answer; null = unusable */
-  finish: (output: unknown) => Record<string, unknown> | null;
+  /** pictures the server adds itself, before the request's own */
+  images?: StepImage[];
+  /** may search the web and open pages of these sites (local backend only). Nothing else on the computer is opened to it */
+  web?: string[];
+  /** check and clean Claude's answer; null = unusable. `saw`: what its searches and pages said, when it had the web */
+  finish: (output: unknown, saw: string) => Record<string, unknown> | null | Promise<Record<string, unknown> | null>;
 }
 
 export interface Step {
@@ -36,8 +41,10 @@ export interface Step {
   needs?: 'draw';
   /** switched on for this server? (a step that costs more than a site may want to pay for) */
   on?: (env: DirectorEnv, local: boolean, body: Record<string, unknown>) => boolean;
+  /** what to say when it isn't */
+  off?: string;
   /** how many JPEGs `body.images` may hold */
   maxImages: number;
   /** build the call from the (untrusted) body; a string is what's wrong with the request */
-  prepare: (body: Record<string, unknown>, images: number) => StepCall | string;
+  prepare: (body: Record<string, unknown>, images: number) => StepCall | string | Promise<StepCall | string>;
 }

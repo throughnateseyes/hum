@@ -1,0 +1,1327 @@
+/* ───────── "Draw this song" (src/ui/painted): the button in the Video tab, the line in the top bar, and the page ─────────
+   The drawings are the only decoration: everything round them is the app's own panel, type and wells. A
+   picture that isn't there yet is a blank sheet of the paper it will be drawn on. */
+
+/* ── in the Video tab ── */
+.dw-block form {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+}
+.dw-go {
+  width: 100%;
+  height: var(--h-lg);
+}
+.dw-block .field-note {
+  margin-top: var(--s-2);
+}
+.dw-wish {
+  margin-top: var(--s-2);
+}
+.dw-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-height: var(--h-sm);
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--ink-2);
+  font-size: var(--fs-2);
+  font-weight: 500;
+  transition: color var(--ease);
+}
+.dw-link:hover {
+  color: var(--ink);
+}
+.dw-link[disabled] {
+  opacity: 0.45;
+  pointer-events: none;
+}
+.dw-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  min-height: 52px;
+  padding: var(--s-2) var(--s-2) var(--s-2) 10px;
+  border: 0;
+  border-radius: var(--r);
+  background: var(--well);
+  text-align: left;
+  transition: background var(--ease);
+}
+.dw-row:hover {
+  background: var(--well-hover);
+}
+.dw-row img {
+  flex: none;
+  width: 58px;
+  height: 36px;
+  margin-left: -2px;
+  border-radius: var(--r-sm);
+  object-fit: cover;
+}
+.dw-row-t {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.dw-row-t > * {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-row-t b {
+  font-weight: 500;
+}
+.dw-row-t span {
+  font-size: var(--fs-2);
+  color: var(--ink-2);
+  font-variant-numeric: tabular-nums;
+}
+.dw-row .spin {
+  flex: none;
+  color: var(--ink-3);
+}
+.dw-row .btn:not(.primary) {
+  background: var(--raised);
+  box-shadow: var(--shadow-raised);
+}
+.dw-row-more {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--s-2);
+}
+.dw-row-more .field-note {
+  color: var(--danger-ink);
+}
+.dw-row-more .btn {
+  margin-top: 6px;
+}
+
+/* ── the line that is there wherever one is in the app ── */
+.dw-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  flex: none;
+  max-width: 240px;
+  height: 28px;
+  margin-left: var(--s-1);
+  padding: 0 10px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: var(--well);
+  color: var(--ink-2);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  transition: background var(--ease), color var(--ease);
+}
+.dw-chip:hover {
+  background: var(--well-hover);
+  color: var(--ink);
+}
+.dw-chip .spin {
+  width: 10px;
+  height: 10px;
+  color: var(--ink-3);
+}
+.dw-chip.wait {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.dw-chip.wait:hover {
+  background: var(--accent-hover);
+}
+/* a phone's top bar is full: it stands on the picture */
+.app.phone .dw-chip {
+  position: absolute;
+  top: calc(env(safe-area-inset-top) + 62px);
+  left: calc(env(safe-area-inset-left) + 10px);
+  z-index: 8;
+  height: 44px;
+  margin: 0;
+  padding: 0 14px;
+  border-radius: 14px;
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+.app.phone.land .dw-chip {
+  top: 10px;
+}
+.app.phone .dw-chip.wait {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+.app:is(.perform, .bare) .dw-chip {
+  display: none;
+}
+
+/* ── the page ── */
+.dw-page {
+  position: fixed;
+  inset: 44px 0 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  background: var(--panel);
+  animation: dw-in 0.18s ease-out;
+}
+.dw-page:focus-visible {
+  outline: none;
+}
+@keyframes dw-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+}
+.app.perform .dw-page {
+  display: none;
+}
+.dw-top {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  height: 54px;
+  padding: 0 var(--s-3) 0 var(--s-4);
+  border-bottom: 1px solid var(--line);
+}
+.dw-tabs button {
+  padding: 0 14px;
+}
+.dw-tabs button[disabled] {
+  color: var(--ink-3);
+  opacity: 0.7;
+}
+.dw-now {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--s-2);
+  margin-right: var(--s-2);
+  color: var(--ink-2);
+}
+.dw-now .spin {
+  flex: none;
+  color: var(--ink-3);
+}
+.dw-line {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dw-far {
+  flex: none;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.dw-now .btn {
+  margin-left: var(--s-1);
+}
+.dw-trouble {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  padding: var(--s-2) max(var(--s-4), calc((100% - 1304px) / 2), min(48px, 4%));
+  background: var(--danger-soft);
+  color: var(--danger-ink);
+}
+.dw-trouble span {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.dw-body {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  container: dw / inline-size;
+  display: flex;
+  flex-direction: column;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line-2) transparent;
+}
+.dw-view,
+.dw-brief {
+  flex: 1 0 auto;
+  width: 100%;
+  max-width: 1400px;
+  margin: 0 auto;
+  padding: 44px 48px 56px;
+}
+.dw-title {
+  margin-bottom: 28px;
+}
+.dw-title h2 {
+  margin: 0;
+  font-size: 30px;
+  font-weight: 500;
+  line-height: 1.15;
+  letter-spacing: -0.022em;
+  text-wrap: balance;
+}
+.dw-title p {
+  max-width: 62ch;
+  margin: 6px 0 0;
+  font-size: var(--fs-4);
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.dw-title-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  gap: var(--s-5);
+}
+.dw-title-row .btn {
+  flex: none;
+}
+
+/* the bar at the foot of the page: what to do next */
+.dw-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  min-height: 64px;
+  padding: var(--s-3) var(--s-4);
+  border-top: 1px solid var(--line);
+  background: var(--panel);
+}
+.dw-body > .dw-bar {
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  flex: none;
+  padding: var(--s-3) max(48px, calc((100% - 1304px) / 2));
+}
+.dw-bar.call {
+  flex: none;
+  padding: var(--s-3) 48px;
+}
+.dw-bar-l {
+  flex: none;
+  max-width: 34%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--fs-4);
+  font-weight: 500;
+}
+.dw-bar > .spacer {
+  color: var(--ink-2);
+}
+.dw-bar input.txt {
+  flex: 1;
+  width: auto;
+  min-width: 0;
+  height: var(--h-lg);
+}
+.dw-bar input.txt:disabled {
+  opacity: 1;
+  background: none;
+}
+.dw-bar-a {
+  display: flex;
+  gap: 6px;
+}
+
+/* ── the song: a page to read ── */
+.dw-brief {
+  display: grid;
+  grid-template-columns: minmax(0, 640px) minmax(0, 300px);
+  align-content: start;
+  column-gap: 96px;
+  max-width: 1132px;
+}
+.dw-brief > .dw-title {
+  grid-column: 1 / -1;
+}
+.dw-main .lead {
+  font-size: 19px;
+  line-height: 1.5;
+  letter-spacing: -0.012em;
+}
+.dw-main > .lead {
+  margin-top: 0;
+}
+.dw-blank .lead {
+  color: var(--ink-2);
+}
+.dw-part {
+  margin-top: 26px;
+}
+.dw-side > .dw-part:first-child {
+  margin-top: 6px;
+}
+.dw-part h3 {
+  margin: 0 0 7px;
+  font-size: var(--fs-2);
+  font-weight: 500;
+  color: var(--ink-3);
+}
+.dw-part p {
+  margin: 0;
+  line-height: 1.55;
+  text-wrap: pretty;
+}
+.dw-main .dw-part {
+  font-size: 15px;
+}
+.dw-side {
+  font-size: var(--fs-3);
+  color: var(--ink-2);
+}
+.dw-blank .dw-part {
+  padding-bottom: 34px;
+}
+.dw-part ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* text that can be changed: text until the pointer or the caret is on it */
+.dw-edit {
+  display: block;
+  width: calc(100% + 16px);
+  margin: -4px -8px;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: transparent;
+  line-height: 1.55;
+  resize: none;
+  overflow: hidden;
+  cursor: text;
+  transition: background var(--ease), box-shadow var(--ease);
+}
+.dw-edit:hover {
+  background: var(--hover);
+}
+.dw-edit:focus {
+  background: var(--well);
+  box-shadow: var(--focus);
+}
+.dw-motifs li {
+  display: grid;
+  grid-template-columns: minmax(0, 200px) minmax(0, 1fr) 26px;
+  column-gap: var(--s-4);
+  align-items: start;
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.dw-motifs li:first-child {
+  border-top: 0;
+  padding-top: 4px;
+}
+.dw-motifs .thing {
+  font-weight: 500;
+}
+.dw-motifs .why {
+  color: var(--ink-2);
+}
+.dw-avoid li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 26px;
+  column-gap: var(--s-4);
+  align-items: start;
+  padding: 3px 0;
+}
+.dw-out {
+  opacity: 0;
+}
+li:hover > .dw-out,
+li:focus-within > .dw-out {
+  opacity: 1;
+}
+@media (hover: none) {
+  .dw-out {
+    opacity: 1;
+  }
+}
+.dw-add {
+  margin-top: 2px;
+}
+.dw-part input.dw-add-in {
+  margin-top: 2px;
+}
+.dw-hint {
+  margin-top: 26px;
+}
+.dw-facts li + li,
+.dw-links li + li {
+  margin-top: 8px;
+}
+.dw-facts li,
+.dw-links li {
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+.dw-side a {
+  color: var(--ink);
+  text-decoration: underline;
+  text-decoration-color: var(--line-2);
+  text-underline-offset: 3px;
+  transition: text-decoration-color var(--ease);
+}
+.dw-side a:hover {
+  text-decoration-color: currentColor;
+}
+.dw-side a.dw-src {
+  color: var(--ink-3);
+  font-size: var(--fs-2);
+}
+.dw-credit {
+  display: block;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.dw-side .field-note {
+  margin-top: 10px;
+}
+
+/* ── a sheet: a picture, or the blank paper it will be on (in the dark theme with the light off) ── */
+:is(.dw-sheet, .dw-seg-p) {
+  background: color-mix(in oklab, var(--paper, var(--well)) 24%, var(--well));
+}
+:root[data-theme='dark'] :is(.dw-sheet, .dw-seg-p) {
+  background: color-mix(in oklab, var(--paper, var(--well)) 14%, var(--well));
+}
+.dw-sheet {
+  position: relative;
+  aspect-ratio: 16 / 9;
+  overflow: hidden;
+  border-radius: 10px;
+}
+.dw-sheet::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  box-shadow: inset 0 0 0 1px var(--edge);
+  pointer-events: none;
+}
+.dw-sheet img,
+.dw-seg-p img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  animation: dw-laid 0.7s ease-out;
+}
+@keyframes dw-laid {
+  from {
+    opacity: 0;
+  }
+}
+.dw-large-btn {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  border: 0;
+  border-radius: var(--r-ctl);
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-raised);
+  opacity: 0;
+  transition: opacity var(--ease);
+}
+.dw-pitch:hover .dw-large-btn,
+.dw-pic:hover .dw-large-btn,
+.dw-large-btn:focus-visible {
+  opacity: 1;
+}
+
+/* ── the directions ── */
+.dw-pitches {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 40px 28px;
+}
+.dw-pitch {
+  position: relative;
+  min-width: 0;
+}
+.dw-pick {
+  border-radius: 10px;
+  cursor: pointer;
+}
+.dw-pick.still {
+  cursor: default;
+}
+.dw-pick:focus-visible {
+  outline: none;
+}
+.dw-pick .dw-sheet {
+  transition: box-shadow var(--ease);
+}
+.dw-pick:focus-visible .dw-sheet {
+  box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px color-mix(in srgb, var(--accent) 45%, transparent);
+}
+.dw-pitch.on .dw-pick:not(.still) .dw-sheet {
+  box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent);
+}
+.dw-pitches.picked .dw-pitch:not(.on) .dw-sheet img {
+  opacity: 0.55;
+}
+.dw-pitches .dw-sheet img {
+  transition: opacity 0.2s ease;
+}
+.dw-pitches.picked .dw-pitch:not(.on):hover .dw-sheet img {
+  opacity: 1;
+}
+.dw-pitch-t {
+  display: flex;
+  align-items: baseline;
+  gap: var(--s-2);
+  margin-top: 14px;
+}
+.dw-pitch h3 {
+  margin: 0;
+  font-size: var(--fs-5);
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.dw-pitch.drawing h3 {
+  color: var(--ink-2);
+}
+.dw-mark {
+  font-size: var(--fs-2);
+  font-weight: 500;
+  color: var(--accent);
+}
+.dw-idea {
+  max-width: 56ch;
+  margin: 4px 0 0;
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.dw-made {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px 10px;
+  margin-top: 12px;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.dw-colours {
+  flex: none;
+  display: flex;
+  overflow: hidden;
+  border-radius: 3px;
+  box-shadow: 0 0 0 1px var(--edge);
+}
+.dw-colours i {
+  width: 14px;
+  height: 14px;
+}
+.dw-wait {
+  position: absolute;
+  left: 14px;
+  bottom: 11px;
+  padding: 2px 8px;
+  border-radius: var(--r-sm);
+  background: var(--panel);
+  color: var(--ink-2);
+  font-size: var(--fs-2);
+}
+.dw-failed {
+  display: flex;
+  align-items: center;
+  gap: var(--s-3);
+  margin-top: 10px;
+  color: var(--danger-ink);
+  font-size: var(--fs-2);
+}
+
+/* ── the places ── */
+/* the whole song: every part as wide as it is long, in the picture it plays in */
+.dw-strip {
+  position: relative;
+  display: flex;
+  gap: 2px;
+  margin-bottom: 40px;
+}
+.dw-seg {
+  flex: 1 1 0;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  text-align: left;
+}
+.dw-seg-p {
+  display: block;
+  height: 76px;
+  overflow: hidden;
+  box-shadow: inset 0 0 0 1px var(--edge);
+}
+.dw-seg:first-child .dw-seg-p {
+  border-radius: 10px 0 0 10px;
+}
+.dw-seg:nth-last-child(2) .dw-seg-p {
+  border-radius: 0 10px 10px 0;
+}
+.dw-seg-n {
+  display: block;
+  margin-top: 6px;
+  overflow: hidden;
+  font-size: var(--fs-1);
+  color: var(--ink-3);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  transition: color var(--ease);
+}
+.dw-seg.lit .dw-seg-n,
+.dw-seg:focus-visible .dw-seg-n {
+  color: var(--ink);
+}
+.dw-seg:focus-visible {
+  outline: none;
+}
+.dw-seg.lit .dw-seg-p,
+.dw-seg:focus-visible .dw-seg-p {
+  box-shadow: 0 2px 0 var(--accent);
+}
+.dw-seg:disabled {
+  cursor: default;
+}
+.dw-head {
+  position: absolute;
+  top: -4px;
+  left: -1px;
+  width: 2px;
+  height: 84px;
+  border-radius: 1px;
+  background: var(--rec);
+  pointer-events: none;
+}
+.dw-places {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 36px 28px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.dw-place {
+  min-width: 0;
+  scroll-margin: 24px;
+}
+.dw-place:focus-visible {
+  outline: none;
+}
+.dw-pic {
+  position: relative;
+}
+.dw-place:focus-visible .dw-sheet {
+  box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent);
+}
+.dw-place.drawing .dw-sheet img,
+.dw-place.failed .dw-sheet img {
+  opacity: 0.55;
+}
+.dw-place-t {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--s-3);
+  margin-top: 11px;
+}
+.dw-place h3 {
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-4);
+  font-weight: 500;
+}
+.dw-state {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.dw-state .spin {
+  width: 10px;
+  height: 10px;
+}
+.dw-place.failed .dw-state,
+.dw-error {
+  color: var(--danger-ink);
+}
+.dw-when,
+.dw-what,
+.dw-error {
+  margin: 2px 0 0;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+}
+.dw-when {
+  color: var(--ink-3);
+}
+.dw-what {
+  display: -webkit-box;
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  margin-top: 5px;
+  color: var(--ink-2);
+}
+.dw-again {
+  display: flex;
+  gap: 6px;
+  min-height: var(--h);
+  margin-top: 6px;
+}
+.dw-again .btn.ghost.sm:first-child {
+  margin-left: -10px;
+}
+.dw-again input.txt {
+  flex: 1;
+  min-width: 0;
+  width: auto;
+}
+.dw-story {
+  max-width: 68ch;
+  margin-top: 48px;
+  font-size: var(--fs-4);
+  color: var(--ink-2);
+}
+.dw-after {
+  display: flex;
+  gap: 6px;
+  min-height: 48px;
+  margin-top: 28px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+}
+.dw-after:not(.asking) .btn:first-child {
+  margin-left: -12px;
+}
+.dw-after.asking {
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--s-3) var(--s-5);
+}
+.dw-after.asking input.txt {
+  flex: 1 1 260px;
+  width: auto;
+  height: var(--h);
+}
+.dw-after p {
+  margin: 2px 0 0;
+  font-size: var(--fs-2);
+  color: var(--ink-2);
+}
+.dw-after b {
+  font-weight: 500;
+}
+
+/* ── the rough cut and the first place: something to watch, and what to say about it ── */
+.dw-watch {
+  display: grid;
+  grid-template-columns: minmax(0, 880px) minmax(180px, 1fr);
+  gap: 28px;
+  align-items: end;
+  margin-bottom: 32px;
+}
+.dw-watch-t p {
+  margin: 0 0 12px;
+  max-width: 34ch;
+  line-height: 1.5;
+  color: var(--ink-2);
+  text-wrap: pretty;
+}
+.dw-watch-t .btn {
+  margin-left: -12px;
+}
+.dw-player {
+  position: relative;
+  display: block;
+  width: 100%;
+  padding: 0;
+  border: 0;
+  border-radius: 10px;
+  background: none;
+}
+.dw-player:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 3px var(--panel), 0 0 0 5px var(--accent);
+}
+.dw-player .dw-sheet {
+  display: block;
+}
+.dw-player video {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+}
+.dw-play {
+  position: absolute;
+  left: 14px;
+  bottom: 14px;
+  display: grid;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border-radius: 50%;
+  background: var(--raised);
+  color: var(--ink);
+  box-shadow: var(--shadow-card);
+}
+.dw-rough-still img {
+  opacity: 0.55;
+}
+.dw-checked {
+  max-width: 62ch;
+  margin: 0;
+  font-size: var(--fs-4);
+  line-height: 1.5;
+  color: var(--ink-2);
+}
+.dw-progress {
+  width: min(420px, 100%);
+  height: 4px;
+  margin-top: 16px;
+  accent-color: var(--accent);
+}
+/* the words as they will be written, in columns so a whole song is seen at once */
+.dw-lyrics {
+  columns: 3 260px;
+  column-gap: 40px;
+  margin: 28px 0 0;
+  padding: 0;
+  list-style: none;
+  line-height: 1.5;
+}
+.dw-lyrics li {
+  display: flex;
+  gap: var(--s-3);
+  padding: 3px 0;
+  break-inside: avoid;
+}
+.dw-lyrics .t {
+  flex: none;
+  width: 34px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.dw-unread ul {
+  max-width: 68ch;
+}
+.dw-unread li {
+  display: flex;
+  gap: var(--s-4);
+  padding: 9px 0;
+  border-top: 1px solid var(--line);
+}
+.dw-unread li:first-child {
+  border-top: 0;
+}
+.dw-unread .t {
+  flex: none;
+  width: 36px;
+  color: var(--ink-3);
+  font-variant-numeric: tabular-nums;
+}
+.dw-unread small,
+.dw-ways small {
+  display: block;
+  margin-top: 2px;
+  font-size: var(--fs-2);
+  line-height: 1.45;
+  color: var(--ink-3);
+}
+.dw-unread .btn {
+  margin-top: 10px;
+}
+.dw-hard {
+  margin: 5px 0 0;
+  font-size: var(--fs-2);
+  color: var(--ink-3);
+}
+.dw-hand b {
+  font-weight: 500;
+  color: var(--ink);
+}
+.dw-lines li {
+  grid-template-columns: minmax(0, 240px) minmax(0, 1fr);
+}
+.dw-lines li:not(.main) .thing {
+  font-weight: 400;
+}
+.dw-lines:not(:has(.main)) .thing,
+.dw-lines .main .thing {
+  font-weight: 500;
+}
+.dw-ways > div {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-4);
+  color: var(--ink);
+}
+.dw-ways > div + div {
+  margin-top: 12px;
+}
+.dw-ways .toggle {
+  flex: none;
+  margin-top: 1px;
+}
+
+/* ── one picture, as large as it goes ── */
+.dw-large {
+  width: min(96vw, calc((100dvh - 110px) * 16 / 9));
+  max-width: none;
+  max-height: none;
+  padding: 0;
+  border: 0;
+  border-radius: var(--r-lg);
+  background: var(--panel);
+  color: var(--ink);
+  box-shadow: var(--shadow-lg);
+  overflow: hidden;
+}
+.dw-large::backdrop {
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+}
+.dw-large img {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  object-fit: cover;
+}
+.dw-large-bar > .btn {
+  flex: none;
+}
+.dw-large-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--s-1);
+  padding: 9px var(--s-3);
+}
+.dw-large-bar b {
+  min-width: 0;
+  padding: 0 var(--s-2);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 500;
+}
+.dw-large-bar .prev svg {
+  transform: rotate(90deg);
+}
+.dw-large-bar .next svg {
+  transform: rotate(-90deg);
+}
+
+/* ── narrower: a small window, a tablet, a phone ── */
+@container dw (max-width: 1020px) {
+  .dw-view,
+  .dw-brief {
+    padding: 32px 28px 44px;
+  }
+  .dw-body > .dw-bar {
+    padding: var(--s-3) 28px;
+  }
+  .dw-brief {
+    column-gap: 48px;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 240px);
+  }
+  .dw-pitches {
+    gap: 32px 20px;
+  }
+  .dw-places {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 32px 20px;
+  }
+}
+/* the directions one under the other, their words beside them */
+@container dw (min-width: 561px) and (max-width: 900px) {
+  .dw-pitches {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 28px;
+  }
+  .dw-pick {
+    display: grid;
+    grid-template-columns: minmax(0, 3fr) minmax(0, 2fr);
+    column-gap: 24px;
+    align-items: start;
+  }
+  .dw-pitch-t {
+    margin-top: 6px;
+  }
+  .dw-large-btn {
+    right: auto;
+    left: calc((100% - 24px) * 0.6 - 38px);
+  }
+  .dw-place .dw-large-btn {
+    right: 8px;
+    left: auto;
+  }
+}
+@container dw (max-width: 760px) {
+  .dw-watch {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 14px;
+  }
+  .dw-watch-t p {
+    max-width: none;
+  }
+  .dw-brief {
+    display: block;
+  }
+  .dw-side {
+    margin-top: 32px;
+    padding-top: 2px;
+    border-top: 1px solid var(--line);
+  }
+  .dw-side > .dw-part:first-child {
+    margin-top: 22px;
+  }
+}
+@container dw (max-width: 560px) {
+  .dw-pitches {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 36px;
+  }
+  .dw-view,
+  .dw-brief {
+    padding: 24px 16px 32px;
+  }
+  .dw-title {
+    margin-bottom: 20px;
+  }
+  .dw-title h2 {
+    font-size: 26px;
+  }
+  .dw-title-row {
+    display: block;
+  }
+  .dw-title-row .btn {
+    width: 100%;
+    margin-top: 16px;
+  }
+  .dw-main .lead {
+    font-size: 17px;
+  }
+  .dw-motifs li {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    row-gap: 2px;
+    column-gap: 8px;
+  }
+  .dw-motifs .why {
+    grid-area: 2 / 1;
+  }
+  .dw-lines li {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dw-motifs .dw-out {
+    grid-area: 1 / 2 / 3;
+  }
+  .dw-avoid li {
+    grid-template-columns: minmax(0, 1fr) 44px;
+    column-gap: 8px;
+    align-items: center;
+  }
+  .dw-places {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .dw-seg-p {
+    height: 56px;
+  }
+  .dw-head {
+    height: 64px;
+  }
+  .dw-strip {
+    margin-bottom: 28px;
+  }
+  .dw-body > .dw-bar {
+    padding: 10px 16px calc(10px + env(safe-area-inset-bottom));
+  }
+}
+
+/* a phone: the whole screen, thumbs, and the status under the tabs */
+.app.phone .dw-page {
+  inset: 0;
+  z-index: 84;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) 0 env(safe-area-inset-left);
+}
+.app.phone .dw-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
+  gap: 4px 0;
+  height: auto;
+  padding: 6px 6px 8px 16px;
+}
+.app.phone .dw-tabs {
+  grid-column: 1 / -1;
+  grid-row: 2;
+  display: flex;
+  margin-right: 10px;
+}
+.app.phone .dw-tabs button {
+  flex: 1 0 auto;
+  height: 44px;
+  padding: 0 12px;
+}
+/* (six of them: they slide) */
+.app.phone .dw-tabs {
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+.app.phone .dw-now {
+  grid-column: 1;
+  grid-row: 1;
+  justify-content: flex-start;
+}
+/* what it's doing over how far it is: side by side there is no room for either */
+.app.phone .dw-now {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0;
+  line-height: 1.3;
+}
+.app.phone .dw-now .spin {
+  grid-area: 1 / 1 / 3;
+  margin-right: 10px;
+}
+.app.phone .dw-line {
+  grid-area: 1 / 2;
+}
+.app.phone .dw-line:has(+ .dw-far:empty) {
+  grid-area: 1 / 2 / 3;
+}
+.app.phone .dw-far {
+  grid-area: 2 / 2;
+  font-size: var(--fs-2);
+}
+.app.phone .dw-now .btn {
+  grid-area: 1 / 3 / 3;
+}
+.app.phone .dw-top > .btn.icon {
+  width: 44px;
+  height: 44px;
+}
+.app.phone .dw-page :is(.dw-now, .dw-trouble, .dw-again, .dw-after, .dw-bar, .dw-title-row, .dw-failed, .dw-large-bar) .btn {
+  min-height: 44px;
+}
+.app.phone .dw-out {
+  width: 44px;
+  height: 44px;
+  opacity: 1;
+}
+.app.phone .dw-page input.txt {
+  height: 44px;
+}
+.app.phone :is(.dw-link, .dw-go, .dw-wish, .dw-row-more .btn) {
+  min-height: 44px;
+}
+.app.phone .dw-large-btn {
+  opacity: 1;
+  width: 44px;
+  height: 44px;
+  background: color-mix(in srgb, var(--raised) 86%, transparent);
+}
+.app.phone .dw-bar {
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.app.phone .dw-bar input.txt {
+  flex: 1 1 100%;
+}
+.app.phone .dw-body > .dw-bar .dw-bar-l,
+.app.phone .dw-bar.none input {
+  display: none;
+}
+.app.phone .dw-bar-l {
+  max-width: 100%;
+}
+.app.phone .dw-bar-a {
+  width: 100%;
+}
+.app.phone .dw-bar-a .btn {
+  flex: 1;
+}
+.app.phone .dw-bar.call {
+  padding: 12px 16px calc(12px + env(safe-area-inset-bottom));
+}
+.app.phone .dw-bar.call .spacer {
+  flex: 1 1 100%;
+  font-size: var(--fs-2);
+}
+.app.phone .dw-bar.call .btn {
+  width: 100%;
+}
+.app.phone .dw-again {
+  flex-wrap: wrap;
+}
+.app.phone .dw-again input.txt {
+  flex: 1 1 100%;
+}
+.app.phone .dw-side :is(.dw-links, .dw-facts) a:not(.dw-src) {
+  display: inline-block;
+  padding: 10px 0;
+}
+.app.phone .dw-links li + li {
+  margin-top: 0;
+}
+
+/* on its side: one row on top, so the pictures keep the height */
+.app.phone.land .dw-top {
+  grid-template-columns: minmax(0, 300px) minmax(0, 1fr) 44px 44px;
+  column-gap: var(--s-2);
+  padding: 4px 6px 4px 16px;
+}
+.app.phone.land .dw-tabs {
+  grid-area: 1 / 1;
+  margin: 0;
+}
+.app.phone.land .dw-now {
+  grid-area: 1 / 2;
+}
+.app.phone.land .dw-large-btn {
+  left: calc((100% - 24px) * 0.6 - 52px);
+}
+.app.phone.land .dw-pic .dw-large-btn {
+  left: auto;
+}
+.app.phone.land .dw-bar input.txt {
+  flex: 1 1 0;
+}
+.app.phone.land .dw-bar-a {
+  width: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .dw-page,
+  .dw-sheet img,
+  .dw-seg-p img {
+    animation: none;
+  }
+  .dw-page *,
+  .dw-chip,
+  .dw-row {
+    transition: none;
+  }
+}

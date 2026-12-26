@@ -27,8 +27,11 @@ import { useStudio, type LyricStyle, type Pace, type PopupMode, type SongColors,
 import { changeLyrics } from './lyricsOpen';
 import { Checklist } from './Checklist';
 import { DrawingsSection } from './Drawings';
+import { DrawBlock } from './painted/DrawBlock';
 import { FinishTiles, finishTip } from './FinishTiles';
 import { seeNextCut, seeWords } from './seeTry';
+import { WordCheckLine } from './words/WordCheckLine';
+import { useWordsLeft } from '../state/words';
 import { getScene } from '../scenes';
 import { Field, Group, Section, Seg, Slider, SwitchRow } from './controls';
 import { MOODS } from '../presets/moods';
@@ -83,6 +86,7 @@ function MakeBlock() {
       <Checklist>
         <FramesNote />
       </Checklist>
+      <DrawBlock />
       {making && (
         <div className="vp-step" role="status">
           <span>
@@ -523,6 +527,7 @@ const LETTERING = KIT_CHOICES.map((c) => ({ ...c, span: c.v === 'auto' ? 4 : 1 }
 const KIT_NAME: Record<KitId, string> = { clean: 'clean type', tape: 'Tape lettering', film: 'Film lettering', print: 'Print lettering', hand: 'hand-drawn lettering' };
 
 function WordsSection() {
+  const wordsLeft = useWordsLeft();
   const status = useStudio((s) => s.lyricsStatus);
   const style = useStudio((s) => s.lyricStyle);
   const kit = useStudio((s) => s.typeKit);
@@ -542,12 +547,13 @@ function WordsSection() {
     set({ typeKit: v });
   };
   return (
-    <Section id="video.words" title="Words" value={status === 'found' ? (LYRIC_STYLES.find((l) => l.v === style)?.label ?? '') : text.trim() ? 'Title' : 'No lyrics'} collapsible defaultOpen={false}>
+    <Section id="video.words" title="Words" value={wordsLeft || (status === 'found' ? (LYRIC_STYLES.find((l) => l.v === style)?.label ?? '') : text.trim() ? 'Title' : 'No lyrics')} collapsible defaultOpen={false}>
       {(status === 'found' || status === 'plain' || status === 'none') && (
         <button className="btn sm ghost" onClick={changeLyrics}>
           {status === 'none' ? 'Find lyrics…' : 'Wrong lyrics? Change them…'}
         </button>
       )}
+      <WordCheckLine />
       {status === 'found' && (
         <Field label="Lyrics" tip="How the song's words show on the video. More lyric settings (font, timing) are under Lyrics in the top bar.">
           <Seg

@@ -1,4 +1,5 @@
 import type { Backing } from './legibility';
+import { isPainted } from '../painted/looks';
 
 /**
  * How each look wants lyrics treated, filled from the legibility audit (docs/LYRICS-AUDIT.md).
@@ -23,6 +24,8 @@ export interface LyricProfile {
   own: Own;
   ink: 'look' | 'light' | 'dark';
   plate: Exclude<Backing, 'none'>;
+  /** nothing heavier than a shadow and a thin line round the letters, ever */
+  bare?: boolean;
 }
 
 /**
@@ -111,16 +114,21 @@ export const CATEGORY_PROFILES: Record<string, LyricProfile> = {
   code: P(1, 0.7, 0.7, 0.7, ['bottom', 'middle', 'top'], 'none', 'look', 'soft'),
 };
 
+/** a drawn place (src/painted): a plate behind the words would wash out the people drawn there */
+const PAINTED: LyricProfile = { ...P(1, 0.4, 0.3, 0.6, ['bottom', 'top'], 'none', 'look', 'shadow'), bare: true };
+
 const DEFAULT = CATEGORY_PROFILES.form;
 
 /** the profile for a look, falling back to its scene's kind */
 export function profileFor(lookId: string | null | undefined, category?: string, showsLyrics?: boolean): LyricProfile {
+  if (isPainted(lookId)) return PAINTED;
   const p = (lookId && LOOK_PROFILES[lookId]) || (category && CATEGORY_PROFILES[category]) || DEFAULT;
   return showsLyrics && p.own !== 'carries' ? { ...p, own: 'carries' } : p;
 }
 
 /** backings the guard may use on a look, lightest first */
 export function ladderFor(p: LyricProfile): Backing[] {
+  if (p.bare) return ['none', 'shadow', 'soft'];
   if (p.plate === 'paper') return ['none', 'shadow', 'paper'];
   if (p.plate === 'band') return ['none', 'shadow', 'band'];
   if (p.plate === 'soft') return ['none', 'shadow', 'soft', 'band'];

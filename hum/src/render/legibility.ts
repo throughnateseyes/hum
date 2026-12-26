@@ -494,6 +494,8 @@ export class Guard {
   lo = 0;
   hi = 1;
   edge = 0;
+  /** the keyline without its glow, and thinner: over a drawing a glow is a patch of fog */
+  crisp = false;
   private want: Verdict | null = null;
   private wantSince = 0;
   private inkFlipSince = -1;
@@ -681,9 +683,11 @@ export function drawKeyline(g: CanvasRenderingContext2D, gd: Guard, text: string
   g.miterLimit = 2;
   g.globalAlpha *= k;
   g.strokeStyle = css(gd.plate);
-  g.shadowColor = css(gd.plate, 0.9);
-  g.shadowBlur = size * 0.34;
-  g.lineWidth = Math.max(2.5, (size * KEYLINE) / (1 + size / 150));
+  if (!gd.crisp) {
+    g.shadowColor = css(gd.plate, 0.9);
+    g.shadowBlur = size * 0.34;
+  }
+  g.lineWidth = Math.max(2.5, (size * (gd.crisp ? 0.15 : KEYLINE)) / (1 + size / 150));
   g.strokeText(text, x, y);
   // and inside the letters too, so a word drawn faint (not sung yet) is faint on the plate, not on the picture
   g.shadowColor = 'transparent';

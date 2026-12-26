@@ -546,7 +546,7 @@ export type PlanReply =
   | { ok: false; reason: string };
 
 /** `closed`: no AI here, or no access code: asking again would be refused the same way */
-export type StepReply = { ok: true; json: Record<string, unknown>; via: 'api' | 'subscription' } | { ok: false; reason: string; closed?: boolean };
+export type StepReply = { ok: true; json: Record<string, unknown>; via: 'api' | 'subscription' } | { ok: false; reason: string; closed?: boolean; /** what went wrong, when the server says (the drawing steps): 'signin' | 'limit' | 'busy' | 'bad' | 'request', or 'away' when it can't be reached */ kind?: string };
 
 /**
  * One director step (server/steps): a small Claude call that is part of a longer job. Never throws for
@@ -559,16 +559,18 @@ export async function requestStep(mode: string, body: Record<string, unknown>, o
     res = await postDirector((accessCode) => ({ mode, accessCode, ...body }), opts);
   } catch (err) {
     if (opts.signal?.aborted) throw err;
-    return { ok: false, reason: 'Couldn’t reach the AI director (offline?).' };
+    return { ok: false, reason: 'Couldn’t reach the AI director (offline?).', kind: 'away' };
   }
   const json: unknown = await res.json().catch(() => null);
   if (opts.signal?.aborted) throw new DOMException('Cancelled', 'AbortError');
-  if (res.ok && isObj(json)) return { ok: true, json, via: json.via === 'subscription' ? 'subscription' : 'api' };
+  const kind = isObj(json) && typeof json.kind === 'string' && typeof json.error === 'string' ? { kind: json.kind } : {};
+  // (a long step answers before it knows how it ends, so its trouble can come with a 200)
+  if (res.ok && isObj(json) && !kind.kind) return { ok: true, json, via: json.via === 'subscription' ? 'subscription' : 'api' };
   if (res.status === 501) return { ok: false, reason: 'AI is switched off on this site.', closed: true };
   if (res.status === 403) return { ok: false, reason: 'The AI director needs an access code.', closed: true };
   const note = isObj(json) ? str(json.note, 160) : '';
-  if (res.status === 429) return { ok: false, reason: note || 'The AI director is rate limited right now.' };
-  return { ok: false, reason: note || `The AI director answered with an error (${res.status}).` };
+  if (res.status === 429) return { ok: false, reason: note || 'The AI director is rate limited right now.', ...kind };
+  return { ok: false, reason: note || `The AI director answered with an error (${res.status}).`, ...kind };
 }
 
 /**

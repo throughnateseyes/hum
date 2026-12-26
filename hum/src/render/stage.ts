@@ -65,11 +65,22 @@ void main(){
   float zoom = min((0.028 * uKick + 0.07 * hit + 0.025 * uBuild) * a, uMost); // words in the picture stay in the frame
   float f = floor(uTime * 30.0);
   vec2 shake = (vec2(h(f), h(f + 7.31)) - 0.5) * (0.005 * uBuild + 0.012 * hit) * a;
+#ifdef SOFT
+  zoom *= 0.5;
+  shake *= 0.5;
+#endif
   vec2 uv = c * (1.0 - zoom) + 0.5 + shake;
   vec2 dir = normalize(c + 1e-4) * (0.0018 * uSnare + 0.006 * hit) * a;
+#ifdef SOFT
+  dir = vec2(0.0);
+#endif
   vec3 col = vec3(texture2D(tMap, uv + dir).r, texture2D(tMap, uv).g, texture2D(tMap, uv - dir).b);
+#ifdef SOFT
+  col *= 1.0 + 0.02 * uKick * a; // (a picture that is mostly white paper flickers with more)
+#else
   col *= 1.0 + 0.1 * uKick * a;
   col = mix(col, 1.0 - col, smoothstep(0.86, 1.0, uDrop) * min(uAmt, 1.0) * 0.85);
+#endif
   vec2 q = c * vec2(max(uAspect, 1.0), max(1.0 / uAspect, 1.0));
   col *= 1.0 - smoothstep(0.3, 0.85, length(q) * 1.25) * uBuild * 0.38 * a;
   gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
@@ -196,7 +207,12 @@ export class Stage {
   private snapshotResolvers: ((url: string) => void)[] = [];
   private impactRT: THREE.WebGLRenderTarget;
   private impactMat: THREE.ShaderMaterial;
+  /** the one of the two below that suits the look on stage */
   private impactQuad: ReturnType<typeof createFullscreenQuad>;
+  private hardQuad: ReturnType<typeof createFullscreenQuad>;
+  /** for looks with `softHits`. A shader of its own, so every other look's stays as it is to the last bit */
+  private softMat: THREE.ShaderMaterial;
+  private softQuad: ReturnType<typeof createFullscreenQuad>;
   private shaped = {} as AudioFrame;
   /** the song's emotional state and the shared world, the same for every look on this stage */
   private feel = new FeelTracker();
@@ -284,7 +300,11 @@ export class Stage {
       depthTest: false,
       depthWrite: false,
     });
-    this.impactQuad = createFullscreenQuad(this.impactMat);
+    this.impactQuad = this.hardQuad = createFullscreenQuad(this.impactMat);
+    this.softMat = this.impactMat.clone();
+    this.softMat.defines = { SOFT: '' };
+    this.softMat.uniforms = this.impactMat.uniforms;
+    this.softQuad = createFullscreenQuad(this.softMat);
     this.impactRT = makeRenderTarget(2, 2);
     this.holdRT = makeRenderTarget(2, 2);
 
@@ -579,7 +599,7 @@ export class Stage {
     const size = r.getSize(new THREE.Vector2());
     r.setViewport(0, 0, w / pr, h / pr);
     if (impact > 0.001) {
-      this.setImpactUniforms(tex, base.audio, base.time, impact, w / h);
+      this.setImpactUniforms(tex, base.audio, base.time, impact, w / h, this.peekLive?.def);
       this.impactQuad.render(r, null);
     } else {
       this.shared.blit(tex, null);
@@ -592,8 +612,10 @@ export class Stage {
     out.getContext('2d')?.drawImage(this.canvas, 0, this.canvas.height - h, w, h, 0, 0, w, h);
   }
 
-  private setImpactUniforms(tex: THREE.Texture, audio: AudioFrame, time: number, amt: number, aspect: number) {
+  private setImpactUniforms(tex: THREE.Texture, audio: AudioFrame, time: number, amt: number, aspect: number, def = this.current?.def) {
     const u = this.impactMat.uniforms;
+    // (while one look gives way to another, `current` is already the one arriving)
+    this.impactQuad = def?.softHits ? this.softQuad : this.hardQuad;
     u.tMap.value = tex;
     u.uKick.value = audio.kick;
     u.uSnare.value = audio.snare;

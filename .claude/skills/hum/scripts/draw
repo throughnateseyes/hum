@@ -1,0 +1,16 @@
+#!/bin/sh
+# Runs Hum's song tool from wherever Hum is: HUM_DIR, the repo this skill is part of, the copy a plugin came with, or
+# the usual places.
+here=$(cd "$(dirname "$0")" && pwd -P)
+found=
+for d in "$HUM_DIR" "$here/../../../../hum" "$HOME"/.claude/plugins/marketplaces/hum/hum "$PWD/hum" "$PWD" "$HOME/hum/hum" "$HOME/Documents/Projects/Hum/hum"; do
+  [ -n "$d" ] && [ -f "$d/tools/draw-song/draw.mjs" ] || continue
+  found=$d
+  [ -d "$d/node_modules/three" ] && [ -d "$d/node_modules/rolldown" ] && exec node "$d/tools/draw-song/draw.mjs" "$@"
+done
+if [ -n "$found" ]; then
+  echo "Hum is in $(cd "$found" && pwd) but its parts are not installed yet. Ask the user, then: cd \"$(cd "$found" && pwd)\" && npm install" >&2
+else
+  echo "Hum was not found. Ask the user, then: git clone https://github.com/throughnateseyes/hum.git ~/hum && cd ~/hum/hum && npm install   (or HUM_DIR=<its hum folder>)" >&2
+fi
+exit 2

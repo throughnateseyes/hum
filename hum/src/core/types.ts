@@ -561,6 +561,8 @@ export interface SceneDef {
   /** true when the scene falls apart under the hand-drawn finish (fine detail, soft gradients): it shows
    *  clean until the person picks a finish themselves */
   prefersClean?: boolean;
+  /** hits push the finished picture half as far, and never split its colours or turn it negative (paintings) */
+  softHits?: true;
   create(init: SceneInit): SceneInstance;
 }
 

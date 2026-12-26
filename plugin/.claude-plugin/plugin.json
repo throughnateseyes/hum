@@ -1,0 +1,9 @@
+{
+  "name": "hum",
+  "description": "Drop in a song: Claude researches it, invents a small 3D world for it with the lyrics as things in the scene, and films it.",
+  "author": {
+    "name": "throughnateseyes"
+  },
+  "homepage": "https://hum-pi-eight.vercel.app",
+  "repository": "https://github.com/throughnateseyes/hum"
+}

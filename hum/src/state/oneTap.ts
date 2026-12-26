@@ -21,6 +21,7 @@
  */
 import { audioEngine } from '../audio/engine';
 import type { TrackAnalysis } from '../core/types';
+import { drawnPlan } from '../painted';
 import { onFrame } from './live';
 import { putOn } from './flatPlan';
 import { aheadShown, directable, findLook, keepPlan, offlineVideoPlan, planAhead, savedPlanFor, sectionIndexAt, sectionNames, startPlan, withBase, withLyricsNow, type Ahead, type VideoPlan } from './plan';
@@ -94,6 +95,15 @@ export async function planAndPlay(a: TrackAnalysis, current: () => boolean, opts
       await go(withBase(before, a), a, `This is the video you had before the page reloaded. ${before.note}`.trim(), false, true);
       return;
     }
+  }
+
+  // a video drawn for this song before: it comes back with the song, and nobody is asked
+  const drawn = await drawnPlan(a).catch(() => null);
+  if (!alive()) return;
+  if (drawn) {
+    await go(withBase(drawn, a), a, `The video you had drawn for this song (no new request). ${drawn.note}`.trim(), !opts.offline, true);
+    keepPlan(drawn, a);
+    return;
   }
 
   // a Claude plan made for this song before: play it straight away, nothing else to ask

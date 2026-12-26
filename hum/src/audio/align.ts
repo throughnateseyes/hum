@@ -57,8 +57,12 @@ export const isListening = () => !!current;
  * under way finishes and is kept.
  */
 export function cancelListening() {
+  stops++;
   current?.stop();
 }
+let stops = 0;
+/** for work made of more than one listen (hear.ts): it stopped too if this has changed since it began */
+export const listenStops = () => stops;
 
 /** 16 kHz mono with the lows and highs trimmed (the voice sits in between) */
 async function prepare(buf: AudioBuffer): Promise<Float32Array> {
@@ -114,7 +118,7 @@ export async function listenForWords(buf: AudioBuffer, onProgress: (p: ListenPro
 const CJK = /[぀-ヿ㐀-鿿가-힯]/;
 
 /** lower-case, no accents or punctuation; CJK text becomes one token per character */
-function tokens(text: string): string[] {
+export function tokens(text: string): string[] {
   const out: string[] = [];
   for (const raw of text.split(/\s+/)) {
     const w = raw
@@ -129,7 +133,7 @@ function tokens(text: string): string[] {
   return out;
 }
 
-function lev(a: string, b: string): number {
+export function lev(a: string, b: string): number {
   if (a === b) return 0;
   const m = a.length;
   const n = b.length;
@@ -143,7 +147,7 @@ function lev(a: string, b: string): number {
 }
 
 /** 2 = same word, 1 = sounds close enough ("gonna"/"going"), negative = different */
-function similarity(a: string, b: string): number {
+export function similarity(a: string, b: string): number {
   if (a === b) return 2;
   const d = lev(a, b) / Math.max(a.length, b.length);
   return d <= 0.34 ? 1 : -1;
@@ -198,7 +202,7 @@ export interface AlignOptions {
  * Whisper's word stamps on singing land a little after the word starts (measured against hand-made
  * word timings on LRCLIB: 0.1–0.35 s late, about 0.2 s typical), so heard times are moved back by this.
  */
-const HEARD_LAG = 0.2;
+export const HEARD_LAG = 0.2;
 
 type Tok = { tok: string; line: number; word: number; prior: number };
 type Heard = { tok: string; t: number; end: number };
@@ -458,7 +462,7 @@ export function alignLyrics(text: string, heardRaw: HeardWord[], duration: numbe
 }
 
 /** a prior line's word times, one per visible word (its own word stamps when they line up, else spread by length) */
-function priorWordTimes(l: LyricLine, ws: string[]): { t: number; end: number }[] {
+export function priorWordTimes(l: LyricLine, ws: string[]): { t: number; end: number }[] {
   if (l.words?.length === ws.length) return l.words.map((w) => ({ t: w.t, end: w.end }));
   const total = ws.reduce((a, w) => a + w.length + 1, 0);
   const span = Math.max(0.4, (l.end - l.t) * 0.85);

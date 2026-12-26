@@ -1,0 +1,16 @@
+{
+  "name": "hum",
+  "owner": {
+    "name": "throughnateseyes"
+  },
+  "metadata": {
+    "description": "Music videos from a song: a world invented for it by Claude, or Hum Studio on your own computer."
+  },
+  "plugins": [
+    {
+      "name": "hum",
+      "source": "./plugin",
+      "description": "Drop in a song: Claude researches it, invents a small 3D world for it with the lyrics as things in the scene, and films it. Also opens Hum Studio for templates and your own footage."
+    }
+  ]
+}

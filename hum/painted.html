@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <title>Hum — painted set (dev)</title>
+    <style>
+      html, body { margin: 0; background: #111; color: #ccc; font: 13px ui-monospace, Menlo, monospace; }
+      canvas { display: block; }
+      #note { padding: 8px 12px; white-space: pre-wrap; }
+    </style>
+  </head>
+  <body>
+    <!-- Dev only (not part of the build): plays a painted set against a scripted test song. See src/dev/painted.ts -->
+    <canvas id="painted"></canvas>
+    <div id="note"></div>
+    <script type="module" src="/src/dev/painted.ts"></script>
+  </body>
+</html>

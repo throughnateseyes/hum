@@ -21,6 +21,8 @@ import { cleanAsset } from '../draw/session';
 import type { DrawingAsset, DrawPart } from '../draw/types';
 import { cleanDrawParts } from '../draw/parts';
 import type { How } from '../depth/store';
+import { worldFor } from '../painted';
+import type { PaintedWorld } from '../painted/format';
 import type { SongFeeling } from '../feeling';
 import { howOf } from '../inside/readings';
 import { getScene } from '../scenes';
@@ -31,6 +33,7 @@ import { photoBlob } from '../state/saved';
 import { cleanSongName, type SongName } from '../state/songName';
 import { settingsOf, type StudioState } from '../state/store';
 import type { TweakTable } from '../state/tweaks';
+import { wordsLock } from '../state/words';
 import { safeName } from './places';
 
 export const FORMAT = 1;
@@ -74,13 +77,15 @@ export interface ProjectFile {
     popDeals: Record<string, number>;
     text: string;
   };
-  lyrics: { lyrics: Lyrics | null; status: string; note: string; matched: number | null };
+  lyrics: { lyrics: Lyrics | null; status: string; note: string; matched: number | null; /** the words were checked (state/words.ts): only good for these very words and times */ checked?: unknown };
   settings: Record<string, unknown>;
   drawings: DrawingAsset[];
   notes: MediaNotes[];
   feeling: SongFeeling | null;
   presets: Preset[];
   shaders: CustomShaderSpec[];
+  /** the world drawn for the song. As it was read: whoever opens it makes it safe first (src/painted/clean.ts, loaded only then) */
+  painted: PaintedWorld | null;
 }
 
 /* ───────── putting one together ───────── */
@@ -156,13 +161,14 @@ export async function collect(s: StudioState, id: string, name: string, song: { 
         popDeals: track && s.analysis ? dealsHere(track.name, s.analysis) : {},
         text: s.text,
       },
-      lyrics: { lyrics: s.lyrics, status: s.lyricsStatus, note: s.lyricsNote, matched: s.lyricsMatched },
+      lyrics: { lyrics: s.lyrics, status: s.lyricsStatus, note: s.lyricsNote, matched: s.lyricsMatched, checked: wordsLock() },
       settings: Object.fromEntries(Object.entries(settingsOf(s)).filter(([k]) => !NOT_OURS.has(k))),
       drawings: s.drawings.filter((d) => !gone.has(d.id) && (wanted.has(d.id) || (track && d.songs.includes(track.name)))),
       notes: [...clips, ...photos].flatMap((m) => notesOf(m.id) ?? []),
       feeling: feelingFor(s.lyrics),
       presets,
       shaders: s.customShaders.filter((x) => scenes.has(x.id)),
+      painted: worldFor(s.analysis),
     },
     media,
   };
@@ -334,13 +340,14 @@ export function readProject(text: string): ProjectFile {
       popDeals: isObj(v.popDeals) ? Object.fromEntries(Object.entries(v.popDeals).filter((e): e is [string, number] => /^\d{1,9}$/.test(e[0]) && typeof e[1] === 'number')) : {},
       text: str(v.text, 400),
     },
-    lyrics: { lyrics: cleanLyrics(ly.lyrics), status: str(ly.status, 20), note: str(ly.note, 400), matched: typeof ly.matched === 'number' ? ly.matched : null },
+    lyrics: { lyrics: cleanLyrics(ly.lyrics), status: str(ly.status, 20), note: str(ly.note, 400), matched: typeof ly.matched === 'number' ? ly.matched : null, checked: ly.checked },
     settings: isObj(j.settings) ? Object.fromEntries(Object.entries(j.settings).filter(([k]) => !NOT_OURS.has(k))) : {},
     drawings: list(j.drawings, 200).flatMap((d) => cleanAsset(d) ?? []),
     notes: list(j.notes, 250).filter((n): n is MediaNotes & object => isObj(n) && typeof n.id === 'string' && typeof n.v === 'number' && isObj(n.measure) && typeof n.subject === 'string'),
     feeling: isObj(j.feeling) ? (j.feeling as unknown as SongFeeling) : null,
     presets: list(j.presets, 60).filter(cleanPreset),
     shaders: list(j.shaders, 60).filter(cleanShader),
+    painted: isObj(j.painted) ? (j.painted as unknown as PaintedWorld) : null,
   };
 }
 

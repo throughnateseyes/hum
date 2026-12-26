@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { audioEngine } from './audio/engine';
 import { DEMO_TRACKS } from './audio/demoTracks';
 import { PRESETS } from './presets';
@@ -34,10 +34,16 @@ import { saveStill } from './ui/capture';
 import { useLayout, useLayoutWatch } from './ui/layout';
 import { PhoneDock } from './ui/Phone';
 import { lookShows } from './director/footage';
+import { PaintChip } from './ui/painted/PaintChip';
+import { usePaintPage } from './ui/painted/page';
+
+/** the page a song is drawn on (ui/painted): only fetched once it is opened */
+const PaintPage = lazy(() => import('./ui/painted/PaintPage').then((m) => ({ default: m.PaintPage })));
 
 export default function App() {
   const perform = useStudio((s) => s.perform);
   const toast = useStudio((s) => s.toast);
+  const painting = usePaintPage((s) => s.open);
   const [over, setOver] = useState(false);
   const dragDepth = useRef(0);
   usePerformSync();
@@ -170,6 +176,7 @@ export default function App() {
       style={{ position: 'relative' }}
     >
       {phone ? <PhoneTopbar /> : <Topbar />}
+      {phone && <PaintChip />}
       {!phone && <Library />}
       <TapSync />
       <main className="center">
@@ -184,6 +191,11 @@ export default function App() {
           <Inspector />
           <DirectorPanel />
         </div>
+      )}
+      {painting && (
+        <Suspense>
+          <PaintPage />
+        </Suspense>
       )}
       <PerformControls />
       <AccessGate />
@@ -229,6 +241,7 @@ function Topbar() {
         <HumMenu />
         <SourceMenu onOpenFiles={openFiles} />
         <LyricsChip />
+        <PaintChip />
         <button className="btn icon ghost tb-open" data-tip="Open audio or photos" aria-label="Open audio or photos" onClick={openFiles}>
           <Upload width={15} height={15} />
         </button>

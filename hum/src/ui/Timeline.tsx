@@ -46,6 +46,7 @@ import { MediaNote } from './MediaPicker';
 import { setKept } from '../director/control';
 import { Lock, Plus } from './Icons';
 import { LOOK_MIME, STATIC_THUMBS } from './Library';
+import { usePlaceStill } from './painted/placeStill';
 import { useLayout } from './layout';
 import { togglePartSheet } from './PartSheet';
 import { hidePeek, peekHandlers } from './Peek';
@@ -599,6 +600,8 @@ function PartsRow({
   // looks fine-tuned for this video show as they play (state/tweaks.ts): their colours on the blocks
   const tweaks = useStudio((s) => s.tweaks);
   const tuned = (p: Preset | undefined) => (p ? withTweak(p, tweaks[p.id]) : undefined);
+  // a place drawn for this song has its own picture
+  const placeStill = usePlaceStill();
   const phone = useLayout((s) => s.phone);
   const renderOn = useRenderMode((s) => s.on);
   useStudio((s) => s.customPresets.length);
@@ -839,7 +842,8 @@ function PartsRow({
         // a plain colour when it's too thin for a picture
         // a footage or photo part shows the clip or photo it plays
         const pic = !preview && hasPlan ? shownMedia(useStudio.getState(), i, media) : null;
-        const fill = shown ? (size === 'tiny' && !pic ? { background: shown.palette.accent } : pic?.thumb ? { backgroundImage: `url("${pic.thumb}")` } : lookBg(shown)) : undefined;
+        const face = pic?.thumb ?? placeStill(shown?.id);
+        const fill = shown ? (size === 'tiny' && !pic ? { background: shown.palette.accent } : face ? { backgroundImage: `url("${face}")` } : lookBg(shown)) : undefined;
         return (
           <div
             key={`${i}:${sec.start}`}
@@ -855,7 +859,7 @@ function PartsRow({
             aria-label={`${names[i]}, ${fmtTime(sec.start)} to ${fmtTime(sec.end)}, ${look ? look.name : 'no look yet'}${kept ? ', kept' : ''}${liked ? ', liked' : ''}${mine.length > 1 ? `, ${mine.length} shots` : ''}`}
             data-tip-title={dragging || mine.length > 1 ? undefined : head}
             data-tip={dragging || mine.length > 1 ? undefined : tip}
-            data-tip-img={dragging || mine.length > 1 || !look ? undefined : (pic?.thumb ?? STATIC_THUMBS[look.id])}
+            data-tip-img={dragging || mine.length > 1 || !look ? undefined : (face ?? STATIC_THUMBS[look.id])}
             data-tip-place="above"
             onClick={(e) => click(e, i)}
             onDoubleClick={() => !blade && !phone && playPart(i)}
@@ -944,7 +948,7 @@ function PartsRow({
                       data-tip={stip}
                       {...(p && !dragging && !blade && !quiet && !band && !phone ? shotPeek(p, shead, stip) : {})}
                     >
-                      {mode !== 'tick' && p && <span className="tln-pic" style={lookBg(p)} />}
+                      {mode !== 'tick' && p && <span className="tln-pic" style={placeStill(p.id) ? { backgroundImage: `url("${placeStill(p.id)}")` } : lookBg(p)} />}
                       {mode === 'full' && p && <span className="tln-sname">{p.name}</span>}
                     </span>
                   );

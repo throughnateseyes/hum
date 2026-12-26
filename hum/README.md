@@ -15,6 +15,9 @@ The Claude director works out of the box in dev if Claude Code (`claude`) is ins
 it runs on your Claude subscription, no key needed. For a deployed site, set `ANTHROPIC_API_KEY`.
 With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs/DIRECTOR.md).
 
+**Two ways to use Hum:** this app (Hum Studio, below), and the `/hum` skill, with which Claude invents a 3D world for a
+song in a chat (`.claude/skills/hum`, its tool in `tools/draw-song`; see the [front page](../README.md)).
+
 ## Using it
 
 - **The start screen** is one of Hum's scenes, live, and one question. The scene goes by the time of day
@@ -45,6 +48,18 @@ With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs
   shape (wide, tall, square), and a shape with none of its own gets a mapped one inside its margins. The
   first change to a part's pop-ups lists them all, so the others stay as dealt; changing the part's level
   or shuffling deals again. A thing moved by hand stays put under words unless **Give way to words** is on.
+- **Draw this song** (the Video tab, under Make; `src/ui/painted`, `src/painted`, `docs/PAINTED.md`). Claude
+  looks the song up, makes up a style for it, and draws every place the video needs. It takes roughly 15 to
+  25 minutes, runs only on your own computer with your Claude plan (on a hosted site the button is off and
+  nothing is sent), and the song plays on meanwhile. Its page has three views. **The song** is what Claude
+  found out, to read in a minute: what it's about, what's under it, what belongs to it and what won't be
+  drawn, with links to the pages it read. Click any of it to change it; the job doesn't wait for that.
+  **Directions** is the one place it waits for you: three styles, each with a finished picture. Pick one,
+  say what to change ("same but at night"), or ask for three others. **Places** shows the whole song as one
+  strip that fills with pictures as they're drawn, and every place under it, with **Draw again** and a few
+  words for any of them. Close the page whenever you like: a line in the top bar says how far it is and when
+  it needs you. **Stop** keeps what's drawn and **Go on** carries on from there, also after a reload.
+  **Draw a new one** starts over, and asks first, since it replaces the drawing you have.
 - **It comes back after a reload.** The song, your video clips and the video you made (your changes
   included) are kept in this browser (`src/state/saved.ts`: the files in IndexedDB, the plan in
   localStorage), so a reload or a closed tab picks up where you were, with a short "Bringing back"

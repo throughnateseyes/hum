@@ -1,10 +1,14 @@
 import { audioEngine } from '../audio/engine';
 import { analyzeTrack } from '../audio/analysis';
 import { findLyrics, toLyrics, type LrclibRecord } from '../audio/lyrics';
-import { alignLyrics, cancelListening, ListenCancelled, listenForWords, offsetByVocals, shift, spreadLyrics, type HeardWord } from '../audio/align';
+import { alignLyrics, cancelListening, ListenCancelled, offsetByVocals, shift, spreadLyrics, tokens, type HeardWord } from '../audio/align';
+import { timeLyrics, wordedLines, type HearOptions, type Timed } from '../audio/hear';
 import type { LyricLine, Lyrics, TrackAnalysis } from '../core/types';
 import { readTags } from '../audio/tags';
 import { DEMO_TRACKS } from '../audio/demoTracks';
+import { openPainted } from '../painted';
+import type { PaintedWorld } from '../painted/format';
+import { paintedPlan } from '../painted/looks';
 import { lookShows } from '../director/footage';
 import { create } from 'zustand';
 import { findLook, validPlan } from './plan';
@@ -15,6 +19,7 @@ import { startDrawings } from '../draw/session';
 import type { VideoPlan } from './plan';
 import { planFits } from './planCache';
 import { MAX_CLIPS, useStudio, type TrackInfo } from './store';
+import { bringLock, madeByHum, noteTimed } from './words';
 import { beginStartup, endStartup, planAndPlay, startupKnows, tapToPlay } from './oneTap';
 import { forgetSong, keepClipsSaved, keepPhotosSaved, keepPlanSaved, recallClips, recallPhotos, recallSong, rememberSong } from './saved';
 
@@ -31,7 +36,11 @@ export interface OpenedProject {
   plan: VideoPlan | null;
   /** what Hum heard in the song, when it was saved with it */
   analysis: TrackAnalysis | null;
-  lyrics: { lyrics: Lyrics | null; status: string; note: string; matched: number | null };
+  lyrics: { lyrics: Lyrics | null; status: string; note: string; matched: number | null; /** the words were checked (state/words.ts) */ checked?: unknown };
+  /** the world drawn for the song, made safe */
+  painted: PaintedWorld | null;
+  /** the page came back to it by itself: nobody asked for the file */
+  back?: boolean;
 }
 
 export async function loadTrack(blob: Blob, info: TrackInfo, opts: { autoTheme?: boolean; restored?: boolean; project?: OpenedProject } = {}) {
@@ -43,7 +52,7 @@ export async function loadTrack(blob: Blob, info: TrackInfo, opts: { autoTheme?:
   lastFile = info.source === 'file' ? { blob, name: info.name } : null;
   lastBuf = null;
   lastHeard = null;
-  retimed = null;
+  heardTwice = false;
   songBuf = null;
   const st = useStudio.getState();
   st.set({ track: info, analysis: null, analyzing: true, plan: null, partPops: null, planOn: false, lyrics: null, lyricsStatus: 'idle', lyricsNote: '', lyricsSync: null, lyricsMatched: null, lyricsQuery: {}, tapSync: false, needsTap: false });
@@ -69,6 +78,9 @@ export async function loadTrack(blob: Blob, info: TrackInfo, opts: { autoTheme?:
       buf,
       [...PRESETS, ...useStudio.getState().customPresets].filter(lookShows).map((p) => ({ id: p.id, tags: p.tags })),
     );
+    if (token !== loadToken) return;
+    // what was drawn for this song comes back before any plan that plays it is looked at
+    await openPainted(info.name, analysis, project ? project.painted : undefined, { back: project?.back, plays: paintedPlan(project?.plan) }).catch((e: unknown) => console.warn('[painted] could not be opened', e));
     if (token !== loadToken) return;
     audioEngine.setAnalysis(analysis);
     useStudio.getState().set({ analysis, analyzing: false });
@@ -152,6 +164,7 @@ function bringLyrics(l: OpenedProject['lyrics']) {
   if (l.lyrics) {
     autoTried.add(l.lyrics);
     saveLyrics();
+    bringLock(l.checked);
   }
 }
 
@@ -205,12 +218,11 @@ export async function syncPastedLyrics(text: string, keep: Partial<Pick<Lyrics, 
   let lines: LyricLine[] = [];
   let matched = 0;
   let note = '';
+  let timed: Timed | null = null;
+  const time = () => timeSong(buf, { ...base, synced: !!guide, lines: guide && sameWords(guide, text) ? guide : [], plain: text }, { language: lang, onProgress: (p) => token === loadToken && useStudio.getState().set({ lyricsSync: p }) });
   try {
-    const heard =
-      lastHeard && lastHeardLang === lang ? lastHeard : await listenForWords(buf, (p) => token === loadToken && useStudio.getState().set({ lyricsSync: p }), lang);
+    timed = await time();
     if (token !== loadToken) return;
-    lastHeard = heard;
-    lastHeardLang = lang;
     // other lyrics picked (or the lines shifted) while it listened: line those up instead
     const now = useStudio.getState().lyrics;
     if (now !== prior) {
@@ -221,10 +233,11 @@ export async function syncPastedLyrics(text: string, keep: Partial<Pick<Lyrics, 
       text = now.lines.length ? now.lines.map((l) => l.text).join('\n') : (now.plain ?? '');
       guide = now.synced && now.lines.length ? now.lines : undefined;
       base = { synced: true, source: now.source, plain: text, title: now.title, artist: now.artist };
+      timed = await time();
+      if (token !== loadToken) return;
     }
-    const res = alignLyrics(text, heard, buf.duration, { prior: guide });
-    lines = res.lines;
-    matched = res.matched;
+    lines = timed.lyrics.lines;
+    matched = timed.check.words.heard / Math.max(1, timed.check.words.total);
     if (matched < (guide ? 0.1 : 0.25)) note = guide ? 'Couldn’t hear enough of the words to improve the timing.' : 'Couldn’t hear many of the words, so the timing is rough. Tap to fix it.';
   } catch (e) {
     if (token !== loadToken) return;
@@ -238,7 +251,7 @@ export async function syncPastedLyrics(text: string, keep: Partial<Pick<Lyrics, 
     autoRunning = false;
   }
   // too little to go on: keep the timing it had, or spread the lines evenly to tap into place
-  if (guide && (!lines.length || matched < 0.1)) lines = guide;
+  if (guide && (!lines.length || matched < 0.1) && sameWords(guide, text)) lines = guide;
   else if (!lines.length) lines = spreadLyrics(text, buf.duration);
   if (!lines.length) {
     useStudio.getState().set({ lyricsSync: null });
@@ -247,10 +260,12 @@ export async function syncPastedLyrics(text: string, keep: Partial<Pick<Lyrics, 
   }
   // on its own and no better than before: leave the lyrics as they were, with a word on why
   if (opts.auto && lines === guide) {
+    if (timed && prior) noteTimed(prior, timed, buf.duration);
     useStudio.getState().set({ lyricsSync: null, lyricsNote: note });
     return;
   }
   const lyrics: Lyrics = { ...base, lines };
+  if (timed && lines === timed.lyrics.lines) noteTimed(lyrics, timed, buf.duration);
   // synced on its own: these timings count as tried, so it doesn't listen to the same lyrics again
   if (opts.auto) autoTried.add(lyrics);
   useStudio.getState().set({ lyrics, lyricsStatus: 'found', lyricsSync: null, lyricsMatched: lines !== guide && lines.some((l) => l.words) ? matched : null, lyricsNote: note });
@@ -262,6 +277,21 @@ export async function syncPastedLyrics(text: string, keep: Partial<Pick<Lyrics, 
   useStudio.getState().flash(note ? (guide ? 'Kept the timing it had' : 'Lyrics added. The timing needs a few taps') : 'Lyrics synced to the singing');
 }
 
+/** the same lines, word for word (however they are spelled)? */
+const sameWords = (lines: LyricLine[], text: string) => lines.map((l) => tokens(l.text).join('')).join('/') === text.split(/\r?\n/).map((x) => tokens(x.replace(/\[[^\]]*\]/g, '')).join('')).filter(Boolean).join('/');
+
+/**
+ * These lyrics put in time with a song's sound and checked (audio/hear.ts). The song is listened to once, and a second
+ * time slower only where something was left: what was heard is kept, so asking again is instant.
+ */
+export async function timeSong(buf: AudioBuffer, l: Lyrics, opts: Pick<HearOptions, 'language' | 'onProgress' | 'settled'> = {}): Promise<Timed> {
+  const language = opts.language ?? guessLanguage(l.lines.map((x) => x.text).join('\n') || (l.plain ?? ''));
+  const known = buf === lastBuf && lastHeard && lastHeardLang === language;
+  const r = await timeLyrics(buf, l, { ...opts, language, worded: l.source !== 'pasted' && wordedLines(l.lines) && !madeByHum(l, buf.duration), ...(known ? { heard: lastHeard!, twice: heardTwice } : {}) });
+  if (buf === lastBuf) [lastHeard, lastHeardLang, heardTwice] = [r.heard, language, r.twice];
+  return r;
+}
+
 /** stop a sync under way (Stop in the lyrics chip); the lyrics stay as they were */
 export function stopSyncing() {
   cancelListening();
@@ -271,8 +301,6 @@ export function stopSyncing() {
 
 /** lyrics already considered for the automatic sync (each set of lyrics is tried once) */
 const autoTried = new WeakSet<Lyrics>();
-/** the lyrics moved onto this file by the shape of the vocals alone (a rough guess listening improves) */
-let retimed: Lyrics | null = null;
 /** the sync under way started on its own (turning the setting off stops it) */
 let autoRunning = false;
 
@@ -292,20 +320,15 @@ export function canAutoSync(): boolean {
 }
 
 /**
- * Would listening make these lyrics better? Words with no timing: yes. Lines timed but not word by
- * word (most of LRCLIB): yes, listening gives each word its moment (Big words, Collage and Auto reveal
- * words as they're sung) and pulls lines onto the singing. Lyrics already timed word by word (by hand,
- * on LRCLIB or in the file): no, those are better than what Whisper hears, unless they were made for
- * another length of the song and only moved here by the shape of the vocals. Your own pasted lyrics:
- * you sync those yourself.
+ * Is it worth listening for these on its own? Words with no timing: yes. Lines timed but not word by word (most of
+ * LRCLIB): yes, listening gives each word its moment. Lyrics timed word by word (by hand, on LRCLIB or in the file):
+ * yes too. Those keep their own spacing, which is better than what is heard, but they were timed to somebody else's
+ * copy of the song: on one real song all of it sat 0.7 s early, and nobody can tell but by listening. Your own pasted
+ * lyrics: you sync those yourself.
  */
 function worthSyncing(l: Lyrics): boolean {
   if (l.instrumental || l.source === 'pasted') return false;
-  if (!l.synced) return !!l.plain?.trim();
-  if (!l.lines.length) return false;
-  if (l === retimed) return true;
-  const worded = l.lines.filter((x) => x.words?.length).length / l.lines.length;
-  return worded < 0.8;
+  return l.synced ? l.lines.length > 0 : !!l.plain?.trim();
 }
 
 /** resolves once `ok` holds (or the song changes) */
@@ -366,6 +389,7 @@ function guessLanguage(text: string): string | undefined {
 /** the words heard in the loaded song, once it has been listened to (and the language listened for) */
 let lastHeard: HeardWord[] | null = null;
 let lastHeardLang: string | undefined;
+let heardTwice = false;
 
 const fmtLen = (s: number) => `${Math.floor(s / 60)}:${String(Math.round(s % 60)).padStart(2, '0')}`;
 
@@ -397,11 +421,9 @@ async function retimeToFile(l: Lyrics, refDuration: number): Promise<{ lyrics: L
       .filter((x) => x.end > 0 && x.t < dur);
     const sign = off >= 0 ? '+' : '−';
     const moved: Lyrics = { ...l, lines };
-    retimed = moved;
     return { lyrics: moved, note: `${longer}; moved ${sign}${Math.abs(off).toFixed(1)} s to match the singing.${canAutoSync() && useStudio.getState().lyricsAutoSync ? '' : ' Sync by listening for exact timing.'}` };
   } catch (e) {
     console.warn('[hum] retime failed', e);
-    retimed = l;
     return { lyrics: l, note: `${longer}; the timing may be off. Sync by listening to fix it.` };
   }
 }

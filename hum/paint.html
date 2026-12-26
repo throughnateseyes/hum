@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" href="data:," />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Hum — painter (dev)</title>
+    <style>
+      body {
+        margin: 0;
+        background: #101012;
+        color: #d8d8dc;
+        font: 12px/1.4 system-ui, sans-serif;
+      }
+      #board {
+        position: relative;
+        width: max-content;
+      }
+      #board span {
+        position: absolute;
+        background: #0009;
+        padding: 0 5px;
+        border-radius: 3px;
+      }
+      canvas {
+        display: block;
+      }
+    </style>
+  </head>
+  <body>
+    <div id="board"></div>
+    <pre id="out"></pre>
+    <script type="module" src="/src/painted/paint/dev.ts"></script>
+  </body>
+</html>

@@ -28,6 +28,8 @@ import { ask, DRAWINGS } from '../state/saved';
 import { INK_DEFAULT } from '../shot/inks';
 import { cleanSettings, HAND_DEFAULT, isApplyingLook, isSoloQuiet, MAX_CLIPS, setSoloShotQuietly, useStudio, type StudioState } from '../state/store';
 import { demoBlob, loadTrack, songFile, unloadSong } from '../state/tracks';
+import { useWords } from '../state/words';
+import { cleanGiven, usePainting } from '../painted';
 import { PRESETS } from '../presets';
 import { clipFrom, collect, newId, NotAProject, readProject, unpackAnalysis, type ProjectFile } from './format';
 import { allowed, cancelled, canKeepFolders, home, namesIn, noteRecent, pickFile, pickFolder, readIn, recentById, safeName, setHome, writeIn, writeTo, type Recent } from './places';
@@ -138,6 +140,16 @@ useStudio.subscribe((s, prev) => {
   const changed = WATCH.some((k) => s[k] !== prev[k] && !(k === 'hand' && isApplyingLook()) && !(k === 'soloShot' && isSoloQuiet()));
   if (!changed) return;
   edited();
+});
+
+// (a place drawn for the song may not play yet: the project has it all the same)
+usePainting.subscribe((p, prev) => {
+  if (p.drawn !== prev.drawn && p.drawn && !opening && !restoring && now().place) edited();
+});
+
+// (the words can be found right without a letter of them changing)
+useWords.subscribe((w, prev) => {
+  if (w.phase !== prev.phase && w.phase === 'ready' && !opening && !restoring && now().place) edited();
 });
 
 function edited() {
@@ -414,7 +426,7 @@ type Read = (path: string) => Promise<Blob | null>;
 const TYPES: Record<string, string> = { mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', ogg: 'audio/ogg', flac: 'audio/flac', mp4: 'video/mp4', m4v: 'video/mp4', mov: 'video/quicktime', webm: 'video/webm', jpg: 'image/jpeg', json: 'application/json' };
 
 /** put a project on: everything is read first, so one that can't be opened leaves things as they are */
-async function openWith(read: Read, where: { place: 'folder' | 'file' | null; dir?: FileSystemDirectoryHandle; file?: FileSystemFileHandle; version?: string }): Promise<boolean> {
+async function openWith(read: Read, where: { place: 'folder' | 'file' | null; dir?: FileSystemDirectoryHandle; file?: FileSystemFileHandle; version?: string; back?: boolean }): Promise<boolean> {
   const step = (text: string, frac: number) => put({ busy: { text, frac } });
   step('Opening the project', 0);
   try {
@@ -475,10 +487,11 @@ async function openWith(read: Read, where: { place: 'folder' | 'file' | null; di
     bringDrawings(f);
     bringFeeling(f.lyrics.lyrics, f.feeling);
 
+    const painted = await cleanGiven(f.painted);
     if (song && songBlob) {
       const typed = songBlob.type ? songBlob : songBlob.slice(0, songBlob.size, TYPES[song.file?.split('.').pop() ?? ''] ?? '');
       const named = song.file && !(typed instanceof File) ? new File([typed], song.file.replace(/^.*\//, ''), { type: typed.type }) : typed;
-      await loadTrack(named, { name: song.name, source: song.source, ...(song.source === 'demo' ? { id: song.id } : {}) }, { restored: true, project: { plan: f.video.plan, analysis: heardText ? unpackAnalysis(heardText) : null, lyrics: f.lyrics } });
+      await loadTrack(named, { name: song.name, source: song.source, ...(song.source === 'demo' ? { id: song.id } : {}) }, { restored: true, project: { plan: f.video.plan, analysis: heardText ? unpackAnalysis(heardText) : null, lyrics: f.lyrics, painted, back: where.back } });
     } else unloadSong();
     applyVideo(f);
     forgetHistory();
@@ -491,10 +504,11 @@ async function openWith(read: Read, where: { place: 'folder' | 'file' | null; di
     if (where.dir) void noteRecent({ id: f.id, name: f.name, at: Date.now(), handle: where.dir });
     const st = useStudio.getState();
     const lost = f.video.plan && song && songBlob && !validPlan(st.plan, st.analysis);
-    if (missing.length || lost) {
+    const unread = !!f.painted && !painted;
+    if (missing.length || lost || unread) {
       // what is missing must not be written over what is there
-      put({ status: where.place === 'folder' ? 'newer' : 'dirty', note: lost ? 'Its video needs a look this Hum doesn’t have, so it wasn’t put on.' : `Missing from the project: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''}.` });
-      flash(lost ? 'Opened, but its video couldn’t be put on' : `Opened, but ${missing.length === 1 ? 'one file is' : `${missing.length} files are`} missing`);
+      put({ status: where.place === 'folder' ? 'newer' : 'dirty', note: lost ? 'Its video needs a look this Hum doesn’t have, so it wasn’t put on.' : unread ? 'What was drawn for this song couldn’t be read, so it isn’t here.' : `Missing from the project: ${missing.slice(0, 3).join(', ')}${missing.length > 3 ? ` and ${missing.length - 3} more` : ''}.` });
+      flash(lost ? 'Opened, but its video couldn’t be put on' : unread ? 'Opened, but its drawings couldn’t be read' : `Opened, but ${missing.length === 1 ? 'one file is' : `${missing.length} files are`} missing`);
     } else flash(`Opened “${f.name}”`);
     return true;
   } catch (e) {
@@ -695,7 +709,7 @@ async function reconnected(dirty: boolean): Promise<boolean> {
     return false;
   }
   // nothing was changed here since it was saved: what is on disk is it
-  if (!dirty && rev === 0) return openWith(fromDir(d), { place: 'folder', dir: d });
+  if (!dirty && rev === 0) return openWith(fromDir(d), { place: 'folder', dir: d, back: true });
   put({ place: 'folder', status: 'newer', note: p.saved === onDisk ? 'There are changes here that weren’t saved yet.' : 'This project was changed somewhere else since. Which one should be kept?' });
   return false;
 }

@@ -11,6 +11,7 @@
  */
 import type { Preset, SceneDef } from '../core/types';
 import { drawingsReady, figuresReady } from '../draw/session';
+import { isPainted } from '../painted/looks';
 import { PRESETS } from '../presets';
 import { allScenes, getScene } from '../scenes';
 import { useStudio } from '../state/store';
@@ -63,17 +64,20 @@ export const lookShows = (p: Pick<Preset, 'sceneId'> | undefined): boolean => !p
  * picking, pooling or suggesting a look. Unknown looks pass: whoever asked already handles those.
  */
 export function mayPlan(p: Pick<Preset, 'sceneId'> | undefined): boolean {
+  // (places drawn for a song play where its own video puts them, and nowhere else)
+  if (p && isPainted(p.sceneId)) return false;
   return !p || sceneMayPlan(getScene(p.sceneId));
 }
 
 /** `mayPlan` by look id (for lists of ids: taste picks, rotations) */
 export function mayPlanId(id: string | null | undefined): boolean {
   if (!id) return true;
+  if (isPainted(id)) return false;
   const p = useStudio.getState().customPresets.find((x) => x.id === id) ?? PRESETS.find((x) => x.id === id);
   return mayPlan(p);
 }
 
 /** the scenes the single-look director may use now; `keep` (the scene on screen) always stays */
 export function directorScenes(keep?: string): SceneDef[] {
-  return allScenes().filter((s) => s.id === keep || sceneMayPlan(s));
+  return allScenes().filter((s) => !isPainted(s.id) && (s.id === keep || sceneMayPlan(s)));
 }

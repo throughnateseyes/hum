@@ -1,5 +1,54 @@
 # Hum: sound → feeling → space
 
+**Drop in a song. Hum hears what it's made of, finds the feeling in it, and turns it into a video.**
+
+![Two pictures from a film Claude made with Hum: a felt village on a snowy night, with somebody walking home with their dog](hum/docs/world.jpg)
+
+## Two ways to use it
+
+| | **Hum for Claude** | **Hum Studio** |
+|---|---|---|
+| What it does | Claude researches your song, then invents a small 3D world only for it, with the lyrics as real things in the scene | You make the video yourself, from nearly 100 looks and your own photos and videos |
+| Where | In a chat, with [Claude Code](https://claude.com/claude-code). No app to learn | In your browser, on your own computer |
+| You do | Drop in a song, pick one of three ideas, give notes on a rough version | Pick, drag, cut and change every shot on a timeline |
+| Best for | One-off films, stories, characters | Templates, your own footage, quick clips for socials, fine control |
+
+They go together: a film Claude made can be dropped into the Studio as a clip.
+
+### Hum for Claude
+
+You need [Node.js](https://nodejs.org) 22 or newer, Google Chrome, [ffmpeg](https://ffmpeg.org), and Claude Code, signed in.
+
+```bash
+git clone https://github.com/throughnateseyes/hum.git
+cd hum/hum && npm install && cd ..
+claude
+```
+
+Then type `/hum`, drop your song into the chat, and send it. What happens next:
+
+1. **It listens.** Hum finds the beat, the parts of the song and the time of every word.
+2. **It reads up.** What the song is about, who wrote it and why, with sources.
+3. **Three ideas**, each with a real picture. You pick one.
+4. **A rough version of the whole song**, with sound. You say what should be different.
+5. **The finished film**, 1920 × 1080. This part only needs your computer, no more of your Claude usage: about an hour for a two-minute song on an M4 laptop.
+
+To have the skill in every folder, install it as a plugin: `/plugin install hum --marketplace throughnateseyes/hum`, then use `/hum:hum`.
+
+### Hum Studio
+
+```bash
+cd hum/hum
+npm install
+npm run dev
+```
+
+Open http://localhost:5173 and drop in a song. More under [Run it](#run-it), or [try it online](https://hum-pi-eight.vercel.app).
+
+Bring music you're allowed to use: making a video doesn't give you the right to publish somebody else's song.
+
+## The idea
+
 **Hum is an experiment in how texture can carry the feeling of a song.**
 
 Drop in a track and Hum dissects it. It pulls apart the kick, snare and hats, the bass and the melody, and the voice. It maps how the song is built: where it waits, where it climbs, where it drops and where it breathes. Underneath that it reads the emotion: how much tension is building, when it releases, how warm or cold the song is, and how big each moment feels.
@@ -10,7 +59,7 @@ Then it turns all of that from audio into a space you can see. Concrete facades 
 
 It's a studio for experimenting rather than a video template. You can make music videos with it, and render what you see, but the real question it asks is: what does this song feel like, and what is that feeling made of?
 
-## What it does
+## What the Studio does
 
 - **Dissects the song.** Tempo, sections (intro, verse, chorus, build, drop, outro), drops rated by how big they are, drum hits, bass and lead notes, harmony and key changes, vocals, genre, instruments and mood. The **Breakdown** view (`B`) shows all of it on a timeline.
 - **Finds the feeling.** Hum turns that analysis into one emotional state every look shares: how intense the moment is, the tension winding up before a drop, the afterglow when it lands, and how warm it is. It also tracks a shared wind and a time of day that runs from dawn to dusk across the song, so a cut from one look to the next keeps the same weather and light.

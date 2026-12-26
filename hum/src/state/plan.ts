@@ -33,6 +33,7 @@ import { seedDemoPlan } from './demoPlans';
 import { carryEdits, putOn, skipPlayingPart } from './flatPlan';
 import { beatOffset } from '../audio/frameDsp';
 import { inMood, moodById, moodFilter, type Mood, type MoodId } from '../presets/moods';
+import { isPainted, paintedLooks } from '../painted/looks';
 import { clipCount, mayPlan, mediaReady, photoCount, playsClips, styledClips } from '../director/footage';
 import { curvesFor, curvesNow, feelingNow } from '../director/feeling';
 import type { Art, VideoArt } from '../director/footageArt';
@@ -182,7 +183,8 @@ export function partNames(a: TrackAnalysis): string[] {
 }
 
 export function allLooks(): Preset[] {
-  return [...useStudio.getState().customPresets, ...PRESETS];
+  // (the drawn places of this song are looks too, only never picked by a planner: src/painted/looks.ts)
+  return [...useStudio.getState().customPresets, ...paintedLooks(), ...PRESETS];
 }
 export function findLook(id: string | null | undefined): Preset | undefined {
   return id ? allLooks().find((p) => p.id === id) : undefined;
@@ -492,7 +494,8 @@ export function partEnergy(a: TrackAnalysis, i: number): number {
 function poolFor(plan: VideoPlan, a: TrackAnalysis, i: number, pace: Pace, drive: number): string[] {
   const main = plan.looks[i];
   if (!main) return [];
-  if (plan.flat) return [main];
+  // a drawn place plays its part alone: its own camera makes the cuts
+  if (plan.flat || isPainted(main)) return [main];
   const given = plan.rotate?.[i] ?? null;
   const want = poolSize(drive, pace, given ? given.length + 1 : undefined);
   // the look the next part starts on stays out, so every section change (and every drop) shows
@@ -772,7 +775,7 @@ export function planTick(f: AudioFrame) {
   }
   const look = findLook(sh.lookId);
   const tint = tintState();
-  if (!look || (look.id === s.presetId && tint === lastTint)) return;
+  if (!look || (look.id === s.presetId && (tint === lastTint || isPainted(look.id)))) return;
   const recolour = look.id === s.presetId;
   lastTint = tint;
   const since = t - (sh.t - early(sh, k));
@@ -810,7 +813,7 @@ export function keyLookOf(plan: VideoPlan | null, a: TrackAnalysis | null): Pres
   if (!plan || !a || !validPlan(plan, a)) return undefined;
   // read every frame (Song colours): worked out once per plan
   const hit = keyCache.get(plan);
-  const nLooks = useStudio.getState().customPresets.length;
+  const nLooks = useStudio.getState().customPresets.length + paintedLooks().length;
   if (hit && hit.a === a && hit.looks === nLooks) return hit.key;
   const key = keyLookNow(plan, a);
   keyCache.set(plan, { a, key, looks: nLooks });
@@ -847,7 +850,8 @@ export function songTinted(p: Preset): Preset {
   const s = useStudio.getState();
   if (s.songColors === 'off' || !s.planOn) return p;
   const key = keyLookOf(s.plan, s.analysis);
-  if (!key || key.id === p.id) return p;
+  // (a drawn place is painted in the colours of its song already)
+  if (!key || key.id === p.id || isPainted(p.id)) return p;
   const strength = s.songColors === 'match' ? 1 : 0.55;
   const k = `${p.id}|${key.id}|${strength}|${p.palette.bg}${p.palette.accent}${key.palette.accent}${key.palette.accent2}`;
   let out = tinted.get(k);
@@ -2064,13 +2068,17 @@ function lyricRequest(a: TrackAnalysis, lyr: Lyrics | null, looks: Preset[], get
   };
 }
 
-function withLyricPlan(plan: VideoPlan, a: TrackAnalysis, lyr: Lyrics | null, claude: { family: TypeFamily | null; parts: (LyricPart | null)[] } | null, getScene: SceneLookup, seed: number): VideoPlan {
+export function withLyricPlan(plan: VideoPlan, a: TrackAnalysis, lyr: Lyrics | null, claude: { family: TypeFamily | null; parts: (LyricPart | null)[] } | null, getScene: SceneLookup, seed: number): VideoPlan {
   if (!lyr?.synced || !lyr.lines.length) return plan;
   const profiles = plan.looks.map((id) => {
     const p = id ? findLook(id) : undefined;
     const sc = p ? getScene(p.sceneId) : undefined;
     return p ? profileFor(p.id, sc?.category, !!sc?.showsLyrics) : null;
   });
-  const lyricPlan = mergeLyricPlan(localLyricPlan(a, lyr, seed, { profiles }), claude);
+  const merged = mergeLyricPlan(localLyricPlan(a, lyr, seed, { profiles }), claude);
+  // over a drawn place the words are small subtitles low in the frame: big ones land on the people in it
+  const quiet = (p: LyricPart | null, i: number): LyricPart | null =>
+    p && isPainted(plan.looks[i] ?? '') && p.medium !== 'own' && p.medium !== 'none' ? { medium: 'subtitle', moment: null, why: 'quiet, so the drawing is what one looks at' } : p;
+  const lyricPlan: LyricPlan = { ...merged, parts: merged.parts.map(quiet) };
   return { ...plan, lyricPlan, note: `${plan.note} Lyrics: ${describeLyricPlan(lyricPlan, sectionNames(a.sections))}.` };
 }

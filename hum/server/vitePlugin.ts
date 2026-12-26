@@ -13,9 +13,15 @@ import { loadEnv, type Plugin } from 'vite';
 import { cliBackend } from './cliDirector';
 import { handleDirector, type DirectorEnv, type LocalBackend } from './director';
 
-/** a step with pictures (server/steps); anything else is refused above MAX_TEXT_BYTES */
-const MAX_BODY_BYTES = 1_800_000;
+/** a step with pictures (server/steps); anything else is refused above MAX_TEXT_BYTES. A drawing being looked over
+ * comes with two sheets of pictures, itself as it was and is, and everybody in it */
+const MAX_BODY_BYTES = 4_000_000;
 const MAX_TEXT_BYTES = 64_000;
+/** the steps of "Draw this song" (server/steps/painted.ts) carry whole drawings, and take minutes */
+const isPaint = (body: unknown) => /^paint[A-Z]/.test(String((body as { mode?: unknown } | null)?.mode ?? ''));
+/** a browser gives up on an answer that hasn't begun after five minutes: from here on a space goes out now and then */
+const FIRST_WORD_MS = 10_000;
+const WORD_MS = 15_000;
 
 function readBody(req: IncomingMessage): Promise<string> {
   return new Promise((resolve, reject) => {
@@ -24,8 +30,10 @@ function readBody(req: IncomingMessage): Promise<string> {
     req.on('data', (c: Buffer) => {
       size += c.length;
       if (size > MAX_BODY_BYTES) {
+        // (read to its end and thrown away: cut off, the browser would never hear why)
+        chunks.length = 0;
         reject(new Error('too_large'));
-        req.destroy();
+        if (size > MAX_BODY_BYTES * 4) req.destroy();
         return;
       }
       chunks.push(c);
@@ -88,12 +96,26 @@ export function directorDevPlugin(options: { path?: string } = {}): Plugin {
           try {
             const text = await readBody(req);
             body = text ? JSON.parse(text) : {};
-            if (text.length > MAX_TEXT_BYTES && !(body as { images?: unknown })?.images) throw new Error('too_large');
+            if (text.length > MAX_TEXT_BYTES && !(body as { images?: unknown })?.images && !isPaint(body)) throw new Error('too_large');
           } catch (err) {
             const tooLarge = err instanceof Error && err.message === 'too_large';
             send(res, tooLarge ? 413 : 400, { error: tooLarge ? 'too_large' : 'bad_json', note: tooLarge ? 'Request too large.' : 'Invalid JSON.' });
             return;
           }
+          let waiting: ReturnType<typeof setTimeout> | undefined;
+          /** once begun, the answer's status is 200 whatever comes: a failure says so in its JSON */
+          const wait = () => {
+            if (res.destroyed || res.writableEnded) return;
+            if (!res.headersSent) res.writeHead(200, { 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' });
+            res.write(' ');
+            waiting = setTimeout(wait, WORD_MS);
+          };
+          const answer = (status: number, json: unknown) => {
+            clearTimeout(waiting);
+            if (res.headersSent) res.end(JSON.stringify(json));
+            else send(res, status, json);
+          };
+          if (isPaint(body)) waiting = setTimeout(wait, FIRST_WORD_MS);
           try {
             const ip = req.socket.remoteAddress ?? 'local';
             // your Claude subscription only answers this computer, even if the dev server is
@@ -101,13 +123,16 @@ export function directorDevPlugin(options: { path?: string } = {}): Plugin {
             const fromThisComputer = /^(::1|127\.|::ffff:127\.)/.test(ip);
             // cancelled in the browser, or the page is gone: nobody will read the answer, so don't pay for it
             const gone = new AbortController();
-            res.on('close', () => !res.writableEnded && gone.abort());
+            res.on('close', () => {
+              clearTimeout(waiting);
+              if (!res.writableEnded) gone.abort();
+            });
             const asked = local;
             const result = await handleDirector(body, ip, env, { local: fromThisComputer && asked ? (q) => asked({ ...q, signal: gone.signal }) : null });
-            if (!gone.signal.aborted) send(res, result.status, result.json);
+            if (!gone.signal.aborted) answer(result.status, result.json);
           } catch (err) {
             server.config.logger.error(`[hum-director] ${err instanceof Error ? err.stack ?? err.message : String(err)}`);
-            send(res, 500, { error: 'internal', note: 'Director crashed — see the dev server log.' });
+            answer(500, { error: 'internal', note: 'Director crashed — see the dev server log.' });
           }
         })();
       });
