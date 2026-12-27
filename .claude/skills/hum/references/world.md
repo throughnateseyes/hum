@@ -48,9 +48,25 @@ Also in what a shot returns: `ap` lens opening (0.07; 0.02 for much in focus, mo
 
 **Camera.** `cam([[t, eye, lookAt, fov], …], { focus: point })`. Slow. One move a shot.
 
+## People
+
+`import { person, walk, blinks, blend, drop } from 'hum-world/people'`: jointed figures with fingers, a face and knitted things.
+
+```js
+const her = person({ name: 'her', skin: '#c08a62', blush: '#c25f48', hair: ['#2e2220', '#3a2a25', '#271c1a'], coat: '#6f7f4a', legs: '#4c4a45', boot: '#3b2a22', scarf: ['#d58f7a', '#f1dfbd'], hem: 0.26 }, [0, 0, 0], { turn: 0.4, scale: 1.42 });
+C.moves.push((t) => her.pose({ hip: [0, -0.04, 0], lean: 0.05, head: [0.1, -0.3, 0], face: { blink: blinks(t), look: [0.4, 0], brow: 0.6, mood: -0.4 },
+  r: { p: her.world(0.12, 0.2, 0.3), open: 0.1, bend: [0.75, -0.8, -0.1] } }));   // no `l`: that arm hangs
+```
+
+- A look also takes `short: true` (hair), `beard`, `hat: ['bowler' | 'baker' | 'cap' | 'beret', colour]`. `plain: true` as an option for people far off. The pose is described above `person` in `parts/people/index.js`.
+- `her.world(x, y, z)` is a point as her body sees it (y from the hip), `her.way(x, y, z)` a direction, `her.at.r` where her right hand is: put what she carries there, after `pose`.
+- **Hands:** `p` is what is held, `axis` the way it runs, `open` 0 shut to 1 flat. A raised arm needs `p` in front of the body and `bend` mostly down, or the elbow goes through the chest.
+- **Letting go:** `drop(her, 1, where, k, open)`. The fingers open first, then the hand leaves, then the body answers: a step back, a look. A hand that is simply off the rope looks broken.
+- `walk(p, t, from, to, t0, t1)` gives a pose whose feet stay where they are put down; add hands to it.
+
 ## An example to learn from
 
-`tools/draw-song/world/parts/felt-village/`: a house, firs, a lamp post, snow that words melt into (`sets.js`), and how a person and a dog are put together, walk and hug (`cast.js`). Look at `person` before the first figure: that is the level of detail that made people like them. Borrow the way it's done, not the village.
+`tools/draw-song/world/parts/felt-village/`: a house, firs, a lamp post, snow that words melt into (`sets.js`), and how a person and a dog are put together, walk and hug (`cast.js`). Borrow the way it's done, not the village.
 
 ## What went wrong before, so that it needn't again
 
@@ -65,10 +81,15 @@ Also in what a shot returns: `ap` lens opening (0.07; 0.02 for much in focus, mo
 - **People leaving the frame while they walk.** The camera's keys follow the same formula they do.
 - **Floating or sinking.** Feet at the ground's own height: `ground(x, z)`.
 - **Backs of sets.** Look past the edges at both ends of the camera move for black holes, cut-off walls, things sticking through.
+- **Words that come late.** A letter that pops, falls or turns in needs time before it can be read: begin about 0.2 s before the word is sung, so that it stands there on the word. Starting on the word looks half a second late.
+- **Hands that bend like rubber.** Reaching up, into a cupboard, to the mouth: move the thing or the person until the elbow is bent and the wrist nearly straight. Then look at that second in small steps.
+- **Somebody who does a thing and then stands still.** Before it, a reason (a look); after it, the body goes on. Nobody is ever quite motionless.
+- **Background people as cones and boxes.** They are people too: a few with something to carry or do, instead of a crowd.
+- **The ends of moving parts.** Waves, wheels and belts run behind something solid at both ends, and never into what somebody stands on.
 - **All shots alike.** Near and far take turns; one place never more than three times running; the chorus comes back changed each time.
 - **Things that tell nothing.** Each shot has one thing that happens, on the word that matters.
 
 ## The commands
 
-`draw world "<song>" …`: `still` (a picture of every shot), `still --shot a,b` (three of each), `still --at 12.5,13,14` (a sheet of these moments), `still --at 12.5 --big`, `check`, `rough`, `rough --from 40 --to 60`, `full`. Pictures land in `world/stills/`, films in `films/`. A shot is filmed again when what it builds has changed; `--shot a` forces it. If a change to *movement* wasn't noticed, that is the way.
+`draw world "<song>" …`: `still` (a picture of every shot), `still --shot a,b` (three of each), `still --at 12.5,13,14` (a sheet of these moments), `still --at 12.5 --big`, `check` (words, and every frame moved into place without drawing it), `rough`, `rough --from 40 --to 60`, `full`. Pictures land in `world/stills/`, films in `films/`. A shot is filmed again when what it builds has changed; `--shot a` forces it. If a change to *movement* wasn't noticed, that is the way.
 On an M4 laptop a two-minute song takes about 20 minutes rough, and about an hour at full quality.

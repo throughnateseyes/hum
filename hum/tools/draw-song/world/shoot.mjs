@@ -15,7 +15,7 @@ export async function bundle(dir) {
     input: join(HERE, 'main.js'),
     resolve: {
       modules: [join(PROJECT, 'node_modules')],
-      alias: { 'the-film': join(dir, 'shots.js'), 'the-song': join(dir, 'song.js'), 'hum-world/felt-village': join(HERE, 'parts/felt-village/index.js'), 'hum-world': join(HERE, 'index.js') },
+      alias: { 'the-film': join(dir, 'shots.js'), 'the-song': join(dir, 'song.js'), 'hum-world/people': join(HERE, 'parts/people/index.js'), 'hum-world/felt-village': join(HERE, 'parts/felt-village/index.js'), 'hum-world': join(HERE, 'index.js') },
     },
     logLevel: 'silent',
   });

@@ -87,6 +87,17 @@ window.examine = (name) => {
   NOW = null; return { name, sign: (h >>> 0).toString(36), faults, ms: Math.round(performance.now() - t0) };
 };
 const STILL = (scene, own) => { const l = []; scene.traverseVisible((m) => { if (m.isMesh && !m.isInstancedMesh && !own.has(m) && !(m.material.transparent || m.userData.clear)) l.push(m); }); return l; };
+/** every frame of a shot moved into place, but not drawn: what can't be done (a hand that doesn't reach) is found before filming, with its times */
+window.poses = async (name, fps = 24) => {
+  const s = SHOTS.find((q) => q.name === name), bad = new Map(); let n = 0, S;
+  try { ({ S } = shot(s.from)); } catch { return { n, bad: [] }; }
+  for (let f = Math.ceil(s.from * fps - 1e-6); f / fps < s.to - 1e-6; f++) {
+    const t = f / fps; n++;
+    try { for (const g of S.moves) g(t); S.cam(t); } catch (e) { const m = String(e.message ?? e).split('\n')[0], k = m.replace(/[\d.]+/g, '#'), b = bad.get(k) ?? bad.set(k, { m, from: t, times: 0 }).get(k); b.to = t; b.times++; }
+    if (f % 48 === 0) await new Promise((q) => setTimeout(q));
+  }
+  return { n, bad: [...bad.values()] };
+};
 /** the film as a whole: no holes, no overlaps, to the end of the song */
 window.whole = () => { const out = []; if (SHOTS[0].from > 0.01) out.push(`it begins at ${SHOTS[0].from}`); SHOTS.forEach((s, i) => { const n = SHOTS[i + 1]; if (n && Math.abs(n.from - s.to) > 0.02) out.push(`${s.name} ends at ${s.to}, ${n.name} begins at ${n.from}`); if (SHOTS.findIndex((q) => q.name === s.name) !== i) out.push(`two shots are called ${s.name}`); }); if (Math.abs(SHOTS.at(-1).to - DURATION) > 0.1) out.push(`the last shot ends at ${SHOTS.at(-1).to}, the song at ${DURATION.toFixed(2)}`); return out; };
 window.ready = true;

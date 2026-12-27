@@ -66,7 +66,20 @@ function begin(job) {
 async function examine(w, only) {
   const shots = await w.pg.run(() => window.shots());
   const out = {};
-  for (const [n] of shots) if (!only || only.includes(n)) out[n] = await w.pg.run((x) => window.examine(x), n);
+  let posed = 0, stuck = 0;
+  for (const [n] of shots) {
+    if (only && !only.includes(n)) continue;
+    out[n] = await w.pg.run((x) => window.examine(x), n);
+    if (out[n].sign === 'broken') continue;
+    const p = await w.pg.run((x) => window.poses(x), n);
+    posed += p.n;
+    for (const b of p.bad) {
+      stuck += b.times;
+      out[n].faults.unshift(`from ${b.from.toFixed(2)} to ${b.to.toFixed(2)} s (${plural(b.times, 'frame')}): ${b.m}`);
+      out[n].stuck = true;
+    }
+  }
+  said(`${plural(posed, 'frame')} moved into place${stuck ? `, ${stuck} of them can't be` : ', all of them can be filmed'}.`);
   return { shots, out, whole: await w.pg.run(() => window.whole()) };
 }
 function tellFaults({ out, whole }) {
@@ -77,7 +90,7 @@ function tellFaults({ out, whole }) {
   return n;
 }
 const broken = (e) => {
-  const b = Object.entries(e.out).filter(([, x]) => x.sign === 'broken');
+  const b = Object.entries(e.out).filter(([, x]) => x.sign === 'broken' || x.stuck);
   if (b.length) throw new Sorry(`${b.map(([n, x]) => `${n}: ${x.faults[0]}`).join('\n')}`);
 };
 const pickShots = (shots, v) => {

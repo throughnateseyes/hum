@@ -24,7 +24,7 @@ Send the sheet. For each idea: its name, what the world is made of and why this 
 
 ## The rough film
 
-Say what it is: the real film, small and a bit grainy; the finished one is the same, sharper. Name the two or three things you'll mend anyway. Ask: **"Watch it once with sound: what should be different?"** A word out of time: `draw words "<song>" 12 late 0.3`, then `draw world "<song>" song`, then `rough` again.
+Say what it is: the real film, small and a bit grainy; the finished one is the same, sharper. Name the two or three things you'll mend anyway. Ask: **"Watch it once with sound: what should be different?"** and tell them once how to say it best: the time, what is wrong, what instead. A word out of time: `draw words "<song>" 12 late 0.3`, then `draw world "<song>" song`, then `rough` again.
 
 ## The finished film
 
