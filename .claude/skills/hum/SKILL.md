@@ -22,7 +22,7 @@ The rest of this page is the first way.
 # A world for the song
 
 ```
-start → words → research → 3 ideas ■ → plan → first place → whole film, rough, with sound ■ → mend → full quality → hand over
+start → words → research → 3 ideas ■ → plan → first place → check, look, a fresh reviewer → whole film, rough, with sound ■ → mend → full quality → hand over
 ■ = the user is shown something and asked ONE question
 ```
 
@@ -38,8 +38,9 @@ Hum does the hearing: beat, parts, energy, and the time of every single word, ch
 4. **Plan**: fill in `world/plan.md`, every line. Sixteen to twenty-six shots for a song of two to four minutes.
 5. **First place**: build the main place and the people (`hum-world/people` has whole arms, working hands and a face; the look is the song's own), look at them large once (`still --at 12 --big`). Hands that take, hold or let go are looked at in steps of a fifth of a second.
 6. **The rest of the shots**, in a few files by place. If the user would rather see a part first, offer the first minute: build and film that (`rough --to 60`), then go on. Then `draw world "<song>" check` until it is clean, then `still` (one picture of every shot on one sheet).
+   **Then find what is broken, before the user does** (`references/selfcheck.md`): `check` also measures whether anybody goes through a thing, loses what they carry, floats, jumps or freezes. Mend that. Then `draw world "<song>" look` makes sheets of every hand and face from near; give only these and the brief in `selfcheck.md` to one fresh subagent (`model: "opus"`), and mend what it names. Never skip it: whoever built a scene no longer sees the arm in the blanket.
 7. ■ **`draw world "<song>" rough`**: the whole film with its sound, small. Look at `film.jpg` and mend first; then send the `(small).mp4`. Ask: *"Watch it once with sound: what should be different?"*
-8. **Mend** what they say and what you see. The same command films only the shots that changed.
+8. **Mend** what they say and what you see, then `check` and `look --shot` for the shots you touched. The same command films only the shots that changed.
 9. **`draw world "<song>" full`**, in the background. Say how long it says it takes; the computer stays on and plugged in. It goes on where it stopped.
 10. **Look at a few finished frames**, give the folder, send the small version. Say what you would still change.
 
@@ -49,11 +50,11 @@ Hum does the hearing: beat, parts, energy, and the time of every single word, ch
 
 - **A fresh chat for each song.** A long chat is read again at every step. If this one has already done other work, say so and offer to go on in a new one: everything is in the folder.
 - **Read `references/world.md`, not the toolkit's code.** It has every function and the mistakes already made.
-- **`check` before looking.** It finds words that are cut off, hidden, too small, missing or in the wrong shot, and moves every frame into place to find hands that can't reach, for no picture at all.
+- **`check` before looking.** It finds words that are cut off, hidden, too small, missing or in the wrong shot, and moves every frame into place to find hands that can't reach, arms that go through things, things that hover, for no picture at all.
 - **One sheet instead of many pictures.** `still` and `film.jpg` are made for that. A single large picture only where the sheet leaves a doubt.
 - **A note with a time is a place to look.** Before mending "at 0:14 it looks broken", make a sheet of that second (`still --at 13.8,14,14.2,14.4`): what is wrong is often beside what was named.
 - **Mend in one go.** Collect everything from a sheet, change it all, look once. Two rounds, then on.
-- **Do it yourself.** Helpers read everything again; use them only if the user is in a hurry, two or three, one per place, after the first place is right (`model: "opus"`).
+- **Do it yourself**, all but the review of `look`, which needs eyes that haven't built it. Helpers read everything again; use others only if the user is in a hurry, two or three, one per place, after the first place is right (`model: "opus"`).
 - **`full` once**, after the user's yes to the rough film.
 
 ## Ground rules
@@ -69,6 +70,7 @@ Hum does the hearing: beat, parts, energy, and the time of every single word, ch
 ## Elsewhere
 
 - `references/world.md`: building shots. Read before the first one.
+- `references/selfcheck.md`: is anything broken? What `check` measures, how to say that something is meant, `look`, and the reviewer's brief. Read before the first `check`.
 - `references/judging.md`: is it good? Read before showing anything.
 - `references/stops.md`: the words, and what is shown at each stop.
 - `references/painted.md`: the older way, flat painted places instead of 3D, with tall and square versions. Only when they ask for something painted, or go on with such a job.
