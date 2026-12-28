@@ -42,7 +42,7 @@ Hum does the hearing: beat, parts, energy, and the time of every single word, ch
 7. ■ **`draw world "<song>" rough`**: the whole film with its sound, small. Look at `film.jpg` and mend first; then send the `(small).mp4`, and with it one picture at full quality (`still --at 12 --big`): say that this is the draft and the finished film looks like the picture. Ask: *"Watch it once with sound: what should be different?"*
 8. **Mend** what they say and what you see, then `check` and `look --shot` for the shots you touched. The same command films only the shots that changed.
 9. **`draw world "<song>" full`**, in the background: drawn anew at 2560x1440, never blown up from the draft. `--size 1080` if they are in a hurry, `--size 2160` for 4K (more than twice as long). Say how long it says it takes; the computer must stay on **and plugged in**, look at that first. It goes on where it stopped.
-10. **Look at a few finished frames**, give the folder, send the small version. Say what you would still change.
+10. **Look at the finished film before anybody else does**: one sheet over its whole length (`ffmpeg -i "world full.mp4" -vf "fps=1/4,scale=480:-1,tile=6x8" -frames:v 1 sheet.jpg`) and a few frames at full size. "It finished" isn't "it is all there". Then give the folder and send the small version. Say what you would still change.
 
 "Do it all without asking": choose the idea by `references/judging.md`, say why in a line, and stop only at the rough film.
 

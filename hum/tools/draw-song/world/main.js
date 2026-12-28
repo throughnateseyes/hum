@@ -20,6 +20,8 @@ function shot(t) {
 function setUp(w, h, shadow) {
   if (K?.w === w && K.h === h) return K; if (K) for (const t of K.all) t.dispose();
   const re = K?.re ?? new T.WebGLRenderer({ antialias: false, preserveDrawingBuffer: true, powerPreference: 'high-performance' }); re.setPixelRatio(1); re.setSize(w, h, false); re.shadowMap.enabled = true; re.shadowMap.type = T.BasicShadowMap; re.toneMapping = T.NoToneMapping; re.autoClear = false;
+  // (the graphics card can start afresh when another program asks too much of it: from then on every picture would be black)
+  if (!K) re.domElement.addEventListener('webglcontextlost', () => { window.lost = true; });
   const mk = (type, x = 1) => new T.WebGLRenderTarget(Math.ceil(w / x), Math.ceil(h / x), { type, depthBuffer: type === T.HalfFloatType && x === 1, minFilter: T.LinearFilter, magFilter: T.LinearFilter });
   const one = mk(T.HalfFloatType), sum = mk(T.FloatType), B = [2, 2, 4].map((x) => [mk(T.HalfFloatType, x), mk(T.HalfFloatType, x)]);
   const L = K?.L ?? (() => { const sky = new T.DirectionalLight(), a = new T.PointLight(), b = new T.PointLight(), key = new T.PointLight(), bounce = new T.PointLight(); sky.castShadow = true; sky.shadow.mapSize.set(2048, 2048); sky.shadow.bias = -0.0006; sky.shadow.normalBias = 0.012; for (const p of [a, b, key]) { p.castShadow = true; p.shadow.mapSize.set(shadow, shadow); p.shadow.camera.near = 0.03; p.shadow.camera.far = 14; p.shadow.bias = -0.0012; p.shadow.normalBias = 0.01; } bounce.decay = 1.6; return { sky, a, b, key, bounce }; })();
@@ -55,8 +57,11 @@ window.frame = async ({ t, w = 960, h = 540, n = 24, shadow = 512, shutter = 0.5
   }
   const u = h / 1080; let src = sum; quad.material = blur; [26, 90, 300].forEach((rad, j) => { for (const [s, to, x, y] of [[src, B[j][0], 1, 0], [B[j][0], B[j][1], 0, 1]]) { blur.uniforms.t.value = s.texture; blur.uniforms.d.value.set((x * rad * u) / w, (y * rad * u) / h); blur.uniforms.k.value = s === sum ? 1 / n : 1; re.setRenderTarget(to); re.render(qs, qc); } src = B[j][1]; });
   film.uniforms.n.value = n; film.uniforms.ex.value = (S.ex ?? 1) * (S.fade?.(t) ?? 1); film.uniforms.se.value = (t * 24) % 97; quad.material = film; re.setRenderTarget(null); re.setClearColor(0, 1); re.clear(); re.render(qs, qc);
+  if (window.lost || re.getContext().isContextLost()) throw new Error('The graphics card started afresh, and what was in it is gone. Do the same again; close other programs that use it heavily if this keeps happening.');
   if (see) return re.domElement;
-  return { url: re.domElement.toDataURL('image/jpeg', q), ms: Math.round(performance.now() - t0) };
+  const url = re.domElement.toDataURL('image/jpeg', q), c = Object.assign(document.createElement('canvas'), { width: 64, height: 36 }).getContext('2d'); c.drawImage(re.domElement, 0, 0, 64, 36); const px = c.getImageData(0, 0, 64, 36).data; let lo = 255, hi = 0; for (let i = 0; i < px.length; i++) if (i % 4 !== 3) { lo = Math.min(lo, px[i]); hi = Math.max(hi, px[i]); }
+  // plain: nothing to be seen on it but (nearly) black, which is seldom meant
+  return { url, plain: hi < 6, ms: Math.round(performance.now() - t0) };
 };
 /** the film's own camera, looking through a long lens at one place: `wide` metres of it, no more than the film itself shows */
 const seeNearer = (U, { at, wide }) => { const d = V(...U.eye).distanceTo(V(...at)); return { eye: U.eye, at, fov: Math.min(U.fov, T.MathUtils.radToDeg(2 * Math.atan(wide / 2 / d))) }; };

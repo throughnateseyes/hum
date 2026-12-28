@@ -183,6 +183,7 @@ async function lanes(job, kind, frames, n, set) {
   if (!left.length) return;
   const k = Math.max(1, Math.min(n, Math.ceil(left.length / 24))), size = Math.ceil(left.length / k), t0 = Date.now();
   let done = 0, told = 0;
+  const plain = [];
   if (process.platform === 'darwin') {
     spawn('caffeinate', ['-i', '-w', String(process.pid)], { stdio: 'ignore' }).on('error', () => {}).unref();
     try {
@@ -204,6 +205,7 @@ async function lanes(job, kind, frames, n, set) {
     c.stderr.on('data', (d) => (err += d));
     c.stdout.on('data', (d) => {
       done += String(d).split('\n').length - 1;
+      for (const [, f] of String(d).matchAll(/(\d+) plain/g)) plain.push(Number(f));
       const gone = (Date.now() - t0) / 1000;
       if (done >= 20 && gone - told > (told ? 300 : 20)) {
         told = gone;
@@ -215,6 +217,10 @@ async function lanes(job, kind, frames, n, set) {
   process.off('exit', stop);
   for (const g of ['SIGINT', 'SIGTERM', 'SIGHUP']) process.off(g, ended);
   said(`  ${plural(left.length, 'picture')} in ${long((Date.now() - t0) / 1000)}`);
+  if (plain.length) {
+    plain.sort((a, b) => a - b);
+    said(`  ${plural(plain.length, 'picture')} black all over, drawn twice to be certain: ${plain.filter((f, i) => f !== plain[i - 1] + 1).map((f) => `from ${clock(f / FPS)}`).join(', ')}. If that isn't meant, look at the shot's light.`);
+  }
 }
 
 function join_(job, kind, from, to, small) {
