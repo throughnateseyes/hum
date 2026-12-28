@@ -50,7 +50,7 @@ Also in what a shot returns: `ap` lens opening (0.07; 0.02 for much in focus, mo
 
 ## People
 
-`import { person, walk, blinks, blend, drop } from 'hum-world/people'`: jointed figures with fingers, a face and knitted things.
+`import { person, walk, blinks, blend, drop } from 'hum-world/people'`: jointed figures with fingers, a face and knitted things. Hands are one smooth skin and sleeves bend in a curve (`parts/people/skin.js`). If a film builds its own people, take `hand` and `sleeve` from there (`import { hand, sleeve } from 'hum-world/people'`): fingers and arms put together from straight pieces show their joints as balls.
 
 ```js
 const her = person({ name: 'her', skin: '#c08a62', blush: '#c25f48', hair: ['#2e2220', '#3a2a25', '#271c1a'], coat: '#6f7f4a', legs: '#4c4a45', boot: '#3b2a22', scarf: ['#d58f7a', '#f1dfbd'], hem: 0.26 }, [0, 0, 0], { turn: 0.4, scale: 1.42 });

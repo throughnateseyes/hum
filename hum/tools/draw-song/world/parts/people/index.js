@@ -1,10 +1,12 @@
 /**
  * People with whole arms, real hands and a face: `import { person, walk, blinks, blend, drop } from 'hum-world/people'`.
  * How they are put together stays; how they look (skin, hair, clothes, hat, beard, wool or something else) is each song's own.
- * Arms and legs are two pieces of the same thickness that share one round joint, so that nothing can come apart.
+ * A hand is one skin and an arm one sleeve that bends (skin.js): no joint stands out, and nothing can come apart.
  * A hand or foot that can't be reached is an error, not a gap: `check` finds it in every frame before anything is filmed.
  */
 import { T, V, col, rr, stuff, felt, mesh, ball, rope, lathe, curve, knit, fuzz, G, bake, smooth } from 'hum-world';
+import { WRIST, hand, sleeve } from './skin.js';
+export { hand, sleeve };
 
 const grain = { scale: 7, bump: 0.12, vary: 0.07, stretch: [1, 5, 1] };
 const bead = stuff({ color: '#1b1210', roughness: 0.3 }, { bump: 0, vary: 0 }), glint = new T.MeshBasicMaterial({ color: '#fff6e6' });
@@ -19,31 +21,12 @@ const skull = (n, k = 1) => V(n.x * HEAD[0] * wide(n.y) * k, n.y * HEAD[1] * k, 
 const on = (x, y, k = 1) => { const ny = y / HEAD[1], nx = x / (HEAD[0] * wide(ny)); return skull(V(nx, ny, Math.sqrt(Math.max(0, 1 - nx * nx - ny * ny))), k); };
 const dir = (yaw, pitch) => V(Math.sin(yaw) * Math.cos(pitch), Math.sin(pitch), Math.cos(yaw) * Math.cos(pitch));
 
-/** a limb piece from 0 up to L, round at both ends */
-const piece = (L, r0, r1, mat, to, wool) => { const g = G([0, 0, 0], to); g.userData.live = true; rope([[0, 0, 0], [0, L / 3, 0], [0, L * 2 / 3, 0], [0, L, 0]], (u) => r0 + (r1 - r0) * u, mat, g, { seg: 14, around: 22 }); if (wool) fuzz(g, { per: 15000, len: 0.016, w: 0.0015 }, g); bake(g); return g; };
 const lay = (g, a, b) => { g.position.copy(a); g.quaternion.setFromUnitVectors(UP, V().subVectors(b, a).normalize()); };
 /** where the middle joint is, bending towards `out` */
 function joint(a, b, [p, q], out, what) {
   const d = V().subVectors(b, a), L = d.length(); if (L > (p + q) * 0.998) throw new Error(`${what} can't reach: ${L.toFixed(3)} of ${(p + q).toFixed(3)}`);
   const n = d.divideScalar(L), k = (p * p - q * q + L * L) / (2 * L), o = out.clone().addScaledVector(n, -out.dot(n)).normalize(); return a.clone().addScaledVector(n, k).addScaledVector(o, Math.sqrt(Math.max(0, p * p - k * k)));
 }
-/**
- * A carved hand: a palm, three stout fingers of three joints, a thumb of two. What it holds runs along its y and through its
- * middle; the wrist is behind, at −z; the thumb is up at +y. The knuckles are on the outside (side·x), the palm looks at the
- * other hand, as in life. curl(0) is flat, curl(1) closed round a bar.
- */
-const WRIST = 0.1, FR = 0.0165;
-function hand(skin, side, to) {
-  const g = G([0, 0, 0], to), palm = G([0, 0, 0], g); g.userData.live = true; palm.userData.live = true;
-  ball(0.047, skin, [side * 0.017, 0.0, -0.05], palm, [0.6, 1.1, 0.98]); rope([[0, 0, -WRIST - 0.03], [side * 0.003, 0, -WRIST + 0.01], [side * 0.012, 0, -0.055]], (u) => 0.033 + 0.004 * u, skin, palm, { seg: 10, around: 18 }); bake(palm);
-  const part = (L, r = FR) => { const m = mesh(new T.CapsuleGeometry(r, L, 8, 16).translate(0, L / 2, 0), skin, [0, 0, 0], g); m.userData.live = true; return { m, L }; }, put = (p, a, d) => { p.m.position.copy(a); p.m.quaternion.setFromUnitVectors(UP, d); return a.clone().addScaledVector(d, p.L); };
-  const fingers = [[0.031, 1], [0, 1.06], [-0.031, 0.92]].map(([y, l]) => ({ y, p: [0.041, 0.031, 0.021].map((L) => part(L * l)) })), thumb = [part(0.036, 0.0175), part(0.03, 0.0165)], mix = (a, b, k) => a + (b - a) * k;
-  g.userData.curl = (c) => {
-    fingers.forEach((f, i) => { let a = V(side * 0.03, f.y * 0.97, -0.03); const up = mix((1 - i) * 0.13, 0, c); [[-6, 6], [-2, 84], [4, 146]].forEach(([o, e], n) => { const k = mix(o, e, clamp(c * (1.12 - 0.12 * n) + (i - 1) * 0.05 * c * (1 - c))) * Math.PI / 180; a = put(f.p[n], a, V(-side * Math.sin(k), up, Math.cos(k)).normalize()); }); });
-    let a = V(-side * 0.004, 0.032, -0.055); a = put(thumb[0], a, V(-side * mix(0.42, 0.72, c), mix(0.8, 0.42, c), mix(0.62, 0.72, c)).normalize()); put(thumb[1], a, V(side * mix(-0.12, 0.1, c), mix(0.5, 0.05, c), 0.95).normalize());
-  }; g.userData.curl(1); return g;
-}
-
 function headOf(to, L) {
   const h = G([0, 0, 0], to); h.userData.live = true; const skin = stuff({ color: L.skin, roughness: 0.66 }, grain);
   // the face is one surface: the cheeks are painted into it
@@ -108,8 +91,8 @@ export function person(who, at, { turn = 0, scale = 1.45, to, plain } = {}) {
   knit((u, v) => { const p = ring.getPointAt(v), t = ring.getTangentAt(v), n = V(p.x, 0.02, p.z).normalize(); return { p: p.add(V(0, (u - 0.5) * 0.105, 0)).addScaledVector(n, 0.026 - 0.07 * (u - 0.5) ** 2), n, t }; }, 5, 44, 0.029, (u, v) => L.scarf[Math.floor(v * 14) % 2], b);
   const tail = G([-0.075, 0.42, 0.125], b), tc = curve([[0, 0, 0], [0, -0.07, 0.03], [0, -0.15, 0.036], [0, -0.23, 0.045]]); knit((u, v) => ({ p: tc.getPointAt(v).add(V((u - 0.5) * 0.08, 0, 0)), n: V(0, 0.05, 1).normalize(), t: tc.getTangentAt(v) }), 4, 14, 0.026, (u, v) => L.scarf[Math.floor(v * 5) % 2], tail);
   const neck = G([0, 0.52, 0.006], b), hd = headOf(G([0, 0.168, 0.008], neck), L);
-  const arms = [-1, 1].map((s) => { const q = { s, a: piece(ARM[0], 0.068, 0.06, wool, g, !plain), f: piece(ARM[1] - 0.095, 0.06, 0.057, wool, g, !plain), h: hand(skin, s, g) }; knit((u, v) => { const a = v * 6.2832, n = V(Math.cos(a), 0, Math.sin(a)); return { p: n.clone().multiplyScalar(0.056 - 0.006 * u).add(V(0, ARM[1] - 0.09 + u * 0.05, 0)), n, t: V(-Math.sin(a), 0, Math.cos(a)) }; }, 3, 18, 0.024, () => L.scarf[0], q.f); return q; });
-  const legs = [-1, 1].map((s) => { const f = G([0, 0, 0], g); f.userData.live = true; ball(0.078, boot, [0, 0.006, 0.042], f, [0.88, 0.72, 1.42]); ball(0.066, boot, [0, 0.004, -0.02], f, [0.95, 0.82, 1]); bake(f); const c = piece(LEG[1], 0.07, 0.056, legM, g); rope([[0, LEG[1] - 0.075, 0], [0, LEG[1] - 0.035, 0], [0, LEG[1] + 0.005, 0]], 0.066, boot, c, { seg: 10 }); mesh(new T.TorusGeometry(0.064, 0.014, 10, 30), felt(L.scarf[1]), [0, LEG[1] - 0.095, 0], c).rotation.x = Math.PI / 2; return { s, t: piece(LEG[0], 0.082, 0.07, legM, g), c, f }; });
+  const arms = [-1, 1].map((s) => { const q = { s, a: G([0, 0, 0], g), f: G([0, 0, 0], g), sl: sleeve(ARM[0], ARM[1] - 0.095, (y) => 0.0675 - 0.0125 * smooth(0, 0.46, y), wool, g, { soft: 0.1, wool: !plain && { per: 15000, len: 0.016, w: 0.0015 } }), h: hand(skin, s, g) }; q.a.userData.live = q.f.userData.live = true; ball(0.053, wool, [0, ARM[1] - 0.078, 0], q.f, [1, 0.5, 1]); knit((u, v) => { const a = v * 6.2832, n = V(Math.cos(a), 0, Math.sin(a)); return { p: n.clone().multiplyScalar(0.056 - 0.006 * u).add(V(0, ARM[1] - 0.09 + u * 0.05, 0)), n, t: V(-Math.sin(a), 0, Math.cos(a)) }; }, 3, 18, 0.024, () => L.scarf[0], q.f); return q; });
+  const legs = [-1, 1].map((s) => { const f = G([0, 0, 0], g); f.userData.live = true; ball(0.078, boot, [0, 0.006, 0.042], f, [0.88, 0.72, 1.42]); ball(0.066, boot, [0, 0.004, -0.02], f, [0.95, 0.82, 1]); bake(f); const c = G([0, 0, 0], g), th = G([0, 0, 0], g); c.userData.live = th.userData.live = true; rope([[0, LEG[1] - 0.075, 0], [0, LEG[1] - 0.035, 0], [0, LEG[1] + 0.005, 0]], 0.066, boot, c, { seg: 10 }); mesh(new T.TorusGeometry(0.064, 0.014, 10, 30), felt(L.scarf[1]), [0, LEG[1] - 0.095, 0], c).rotation.x = Math.PI / 2; return { s, t: th, c, f, sl: sleeve(LEG[0], LEG[1], (y) => 0.082 - 0.026 * smooth(0, 0.47, y), legM, g, { soft: 0.09 }) }; });
   const P = { at: { l: V(), r: V() }, g, b, neck, head: hd.h, tail, scale };
   /** where a point of the trunk is in the world, if they stand straight */
   P.world = (x, y, z) => { g.updateWorldMatrix(true, false); return g.localToWorld(V(x, 0.583 + y, z)); };
@@ -117,7 +100,7 @@ export function person(who, at, { turn = 0, scale = 1.45, to, plain } = {}) {
   P.pose = (o = {}) => {
     const hip = V(...(o.hip ?? [0, 0, 0])).add(V(0, 0.583, 0)); b.position.copy(hip); b.rotation.set(o.lean ?? 0, o.twist ?? 0, o.roll ?? 0); neck.rotation.set(...(o.head ?? [0, 0, 0])); tail.rotation.set(-(o.lean ?? 0) * 0.9 + (o.swing ?? 0), 0, -(o.roll ?? 0)); hd.face(o.face); g.updateWorldMatrix(true, true);
     const inG = (v) => v.applyEuler(b.rotation).add(hip);
-    for (const q of legs) { const f = V(...((q.s < 0 ? o.footL : o.footR) ?? [q.s * 0.09, 0, 0])), top = V(hip.x + q.s * 0.078, hip.y - 0.045, hip.z), an = f.clone().add(V(0, 0.075, -0.012)), k = joint(top, an, LEG, V(q.s * 0.25, 0, 1), 'leg'); q.f.position.set(f.x, f.y + 0.05, f.z); lay(q.t, top, k); lay(q.c, k, an); }
+    for (const q of legs) { const f = V(...((q.s < 0 ? o.footL : o.footR) ?? [q.s * 0.09, 0, 0])), top = V(hip.x + q.s * 0.078, hip.y - 0.045, hip.z), an = f.clone().add(V(0, 0.075, -0.012)), k = joint(top, an, LEG, V(q.s * 0.25, 0, 1), 'leg'); q.f.position.set(f.x, f.y + 0.05, f.z); lay(q.t, top, k); lay(q.c, k, an); q.sl.userData.bend(top, k, an, V(q.s * 0.25, 0, 1)); }
     for (const q of arms) {
       const w = q.s < 0 ? o.l : o.r, S = inG(V(q.s * 0.142, 0.345, 0)), hold = w?.p, H = hold ? local(hold) : inG(V(...(w?.at ?? [q.s * 0.315, -0.2, 0.05]))), what = `${L.name}: ${q.s < 0 ? 'left' : 'right'} arm`;
       const d3 = (v) => local(g.localToWorld(V(0, 0, 0)).add(v)).normalize(), turned = (v) => v.applyEuler(b.rotation), ax = hold ? d3(w.axis ?? UP) : turned(V(0.15 * q.s, 0.35, 1)).normalize();
@@ -131,7 +114,7 @@ export function person(who, at, { turn = 0, scale = 1.45, to, plain } = {}) {
       }
       W = H.clone().addScaledVector(z, -WRIST); E = joint(S, W, LA, out, what); const y = ax.clone().addScaledVector(z, -ax.dot(z)).normalize(), x = V().crossVectors(y, z);
       P.bent = Math.max(P.bent ?? 0, V().subVectors(W, E).normalize().angleTo(z));
-      lay(q.a, S, E); lay(q.f, E, W); q.h.position.copy(H); q.h.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z)); const open = w?.open ?? (hold ? 0 : 0.62); q.h.userData.curl(1 - 0.93 * clamp(+open)); P.at[q.s < 0 ? 'l' : 'r'].copy(g.localToWorld(H.clone()));
+      lay(q.a, S, E); lay(q.f, E, W); q.sl.userData.bend(S, E, W, out); q.h.position.copy(H); q.h.quaternion.setFromRotationMatrix(new T.Matrix4().makeBasis(x, y, z)); const open = w?.open ?? (hold ? 0 : 0.62); q.h.userData.curl(1 - 0.93 * clamp(+open)); P.at[q.s < 0 ? 'l' : 'r'].copy(g.localToWorld(H.clone()));
     }
   };
   /** the hand itself, for what it carries, and a direction as this person sees it */
