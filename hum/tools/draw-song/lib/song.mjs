@@ -14,6 +14,7 @@ export function tellWords(job, every = false) {
   const lines = job.read('words/lines.json');
   const n = w.ask.length + w.gaps.length;
   said(`Words: ${plural(w.count, 'line')}${w.phase === 'ready' ? `, checked and locked (${w.by === 'person' ? 'by an ear' : 'by listening'})` : n ? `, ${n} to be heard by somebody` : `, not settled yet${w.say ? ` (${w.say})` : ''}`}. Their text: ${job.at('words/lines.txt')}`);
+  if (w.roughly) said(`  ${w.roughly.say}${w.roughly.before ? `  words ${called(job)} check` : ''}`);
   if (w.verdict === 'wrong') said('  WRONG WORDS, Hum thinks: they are for another song or another version. Give others:  words JOB --text <file>');
   const show = every ? lines : lines.filter((l) => l.ask);
   if (show.length) said(`  line  time    sure\n${show.map(row).join('\n')}`);
@@ -50,7 +51,7 @@ export async function start([file], o) {
       job = fresh;
       const w = job.meta.words;
       if (w.phase !== 'ready' && !job.state?.brief) {
-        said('Listening to the words (a minute or so; the very first time a 95 MB model is fetched as well) …');
+        said('Listening to the words (a minute or so; the very first time two models are fetched as well, 95 and 197 MB) …');
         await hum.call('job', 'checkWords');
         await putAway(job, hum);
       }
@@ -123,7 +124,7 @@ export async function words([dir, ...rest], o) {
     await withHum('words', job, (hum) => hum.call('job', 'editWords', text), { keep: true });
   } else if (rest[0] === 'check') {
     said('Listening …');
-    await withHum('words', job, (hum) => hum.call('job', 'checkWords'), { keep: true });
+    await withHum('words', job, (hum) => hum.call('job', 'checkWords', true), { keep: true });
   } else if (rest.length) {
     const heard = heardFrom(rest);
     const notes = await withHum('words', job, (hum) => hum.call('job', 'setWords', heard), { keep: true });

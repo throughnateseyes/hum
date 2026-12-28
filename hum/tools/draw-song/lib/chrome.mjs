@@ -13,7 +13,7 @@ import { homedir } from 'node:os';
 import { join } from 'node:path';
 
 const PLACES = [process.env.HUM_CHROME, '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', join(homedir(), 'Applications/Google Chrome.app/Contents/MacOS/Google Chrome'), '/usr/bin/google-chrome', '/usr/bin/chromium'].filter(Boolean);
-/** one address on every port: what the browser keeps for Hum (its 95 MB listening model above all) is kept by address */
+/** one address on every port: what the browser keeps for Hum (its two listening models above all, 95 and 197 MB) is kept by address */
 const HOST = 'draw.localhost';
 
 /** a page that is told to go on without Vite's own line to it: files changing meanwhile must not reload it */

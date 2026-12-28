@@ -98,6 +98,8 @@ async function words() {
     verdict: w.check?.verdict ?? null,
     from: l?.source ?? null,
     timed: !!l?.synced,
+    /** why single words are only timed roughly, or null */
+    roughly: W.timedRoughly(),
     lines: (l?.lines ?? []).map((x, i) => ({ n: i + 1, t: x.t, end: x.end, text: x.text, words: x.words?.map((y) => ({ t: y.t, end: y.end, text: y.text })), ...(w.check?.lines[i] ?? {}), ask: left.some((p) => p.line === i) })),
     gaps: ready ? [] : (w.check?.extra ?? []).map((g, i) => ({ n: i + 1, ...g })).filter((g) => !w.heardGaps.includes(g.t)),
     kept: JSON.parse(localStorage.getItem('hum.words') ?? '{}'),
@@ -148,9 +150,10 @@ export async function stillsOf() {
 
 /* ───────── the words ───────── */
 
-/** listen, and lock what is certain */
-export async function checkWords() {
+/** listen, and lock what is certain. `again`: also where it was certain before (never where a person said so) */
+export async function checkWords(again = false) {
   const W = await src('state/words.ts');
+  if (again && W.wordsReady()?.by === 'auto') return W.checkWords();
   await W.readyWords(undefined, { ask: false });
 }
 

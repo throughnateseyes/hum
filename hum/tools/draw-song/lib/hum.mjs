@@ -87,7 +87,7 @@ export async function putAway(job, { call, url }) {
     title: got.song.title || got.song.name,
     artist: got.song.artist,
     song: got.song,
-    words: { phase: w.phase, by: w.by, say: w.say, count: w.lines.length, timed: w.timed, from: w.from, verdict: w.verdict, ask: w.lines.filter((l) => l.ask).map((l) => l.n), gaps: w.gaps },
+    words: { phase: w.phase, by: w.by, say: w.say, count: w.lines.length, timed: w.timed, roughly: w.roughly, from: w.from, verdict: w.verdict, ask: w.lines.filter((l) => l.ask).map((l) => l.n), gaps: w.gaps },
     ...(got.first ? { first: got.first, who: got.who, mendable: got.mendable } : {}),
   });
   if (got.state) keepSlots(got.state);
