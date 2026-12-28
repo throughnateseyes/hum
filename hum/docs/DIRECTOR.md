@@ -43,7 +43,7 @@ const made = await makeScene(prompt);
 
 | Var | Default | Purpose |
 |---|---|---|
-| `ANTHROPIC_API_KEY` | — | The API backend (needed for a deployed site). In dev, with no key, the director uses your Claude subscription through the `claude` CLI instead. |
+| `ANTHROPIC_API_KEY` | — | The API backend (needed on a private hosted copy). In dev, with no key, the director uses your Claude subscription through the `claude` CLI instead. |
 | `HUM_DIRECTOR` | auto | `cli` forces the subscription backend in dev, `api` forces the API key. Auto uses the key when there is one, otherwise the CLI. |
 | `HUM_CLI_MODEL` | `claude-opus-5-6` | CLI backend: model for the big jobs (looks, new scenes, video plans). A short name or a full id. |
 | `HUM_CLI_BEST_MODEL` | `claude-opus-5-6` | CLI backend: model for drawings. |
@@ -71,8 +71,8 @@ with no tools, no MCP servers and `--safe-mode`, so your own CLAUDE.md and plugi
 prompt, and with the API key removed from its environment so it bills your plan. Each call counts
 toward your plan's usage limits. A look takes about 8–15 s and a shader about 20–40 s.
 
-This backend only exists on the dev server. A subscription is for your own use, so the deployed
-Vercel function never uses it: put an API key on the site for visitors.
+This backend only exists on the dev server. A subscription is for your own use, so a
+hosted copy never uses it: that needs an API key of its own, paid for by whoever sets it.
 
 If you see "the claude CLI isn't signed in", run `claude` once in Terminal and sign in.
 
@@ -82,10 +82,12 @@ If you see "the claude CLI isn't signed in", run `claude` once in Terminal and s
 2. Add the plugin in `vite.config.ts`: `plugins: [react(), directorDevPlugin()]` (`import { directorDevPlugin } from './server/vitePlugin'`).
 3. Run `npm run dev`. The plugin reads env through `loadEnv`, so `.env.local` works.
 
-## Putting it on your website (Vercel)
+## A private copy for a few friends (Vercel)
+
+There is no public Hum. If you host a copy, it spends your API key, so keep it behind access codes.
 
 1. Deploy the repo to Vercel. The static Vite build is served from `dist/`, and `api/director.ts` becomes the function at `/api/director` (Web `POST(request)` signature, Node runtime).
-2. In Project → Settings → Environment Variables, set `ANTHROPIC_API_KEY`, plus `HUM_RATE_LIMIT` and, if you like, `HUM_ACCESS_CODE`.
+2. In Project → Settings → Environment Variables, set `ANTHROPIC_API_KEY` and `HUM_ACCESS_CODES` (one per person), plus `HUM_RATE_LIMIT` if you like.
 3. Optional: give the function more time for shader requests:
    ```json
    { "functions": { "api/director.ts": { "maxDuration": 60 } } }
@@ -95,7 +97,7 @@ If you see "the claude CLI isn't signed in", run `claude` once in Terminal and s
 ### Keeping costs bounded
 
 - **Per-IP limit.** `HUM_RATE_LIMIT` is an in-memory sliding window. On serverless it applies per warm instance, so treat it as a soft limit. For a hard cap, add a Vercel Firewall rate-limit rule on `/api/director`, or swap the `Map` in `server/director.ts` for Upstash or Vercel KV.
-- **Access code.** Set `HUM_ACCESS_CODE` for private demos. The UI should ask for the code and pass it as `direct(req, { accessCode })`. Don't bake the code into the bundle.
+- **Access code.** Set `HUM_ACCESS_CODES` (or one shared `HUM_ACCESS_CODE`); with neither, anyone with the address can use your key. The UI should ask for the code and pass it as `direct(req, { accessCode })`. Don't bake the code into the bundle.
 - **Input caps.** The server cuts prompts to 600 characters, the catalog to 20 kB and request bodies to 64 kB. Output is capped at 8k tokens for presets and 16k for shaders.
 - **Spend limit.** Set a monthly spend limit on the API key in the Anthropic Console as a backstop.
 

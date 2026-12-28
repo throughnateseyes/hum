@@ -12,7 +12,7 @@ npm run dev          # http://localhost:5173
 ```
 
 The Claude director works out of the box in dev if Claude Code (`claude`) is installed and signed in:
-it runs on your Claude subscription, no key needed. For a deployed site, set `ANTHROPIC_API_KEY`.
+it runs on your Claude subscription, no key needed. To use your own API key instead, set `ANTHROPIC_API_KEY`.
 With neither, an offline heuristic director answers. See [docs/DIRECTOR.md](docs/DIRECTOR.md).
 
 **Two ways to use Hum:** this app (Hum Studio, below), and the `/hum` skill, with which Claude invents a 3D world for a
@@ -744,7 +744,11 @@ them out and puts `left` in words (`timeLeftText`: "about 4 min left").
 
 Colour management is off on purpose: palette hex values go into shaders untouched.
 
-## Deploying (e.g. on your site)
+## Private copies
+
+There is no public Hum: everyone runs it on their own computer, with their own Claude account. These are the notes
+for somebody who puts up a private copy for a few friends. Whoever sets the key pays for what everyone
+does there, so set `HUM_ACCESS_CODES` before sharing it: without codes, anyone with the address can spend it.
 
 It's a static Vite app plus one serverless function (`api/director.ts`, Web-standard `POST`).
 On Vercel: import the folder and set `ANTHROPIC_API_KEY`. Without a key the site still works with the

@@ -17,6 +17,8 @@ There are two ways to use it:
 
 They work together: a film from Claude can go into the Studio as a clip.
 
+**There's no public version of Hum.** I made it for myself and my friends. You're welcome to the code, but you run it on your own computer, and anything Claude does for you runs on your own Claude account, not mine.
+
 Want to know what happens underneath? [Every tool, and what it does](#every-tool-and-what-it-does).
 
 ---
@@ -105,7 +107,7 @@ Each look is a study of one texture and how it might move if it could hear. Conc
 
 ## Start
 
-[Try it online](https://hum-pi-eight.vercel.app), or run it yourself. You need [Node.js](https://nodejs.org) 22 or newer.
+The Studio runs on your own computer. You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 git clone https://github.com/throughnateseyes/hum.git
@@ -118,10 +120,10 @@ Open http://localhost:5173 and drop in a song, or pick one of the two demo track
 
 ## Using Claude in the Studio (optional)
 
-The Studio works without AI: planning a video and finding a look both have an offline version. To have Claude do them, use one of these:
+The Studio works without AI: planning a video and finding a look both have an offline version. To have Claude do them, bring your own:
 
-- **Claude Code, signed in.** `npm run dev` finds it by itself. No key needed.
-- **An Anthropic API key.** Copy `hum/.env.example` to `hum/.env.local` and set `ANTHROPIC_API_KEY`. The key stays on the server.
+- **Claude Code, signed in to your account.** `npm run dev` finds it by itself, and it counts toward your plan. No key needed.
+- **Your own Anthropic API key.** Copy `hum/.env.example` to `hum/.env.local` and set `ANTHROPIC_API_KEY`. It stays on your computer, and you pay for what it uses.
 
 The [full Studio guide](hum/README.md) has every feature, the keyboard shortcuts, and how to add your own looks.
 
@@ -267,10 +269,6 @@ How these fit together, and which model does what: [DIRECTOR.md](hum/docs/DIRECT
 - **The Studio keeps your work** (the last song, clips, photos and video) in your browser's own storage.
 
 Bring music you're allowed to use. Making a video doesn't give you the right to publish somebody else's song.
-
-## Hosting the Studio
-
-It's a static Vite app with one serverless function. On Vercel, import the `hum` folder and set `ANTHROPIC_API_KEY`; without a key it still works with the offline director. Access codes, daily budgets and what each action costs are in the [deploying guide](hum/README.md#deploying-eg-on-your-site).
 
 ## How I made Hum
 
