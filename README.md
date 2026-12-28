@@ -272,31 +272,21 @@ Bring music you're allowed to use. Making a video doesn't give you the right to 
 
 It's a static Vite app with one serverless function. On Vercel, import the `hum` folder and set `ANTHROPIC_API_KEY`; without a key it still works with the offline director. Access codes, daily budgets and what each action costs are in the [deploying guide](hum/README.md#deploying-eg-on-your-site).
 
-## How I built it
+## How I made Hum
 
-I designed and directed Hum. The code was written by Claude, through Claude Code, in a running
-conversation with me. The commits say so: most carry a `Co-Authored-By: Claude` line.
+I designed and directed Hum. These are the decisions that shaped it:
 
-My part was the decisions: what each look and each moment should feel like, what a build should do
-before a drop, how the studio should behave, and what to leave out. Claude's part was building it,
-proposing ways to do it, and explaining the trade-offs so I could choose. Most changes went the
-same way. I described what something should feel like, often with a reference. Claude built it. I
-watched it run against real songs and against contact sheets of a song's key moments, said what was
-off, and we went again until it was right.
+- **The feeling comes before the beat.** Most visuals jump when the kick hits. I wanted what happens just before: the build, the held breath, the drop you can feel coming. So Hum holds back, then lets go.
+- **It has to look good paused.** Every look should work as a still image, and you should feel every hit when the music plays. Tasteful and editorial, not a rainbow visualizer.
+- **One world, not a slideshow.** The wind, the light and the time of day carry on across every cut, so a video feels like one place.
+- **The words belong in the scene.** Not subtitles on top. They hang from strings, sit on shelves and glow as neon over a city.
+- **Every song gets its own style.** There is no house look. When a style made the characters feel broken or the words feel out of place, I dropped it and started over.
+- **Everyone on screen is a character.** Even the people walking by in the background. Hands have to look like hands: I had a whole finished film rendered again to get the fingers right.
+- **The picture carries the studio.** Hum opens on one of its own scenes and takes its colours from it. I turned down louder designs and emptier ones to get there.
 
-A few things kept that loop honest:
+I work by eye. I describe what a moment should feel like, often with a reference, watch it against real songs, say what's off, and go again until it's right.
 
-- **A shared brief.** It started from [a brief](hum/docs/BRIEF.md) with the visual direction taken from
-  reference reels and a quality bar for every look: good when paused, and you feel every hit when
-  the music plays. Several Claude sessions built different parts of the app at the same time from it,
-  and I judged what came back.
-- **Prototypes before merges.** Bigger ideas, like Claude as the editor, words standing in the
-  footage and people cut out of their clips, were built as separate prototypes on their own branches
-  and tried on their own. They were merged only once they worked.
-- **Rules the code keeps.** Claude chooses and the code moves: the AI picks moments and looks, and
-  never times a frame. The song's audio never leaves your computer. Everything works without AI.
-
-The decisions behind the design, and why, are in [hum/docs/DESIGN.md](hum/docs/DESIGN.md).
+Hum is built with Claude Code, which wrote the code from that direction. The thinking behind the design is in [DESIGN.md](hum/docs/DESIGN.md), and it all started from [this brief](hum/docs/BRIEF.md).
 
 ## License
 
