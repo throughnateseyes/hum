@@ -9,6 +9,8 @@ export { T, RoundedBoxGeometry };
 let seed = 7;
 export const rnd = () => { seed = (seed + 0x6d2b79f5) | 0; let t = Math.imul(seed ^ (seed >>> 15), 1 | seed); t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t; return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
 export const reseed = (n) => { seed = n; };
+/** makes something with chance of its own: what is made after it stays as it was */
+export const aside = (n, f) => { const was = seed; seed = n; try { return f(); } finally { seed = was; } };
 export const rr = (a, b) => a + (b - a) * rnd();
 export const V = (x, y, z) => new T.Vector3(x, y, z);
 export const col = (c) => new T.Color(c);
