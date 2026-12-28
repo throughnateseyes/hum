@@ -1,13 +1,20 @@
 /** What a shot is built on: a scene, what moves in it, what gives light, and the words that stand in it. */
 import { T, V, mesh, reseed } from './kit.js';
 export let C;
+const groundUnsaid = () => 0; groundUnsaid.none = true; // (nobody has said where the ground is)
 /** every shot starts with this: an empty scene of its own */
 export const begin = (seed = 7) => {
   reseed(seed);
-  C = { scene: new T.Scene(), moves: [], bulbs: [], words: [], lines: new Set(), ground: () => 0 };
+  C = { scene: new T.Scene(), moves: [], bulbs: [], words: [], fine: [], lines: new Set(), ground: groundUnsaid };
   return C;
 };
 export const G = (at = [0, 0, 0], to = C.scene) => { const g = new T.Group(); g.position.set(...at); to.add(g); return g; };
+/**
+ * Something `check` would take for a fault, and is meant: fine('her body', 'the bed', 'she lies in it', from, to).
+ * who: as check calls it ('her' alone never lets arms and hands through a thing: name those); what: the thing's name, or
+ * 'still', 'jump', 'wrist', 'float', 'sink', 'hover', 'hang', 'camera'. Only from … to, if they are given.
+ */
+export const fine = (who, what, why, from = -1e9, to = 1e9) => { C.fine.push({ who, what, why, from, to }); };
 export const setGround = (f) => { C.ground = f; };
 export const ground = (x, z) => C.ground(x, z);
 /** a turned shape: [[radius, height], …] from the foot up */

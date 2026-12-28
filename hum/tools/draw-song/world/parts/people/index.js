@@ -136,7 +136,14 @@ export function person(who, at, { turn = 0, scale = 1.45, to, plain } = {}) {
   };
   /** the hand itself, for what it carries, and a direction as this person sees it */
   P.hand = { l: arms[0].h, r: arms[1].h }; P.way = (x, y, z) => V(x, y, z).applyQuaternion(g.quaternion);
-  g.traverse((q) => { if (q.isInstancedMesh) q.frustumCulled = false; }); P.pose(); return P;
+  // what `check` measures: every part a line with a thickness, kept in the group it moves with (references/selfcheck.md)
+  const two = (l, f) => l.flatMap((q) => f(q, q.s < 0 ? 'left' : 'right'));
+  g.userData.body = { name: L.name, scale, skin: cloth, limbs: [
+    { is: 'body', n: b, a: [0, 0.02, 0], b: [0, 0.32, 0], r: m * 0.84 }, { is: 'head', n: hd.h, a: [0, 0, 0], b: [0, 0, 0], r: 0.19 },
+    ...two(arms, (q, s) => [{ is: 'upper arm', s, n: q.a, a: [0, 0, 0], b: [0, ARM[0], 0], r: 0.062 }, { is: 'forearm', s, n: q.f, a: [0, 0, 0], b: [0, ARM[1] - 0.045, 0], r: 0.056 }, { is: 'hand', s, n: q.h, a: [0, 0, -WRIST], b: [0, 0, 0.01], r: 0.036, fingers: q.h.children.filter((c) => c.geometry?.type === 'CapsuleGeometry') }]),
+    ...two(legs, (q, s) => [{ is: 'thigh', s, n: q.t, a: [0, 0, 0], b: [0, LEG[0], 0], r: 0.074 }, { is: 'shin', s, n: q.c, a: [0, 0, 0], b: [0, LEG[1], 0], r: 0.06 }, { is: 'foot', s, n: q.f, a: [0, 0.006, 0], b: [0, 0.006, 0.08], r: 0.066, sole: 0.056 }]),
+  ] };
+  g.traverse((q) => { q.userData.own = true; if (q.isInstancedMesh) q.frustumCulled = false; }); P.pose(); return P;
 }
 /** a blink now and then, always at the same times */
 export const blinks = (t, o = 0) => { const q = ((t + o) % 3.1 + 3.1) % 3.1; return q < 0.17 ? Math.sin(q / 0.17 * Math.PI) * 1.15 : 0; };
