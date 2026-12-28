@@ -66,13 +66,17 @@ function begin(job) {
 async function examine(w, only) {
   const shots = await w.pg.run(() => window.shots());
   const out = {};
-  let posed = 0, stuck = 0;
+  const seen = [], who = new Set();
+  let posed = 0, stuck = 0, meant = 0;
   for (const [n] of shots) {
     if (only && !only.includes(n)) continue;
     out[n] = await w.pg.run((x) => window.examine(x), n);
     if (out[n].sign === 'broken') continue;
     const p = await w.pg.run((x) => window.poses(x), n);
     posed += p.n;
+    for (const f of p.findings ?? []) seen.push({ shot: n, ...f });
+    meant += p.meant?.length ?? 0;
+    for (const x of p.who ?? []) who.add(x);
     for (const b of p.bad) {
       stuck += b.times;
       out[n].faults.unshift(`from ${b.from.toFixed(2)} to ${b.to.toFixed(2)} s (${plural(b.times, 'frame')}): ${b.m}`);
@@ -80,14 +84,19 @@ async function examine(w, only) {
     }
   }
   said(`${plural(posed, 'frame')} moved into place${stuck ? `, ${stuck} of them can't be` : ', all of them can be filmed'}.`);
-  return { shots, out, whole: await w.pg.run(() => window.whole()) };
+  return { shots, out, seen, meant, who: [...who], whole: await w.pg.run(() => window.whole()) };
 }
-function tellFaults({ out, whole }) {
+function tellFaults({ out, whole, seen, meant, who }) {
   const n = Object.values(out).reduce((a, x) => a + x.faults.length, 0) + whole.length;
   for (const x of whole) said(`  the film: ${x}`);
   for (const [s, x] of Object.entries(out)) for (const f of x.faults) said(`  ${s}: ${f}`);
   said(n ? `${plural(n, 'thing')} to look at.` : 'Every line is written while it is sung, in the picture, large enough and in front.');
-  return n;
+  // (measured, not seen: these warn, they don't stop the filming)
+  const say = who.length ? `Measured: ${plural(who.length, 'person', 'people')}, their arms, hands and feet, what they carry, and the camera.` : 'Nobody in here says what they are made of, so only things and the camera were measured (references/selfcheck.md, "Your own figures").';
+  said(`\n${say}${meant ? ` ${plural(meant, 'thing')} meant that way, left out.` : ''}`);
+  for (const f of seen) said(`  ${f.shot}: ${f.say}.\n      Usually: ${f.mend}.`);
+  said(seen.length ? `${plural(seen.length, 'place')} that ${seen.length === 1 ? 'looks' : 'look'} broken. Mend them, or say that they are meant with fine(). Then:  look` : 'Nothing goes through anything, hangs, jumps or freezes. What only eyes can tell:  look');
+  return n + seen.length;
 }
 const broken = (e) => {
   const b = Object.entries(e.out).filter(([, x]) => x.sign === 'broken' || x.stuck);
@@ -122,6 +131,35 @@ function sheet(files, to, cols = files.length <= 4 ? 2 : files.length <= 12 ? 3 
   ffmpeg(['-f', 'concat', '-safe', '0', '-i', l, '-vf', `scale=${Math.floor(1600 / cols / 2) * 2}:-2,tile=${cols}x${Math.ceil(files.length / cols)}:padding=4`, '-frames:v', '1', '-q:v', '3', to]);
   rmSync(l);
   return to;
+}
+
+/** what a fresh pair of eyes needs: small close pictures that follow every hand and face where it matters, and what to ask of each */
+const PER = 6;
+async function look(job, o, w) {
+  const dir = job.at('world/look'), shots = await w.pg.run(() => window.shots()), only = o.shot && pickShots(shots, o.shot), found = [], faces = [], most = o.rows ? number(o.rows, '--rows') : 36;
+  rmSync(dir, { recursive: true, force: true });
+  mkdirSync(dir, { recursive: true });
+  for (const [n] of shots) {
+    if (only && !only.includes(n)) continue;
+    const p = await w.pg.run((x) => window.poses(x), n);
+    for (const b of p.bad) said(`  ${n}: from ${b.from.toFixed(2)} s: ${b.m}`);
+    (p.moments?.rows ?? []).slice(0, only ? 10 : 3).forEach((r, i) => found.push({ ...r, shot: n, nth: i }));
+    faces.push(...(p.moments?.faces ?? []));
+  }
+  // the best row of every shot first, then the rest; and then in the order of the film
+  const at = (r) => shots.findIndex((s) => s[0] === r.shot), rows = found.sort((a, b) => (b.heavy >= 9) - (a.heavy >= 9) || a.nth - b.nth || b.heavy - a.heavy).slice(0, most).sort((a, b) => at(a) - at(b) || a.at[0] - b.at[0]);
+  for (let i = 0; i < faces.length; i += PER) rows.push({ title: 'faces', on: '', at: faces.slice(i, i + PER), ask: 'Do the eyes look at something, is anything over or through the face, hair or hat?' });
+  if (!rows.length) return said('There is nobody to be seen from near in here. `still` shows the shots.');
+  const text = [], files = [];
+  for (let i = 0, k = 1; i < rows.length; i += PER, k++) {
+    const part = rows.slice(i, i + PER), f = join(dir, `sheet-${k}.jpg`);
+    writeFileSync(f, Buffer.from((await w.pg.run((r) => window.sheet(r), part)).split(',')[1], 'base64'));
+    files.push(f);
+    text.push(`sheet-${k}.jpg`, ...part.map((r, j) => `  row ${j + 1}: ${r.title}${r.title === 'faces' ? '' : ` (${r.at[0].toFixed(2)}–${r.at.at(-1).toFixed(2)} s)`}\n     ${r.ask}`), '');
+  }
+  writeFileSync(join(dir, 'look.txt'), `Each row follows one hand, arm, thing or face through a moment, left to right. On every picture: the shot and the second.\nThe pictures are what the film's own camera sees, from nearer; grain and hard shadows come from the haste, not from the film.\n\n${text.join('\n')}`);
+  said(`${files.join('\n')}\n${join(dir, 'look.txt')}  (what to ask of each row)`);
+  next(job, 'Give the sheets, look.txt and the reviewer\'s brief in references/selfcheck.md to a fresh pair of eyes, and nothing else. Mend what they name.', 'check');
 }
 
 /** frames in several lanes side by side; what is there already stays */
@@ -206,7 +244,7 @@ export async function world([dir, what = 'new'], o) {
   if (what === 'new') return begin(job);
   if (!job.has('world/shots.js')) throw new Sorry(`There is no world for this song yet. Begin with: world ${called(job)} new`);
   if (what === 'song') return void (job.write('world/song.js', songFile(job)), said('song.js has the words as they are now.'));
-  if (!['still', 'check', 'rough', 'full'].includes(what)) throw new Sorry(`world JOB what? There are: new, song, still, check, rough, full. Not "${what}".`);
+  if (!['still', 'check', 'look', 'rough', 'full'].includes(what)) throw new Sorry(`world JOB what? There are: new, song, still, check, look, rough, full. Not "${what}".`);
   const at = await turn(`world ${what}`, said);
   process.once('exit', at.end);
   let w, open = false;
@@ -215,6 +253,7 @@ export async function world([dir, what = 'new'], o) {
     w = await openWorld(job.at('world'), { lane: 'look', onStart: at.chrome });
     open = true;
     if (what === 'still') await still(job, o, w);
+    else if (what === 'look') await look(job, o, w);
     else if (what === 'check') tellFaults(await examine(w, o.shot && pickShots(await w.pg.run(() => window.shots()), o.shot)));
     else await shoot(job, what, o, w, close);
   } finally {
