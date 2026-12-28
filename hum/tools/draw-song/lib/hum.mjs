@@ -90,6 +90,7 @@ export async function putAway(job, { call, url }) {
     words: { phase: w.phase, by: w.by, say: w.say, count: w.lines.length, timed: w.timed, from: w.from, verdict: w.verdict, ask: w.lines.filter((l) => l.ask).map((l) => l.n), gaps: w.gaps },
     ...(got.first ? { first: got.first, who: got.who, mendable: got.mendable } : {}),
   });
+  if (got.music) job.write('words/music.json', got.music);
   if (got.state) keepSlots(got.state);
   job.state = got.state;
   job.kept = w.kept;

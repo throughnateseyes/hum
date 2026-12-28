@@ -53,14 +53,19 @@ function songFile(job) {
 export const TITLE = ${JSON.stringify(job.title)}, DURATION = ${s.duration}, BPM = ${s.bpm}, BEAT = ${(60 / s.bpm).toFixed(4)};
 export const SECTIONS = ${JSON.stringify(s.sections)};
 export const LINES = ${JSON.stringify(L).replace(/\],"/g, '],\n"')};
-`;
+${job.has('words/music.json') ? "export { MUSIC } from './music.js';\n" : ''}`;
+}
+/** song.js, and beside it what the music does (long, and only for hum-world/music to read) */
+function writeSong(job) {
+  if (job.has('words/music.json')) job.write('world/music.js', `// Every hit, note and loudness Hum heard. Not to be read: hum-world/music does.\nexport const MUSIC = ${JSON.stringify(job.read('words/music.json'))};\n`);
+  job.write('world/song.js', songFile(job));
 }
 
 /** the first pictures: what there is, before anything is drawn */
 function begin(job) {
   const dir = job.at('world');
   mkdirSync(dir, { recursive: true });
-  job.write('world/song.js', songFile(job));
+  writeSong(job);
   for (const f of ['shots.js', 'plan.md']) if (!job.has('world', f)) copyFileSync(join(HERE, 'start', f), join(dir, f));
   if (!job.has('world/plan.md') || readFileSync(job.at('world/plan.md'), 'utf8').includes('{{TIMES}}')) {
     const lines = job.read('words/lines.json') ?? [];
@@ -263,7 +268,7 @@ export async function world([dir, what = 'new'], o) {
   const job = Job.open(dir);
   if (what === 'new') return begin(job);
   if (!job.has('world/shots.js')) throw new Sorry(`There is no world for this song yet. Begin with: world ${called(job)} new`);
-  if (what === 'song') return void (job.write('world/song.js', songFile(job)), said('song.js has the words as they are now.'));
+  if (what === 'song') return void (writeSong(job), said('song.js has the words as they are now.'));
   if (!['still', 'check', 'look', 'rough', 'full'].includes(what)) throw new Sorry(`world JOB what? There are: new, song, still, check, look, rough, full. Not "${what}".`);
   const at = await turn(`world ${what}`, said);
   process.once('exit', at.end);
