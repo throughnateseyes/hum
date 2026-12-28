@@ -17,9 +17,19 @@ const HERE = fileURLToPath(new URL('../world/', import.meta.url));
 const FPS = 24;
 /** n: how many pictures make one; subs: at how many moments of it things are moved */
 const HOW = {
-  rough: { w: 960, h: 540, n: 24, shadow: 512, subs: 3, q: 0.92 },
+  // (a shadow map under 1024 gives shadows with steps in them, which look like a coarse picture at any size)
+  rough: { w: 1280, h: 720, n: 24, shadow: 1024, subs: 3, q: 0.92 },
   // (n 108 takes half as long again and is hardly to be told apart; at 54 soft lights begin to show a grid)
-  full: { w: 1920, h: 1080, n: 72, shadow: 1024, subs: 12, q: 0.96 },
+  full: { w: 2560, h: 1440, n: 72, shadow: 2048, subs: 12, q: 0.96 },
+};
+/** --size 1080, 1440 or 2160: how many lines the finished film has. It is drawn at that size, never blown up from the draft */
+const SIZES = { 1080: 1920, 1440: 2560, 2160: 3840 };
+/** changes when the light or the lens in main.js does: frames filmed before are then made again */
+const LOOK = 2;
+const how = (kind, o) => {
+  if (kind !== 'full' || o.size === undefined) return HOW[kind];
+  if (!SIZES[o.size]) throw new Sorry(`--size is ${Object.keys(SIZES).join(', ')}, not "${o.size}".`);
+  return { ...HOW.full, w: SIZES[o.size], h: Number(o.size) };
 };
 const name = (f) => `${String(f).padStart(5, '0')}.jpg`;
 const long = (s) => (s < 90 ? `${Math.round(s)} s` : s < 5400 ? `${Math.round(s / 60)} min` : `${(s / 3600).toFixed(1)} h`);
@@ -104,9 +114,9 @@ async function still(job, o, w) {
   mkdirSync(dir, { recursive: true });
   const spread = (s, l) => l.map((k) => s[1] + (s[2] - s[1]) * k);
   const at = o.at ? list(o.at).map((t) => number(t, '--at')) : o.shot ? shots.filter((s) => pickShots(shots, o.shot).includes(s[0])).flatMap((s) => spread(s, [0.12, 0.5, 0.9])) : shots.flatMap((s) => spread(s, [0.8]));
-  const how = o.big ? { ...HOW.full, subs: 6 } : HOW.rough, files = [];
+  const set = o.big ? { ...how('full', o), subs: 6 } : HOW.rough, files = [];
   for (const t of at) {
-    const r = await w.pg.run((x) => window.frame(x), { t, ...how }), f = join(dir, `${t.toFixed(2).padStart(6, '0')}${o.big ? ' big' : ''}.jpg`);
+    const r = await w.pg.run((x) => window.frame(x), { t, ...set }), f = join(dir, `${t.toFixed(2).padStart(6, '0')}${o.big ? ' big' : ''}.jpg`);
     writeFileSync(f, Buffer.from(r.url.split(',')[1], 'base64'));
     files.push(f);
   }
@@ -125,7 +135,7 @@ function sheet(files, to, cols = files.length <= 4 ? 2 : files.length <= 12 ? 3 
 }
 
 /** frames in several lanes side by side; what is there already stays */
-async function lanes(job, kind, frames, n) {
+async function lanes(job, kind, frames, n, set) {
   const dir = job.at('world', kind), left = frames.filter((f) => !existsSync(join(dir, name(f))));
   if (!left.length) return;
   const k = Math.max(1, Math.min(n, Math.ceil(left.length / 24))), size = Math.ceil(left.length / k), t0 = Date.now();
@@ -142,7 +152,7 @@ async function lanes(job, kind, frames, n) {
   await Promise.all(Array.from({ length: k }, (_, i) => new Promise((ok, no) => {
     const part = left.slice(i * size, (i + 1) * size);
     if (!part.length) return ok();
-    const c = spawn(process.execPath, [join(HERE, 'shoot.mjs'), JSON.stringify({ dir: job.at('world'), out: dir, frames: part, fps: FPS, lane: 'abcdef'[i], ...HOW[kind] })], { stdio: ['ignore', 'pipe', 'pipe'] });
+    const c = spawn(process.execPath, [join(HERE, 'shoot.mjs'), JSON.stringify({ dir: job.at('world'), out: dir, frames: part, fps: FPS, lane: 'abcdef'[i], ...set })], { stdio: ['ignore', 'pipe', 'pipe'] });
     kids.push(c);
     let err = '';
     c.stderr.on('data', (d) => (err += d));
@@ -166,36 +176,42 @@ function join_(job, kind, from, to, small) {
   mkdirSync(job.at('films'), { recursive: true });
   const part = from > 0.01 || to < job.meta.song.duration - 0.1 ? ` ${clock(from).replace(':', '.')}-${clock(to).replace(':', '.')}` : '';
   const out = job.at('films', `world ${kind}${part}${small ? ' (small)' : ''}.mp4`);
-  // (small: under 24 MB whatever its length, so that it can be sent)
-  const kbit = Math.min(3500, Math.floor((23.5 * 8192) / len) - 140);
-  ffmpeg(['-framerate', String(FPS), '-start_number', String(a), '-i', join(dir, '%05d.jpg'), '-ss', from.toFixed(3), '-t', len.toFixed(3), '-i', sound, '-map', '0:v', '-map', '1:a', '-t', len.toFixed(3),
+  // (small: under 29 MB whatever its length, so that it can be sent; two passes, so that the quiet shots leave room for the busy ones)
+  const kbit = Math.min(3500, Math.floor((28 * 8192) / len) - 140), log = join(job.at('films'), '.pass');
+  const film = (...more) => ffmpeg(['-framerate', String(FPS), '-start_number', String(a), '-i', join(dir, '%05d.jpg'), '-ss', from.toFixed(3), '-t', len.toFixed(3), '-i', sound, '-map', '0:v', '-map', '1:a', '-t', len.toFixed(3),
     // (the pictures are full-range; said here, or players show the colours a little off)
-    '-vf', `scale=${!small ? 'iw' : kbit > 1400 && kind === 'full' ? 1280 : 960}:-2:out_color_matrix=bt709:out_range=tv`, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
-    ...(small ? ['-b:v', `${kbit}k`, '-maxrate', `${Math.round(kbit * 1.3)}k`, '-bufsize', `${kbit * 2}k`, '-preset', 'slow'] : ['-crf', '17', '-preset', 'medium']),
-    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', small ? '128k' : '256k', '-movflags', '+faststart', out]);
+    '-vf', `scale=${!small ? 'iw' : kbit > 800 ? 1280 : 960}:-2:out_color_matrix=bt709:out_range=tv`, '-colorspace', 'bt709', '-color_primaries', 'bt709', '-color_trc', 'bt709',
+    ...(small ? ['-b:v', `${kbit}k`, '-maxrate', `${Math.round(kbit * 1.3)}k`, '-bufsize', `${kbit * 2}k`, '-preset', 'slow', '-passlogfile', log] : ['-crf', '17', '-preset', 'medium']),
+    '-c:v', 'libx264', '-pix_fmt', 'yuv420p', '-c:a', 'aac', '-b:a', small ? '128k' : '256k', '-movflags', '+faststart', ...more]);
+  if (small) {
+    film('-pass', '1', '-f', 'null', '-');
+    film('-pass', '2', out);
+    for (const f of ['-0.log', '-0.log.mbtree']) rmSync(log + f, { force: true });
+  } else film(out);
   said(`${out}  (${(statSync(out).size / 1048576).toFixed(0)} MB, ${long(len)})`);
   return out;
 }
 
 async function shoot(job, kind, o, w, close) {
-  const dir = job.at('world', kind), e = await examine(w);
+  const dir = job.at('world', kind), set = how(kind, o), as = `${set.w} ${LOOK}`, e = await examine(w);
   broken(e);
   tellFaults(e);
   await close();
   mkdirSync(dir, { recursive: true });
   const old = job.read('world', kind, 'made.json') ?? {}, again = o.shot ? pickShots(e.shots, o.shot) : [], span = ([, a, b]) => [Math.round(a * FPS), Math.round(b * FPS)];
-  const changed = e.shots.filter((s) => old[s[0]]?.sign !== e.out[s[0]].sign || String(old[s[0]]?.at) !== String(span(s)) || again.includes(s[0]) || o.again);
+  const changed = e.shots.filter((s) => old[s[0]]?.sign !== e.out[s[0]].sign || String(old[s[0]]?.at) !== String(span(s)) || old[s[0]]?.as !== as || again.includes(s[0]) || o.again);
   for (const s of changed) for (let [f, z] = span(s); f < z; f++) rmSync(join(dir, name(f)), { force: true });
-  job.write(`world/${kind}/made.json`, Object.fromEntries(e.shots.map((s) => [s[0], { sign: e.out[s[0]].sign, at: span(s) }])));
+  job.write(`world/${kind}/made.json`, Object.fromEntries(e.shots.map((s) => [s[0], { sign: e.out[s[0]].sign, at: span(s), as }])));
   const end = job.meta.song.duration, from = o.from ? number(o.from, '--from') : 0, to = Math.min(end, o.to ? number(o.to, '--to') : end);
   const frames = Array.from({ length: Math.max(1, Math.round(to * FPS) - Math.round(from * FPS)) }, (_, i) => Math.round(from * FPS) + i);
   if (Object.keys(old).length) said(changed.length ? `To be filmed again: ${changed.map((s) => s[0]).join(', ')}` : 'No shot has changed.');
-  await lanes(job, kind, frames, Number(o.lanes ?? (kind === 'full' ? 2 : 3)));
+  await lanes(job, kind, frames, Number(o.lanes ?? (kind === 'full' ? 2 : 3)), set);
   if (kind === 'full') join_(job, kind, from, to, false);
   join_(job, kind, from, to, true);
   if (kind === 'rough') {
     const every = Math.max(1, (to - from) / 40), l = [];
     for (let t = from + every / 2; t < to; t += every) l.push(join(dir, name(Math.round(t * FPS))));
+    said(`This is the draft, ${set.w}x${set.h} and simpler light. The finished film is drawn anew at ${HOW.full.w}x${HOW.full.h}: show one picture of it beside the draft (still --at S --big).`);
     said(`${sheet(l.filter(existsSync), job.at('world/stills/film.jpg'), 5)}  (a picture every ${every.toFixed(1)} s)`);
     next(job, 'Look at film.jpg, mend what is wrong, then show the film with its sound. (ask the owner)', 'rough', 'full');
   } else next(job, 'Look at a few frames at full size, then hand it over.');

@@ -46,14 +46,15 @@ const HELP = `Draw a song by hand. JOB is a job folder, the song's folder, or it
   world JOB still [--at 12,40.5 | --shot a,b] [--big]
                                     pictures; alone: one of every shot, side by side
   world JOB check [--shot a]        is every word in the picture while it is sung, large enough, not hidden?
-  world JOB rough | full [--from 40 --to 60] [--shot a] [--again] [--lanes 2]
+  world JOB rough | full [--from 40 --to 60] [--shot a] [--again] [--lanes 2] [--size 1080|1440|2160]
                                     the film with its sound. Only shots that changed are filmed again; --shot: these too
+                                    rough: the draft, 1280x720. full: drawn anew at 2560x1440 (or --size), never blown up
   world JOB song                    after the words were mended: their times again
 
 Commands that need Hum wait for each other. Films can take as long as the song or longer: run those in the background.`;
 
 const FLAGS = new Set(['rough', 'small', 'clips', 'anew', 'no-film', 'again', 'big', 'help']);
-const KNOWN = new Set([...FLAGS, 'lyrics', 'title', 'artist', 'job', 'text', 'lines', 'note', 'tokens', 'saw', 'at', 'shape', 'from', 'to', 'place', 'fps', 'shot', 'view', 'end', 'tall', 'tall-end', 'lanes']);
+const KNOWN = new Set([...FLAGS, 'lyrics', 'title', 'artist', 'job', 'text', 'lines', 'note', 'tokens', 'saw', 'at', 'shape', 'from', 'to', 'place', 'fps', 'shot', 'view', 'end', 'tall', 'tall-end', 'lanes', 'size']);
 function typed(argv) {
   const rest = [];
   const o = {};
