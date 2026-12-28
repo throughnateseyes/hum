@@ -33,3 +33,11 @@ SOFTWARE.
 The Inside footage style reads depth with Depth Anything V2 Small, https://github.com/DepthAnything/Depth-Anything-V2,
 as converted at https://huggingface.co/onnx-community/depth-anything-v2-small. The browser downloads it when it is
 first needed; it is not included here. Apache License 2.0.
+
+## HuBERT large, fine-tuned on LibriSpeech
+
+The times of sung words are read off the letters that HuBERT large hears (hubert-large-ls960-ft by Facebook AI,
+https://huggingface.co/facebook/hubert-large-ls960-ft), as converted at
+https://huggingface.co/Xenova/hubert-large-ls960-ft (`onnx/model_q4f16.onnx`, 197 MB). The browser downloads it when it
+is first needed; it is not included here. The original is under the Apache License 2.0; the converted copy states no
+license of its own.

@@ -59,6 +59,13 @@ export const isListening = () => !!current;
 export function cancelListening() {
   stops++;
   current?.stop();
+  for (const f of [...stopping]) f();
+}
+const stopping = new Set<() => void>();
+/** `f` is called when the listening is stopped, until what this returns is (letters.ts listens too) */
+export function onStop(f: () => void): () => void {
+  stopping.add(f);
+  return () => stopping.delete(f);
 }
 let stops = 0;
 /** for work made of more than one listen (hear.ts): it stopped too if this has changed since it began */
