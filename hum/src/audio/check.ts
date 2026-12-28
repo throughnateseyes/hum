@@ -10,8 +10,13 @@
  * Hearing the song a second time is no second opinion on *when*: the listener is late in the same places again
  * (0.77 to 0.93 correlated over three other cuts of one song). It is worth it for *which*: slower, it hears words
  * it missed. `hearMore` in hear.ts does that when lines are left over.
+ *
+ * Where the letters of the words were heard too (letters.ts: when each word is sung, to a few hundredths, but not
+ * whether it is the right word), those settle the time of a line, and one whose letters were not heard is never called
+ * sure on the strength of the listener alone: that is how a song once passed whose words came 0.9 s late.
  */
 import type { LyricLine, Lyrics } from '../core/types';
+import type { LineTime } from './ctc';
 import { cleanHeard, HEARD_LAG, lev, listenForWords, shift, similarity, tokens, type HeardWord } from './align';
 import { layOut } from './place';
 import { fitToVoice, listenToVoice, type Voice } from './voice';
@@ -50,11 +55,27 @@ export interface WordCheck {
   /** singing heard where the lyrics have no line */
   extra: { t: number; end: number }[];
   words: { total: number; heard: number; guessed: number };
+  /**
+   * how the words were timed: 'letters', to a few hundredths; else only by the listener, to some tenths, and why:
+   * these letters can't be heard ('alphabet'), this device isn't up to it ('device'), the model didn't start ('failed')
+   */
+  timing?: Timing;
   /** what it rests on, for a log: how much of the lyrics was heard, and what the voice's beginnings say */
   from: { fit: number; voice: { by: number; stands: number; here: number } };
 }
 
+export type Timing = 'letters' | 'alphabet' | 'device' | 'failed';
+
+/** why the times are only good to some tenths of a second, for a person */
+export const ROUGHLY: Record<Exclude<Timing, 'letters'>, string> = {
+  alphabet: 'Hum can only time single words exactly in the Latin alphabet, so here some words can be half a second off or more.',
+  device: 'This device can’t time single words exactly (that takes a graphics card), so some words can be half a second off or more.',
+  failed: 'The model that times single words exactly couldn’t be loaded, so some words can be half a second off or more.',
+};
+
 export interface CheckOptions {
+  /** where the letters of each line were heard, or why nobody listened for them */
+  letters?: LineTime[] | Exclude<Timing, 'letters'>;
   /** the line times were made by people for this song (LRCLIB, the file): a line nobody heard still counts for something */
   timed?: boolean;
   /** so were the word times */
@@ -70,6 +91,15 @@ const REACH = 45; // seconds a part may be off by
 const STEP = 0.1;
 const NEAR = 0.6; // a heard word this close to where the part expects it is that word
 const JUMP = 0.55; // what it takes to believe that the offset changes from one line to the next
+/**
+ * How a line's letters have to be heard. Measured on three songs (75 lines that are right, 180 with another song's words
+ * put in their place): as clear as PLAIN and with half of the words in the same place both times, none of the right ones
+ * was off and one in 150 of the wrong ones passed. Down to FAINT one in five passes, so there the listener has to have heard the
+ * same words as well.
+ */
+const PLAIN = 0.3;
+const FAINT = 0.15;
+const AGREE = 0.5;
 /** nobody notices this much on screen */
 export const FINE = 0.25;
 export const SURE = 0.5;
@@ -276,14 +306,31 @@ function nearest(w: Tok, H: Heard[], at: number, reach: number): Heard | null {
   return best;
 }
 
+/** 0: these letters say nothing about when the line is sung · 1: they do, if the words are the right ones · 2: and they are */
+export function byLetters(l: LyricLine, at: LineTime | undefined, heard: HeardWord[]): 0 | 1 | 2 {
+  if (!at?.words || at.clear < FAINT) return 0;
+  if (at.agree >= AGREE) return at.clear >= PLAIN ? 2 : 1;
+  // the two hearings don't agree, but the listener heard the same words there
+  const ws = l.text.split(/\s+/).filter(Boolean);
+  const H = heardTokens(heard);
+  const same = ws.filter((w, k) => {
+    const tok = tokens(w)[0];
+    return tok && nearest({ tok, t: 0, word: k }, H, at.words![k].t, 0.3);
+  }).length;
+  return same >= 2 && same / ws.length >= 0.5 ? 1 : 0;
+}
+
 /** the check itself, on what was already heard: pure, so the same words and sound always give the same answer */
 export function judge(all: LyricLine[], heard: HeardWord[], voice: Voice, opts: CheckOptions = {}): WordCheck {
   const H = heardTokens(heard);
+  const timing: Timing = Array.isArray(opts.letters) ? 'letters' : (opts.letters ?? 'device');
+  const sung = Array.isArray(opts.letters) ? opts.letters : null;
+  const level = all.map((l, i) => (sung ? byLetters(l, sung[i], heard) : 0));
   const toks = all.map(lineTokens);
   const total = all.reduce((n, l) => n + l.text.split(/\s+/).filter(Boolean).length, 0);
   const starts = toks.flat().map((w) => w.t);
   const nothing = { by: 0, stands: 0, here: 0 };
-  if (!all.length) return { verdict: 'listen', say: 'There are no lyrics to check yet.', lines: [], unsure: [], vouched: [], repairs: [], extra: [], words: { total: 0, heard: 0, guessed: 0 }, from: { fit: 0, voice: nothing } };
+  if (!all.length) return { verdict: 'listen', say: 'There are no lyrics to check yet.', lines: [], unsure: [], vouched: [], repairs: [], extra: [], words: { total: 0, heard: 0, guessed: 0 }, timing, from: { fit: 0, voice: nothing } };
 
   const { path, votes, fit } = offsets(toks, H);
   const often = new Map<string, number>();
@@ -400,9 +447,27 @@ export function judge(all: LyricLine[], heard: HeardWord[], voice: Voice, opts: 
   const lines: LineCheck[] = all.map((_, i) => {
     if (opts.settled?.has(i)) return { sure: 1, off: 0, heard: share[i] };
     if (after[i]) return { sure: 0, off: null, heard: 0, why: 'after', say: 'After the song has ended' };
+    // its letters were heard: they say when, and (plain enough, or with the listener) that it is this line
+    if (level[i] && (level[i] === 2 || known[i] >= SURE)) {
+      const at = sung![i].words!;
+      const now = layOut(all[i], all[i].text.split(/\s+/).filter(Boolean));
+      const by = at.flatMap((w, k) => (w.apart < 0.3 && now[k] ? [w.t - now[k].t] : []));
+      const e = by.length ? median(by) : at[0].t - now[0].t;
+      const astray = by.filter((x) => Math.abs(x) > FINE).length / Math.max(1, by.length);
+      const s = Math.max(known[i], 0.6 + 0.4 * Math.min(1, sung![i].clear / 0.6));
+      sure[i] = Math.max(sure[i], s);
+      if (Math.abs(e) <= FINE && astray <= 0.34) return { sure: s, off: e, heard: Math.max(share[i], sung![i].agree) };
+      const d = Math.abs(e) > FINE ? e : median(by.filter((x) => Math.abs(x) > FINE));
+      return { sure: 0.2, off: d, heard: share[i], why: d > 0 ? 'early' : 'late', say: `Comes ${secs(d)} too ${d > 0 ? 'early' : 'late'}` };
+    }
     if (elsewhere.has(i)) {
       const by = elsewhere.get(i)!;
       return { sure: 0.1, off: by, heard: 0, why: 'elsewhere', say: `Heard ${secs(by)} ${by > 0 ? 'later' : 'earlier'} than this` };
+    }
+    // they were not, and its words were put where they are by Hum: nobody can say that this is right but a person
+    if (sung && !opts.worded) {
+      sure[i] = Math.min(sure[i], 0.4);
+      return others[i] ? { sure: sure[i], off: null, heard: share[i], why: 'words', say: 'Other words were heard here' } : { sure: sure[i], off: null, heard: share[i], why: 'guessed', say: 'Not heard clearly, so its time is a guess' };
     }
     const e = off[i];
     const right = firm(1 - (Math.abs(e) - FINE) / 0.2);
@@ -421,12 +486,14 @@ export function judge(all: LyricLine[], heard: HeardWord[], voice: Voice, opts: 
   for (const p of parts) {
     const enough = p.words >= (whole ? 10 : 8) && p.to - p.from >= 2 && fit.slice(p.from, p.to + 1).reduce((a, b) => a + b, 0) / (p.to - p.from + 1) > 0.12;
     if (!enough || Math.abs(p.by) < 0.12) continue;
+    // (the listener is the coarser of the two)
+    if (level.slice(p.from, p.to + 1).filter(Boolean).length > (p.to - p.from + 1) / 2) continue;
     const by = Math.round(p.by * 100) / 100;
     const what = whole ? 'All the words were' : `Lines ${p.from + 1} to ${p.to + 1} were`;
     repairs.push({ kind: 'shift', from: p.from, to: p.to, by, say: `${what} ${secs(by)} too ${by > 0 ? 'early' : 'late'}` });
   }
   lines.forEach((l, i) => {
-    if (opts.settled?.has(i)) return;
+    if (opts.settled?.has(i) || (l.sure >= SURE && level[i])) return;
     const by = elsewhere.get(i) ?? (placed[i] && known[i] >= 0.8 ? off[i] : null);
     if (by !== null && Math.abs(by) > FINE) repairs.push({ kind: 'move', line: i, by: Math.round(by * 100) / 100, say: `Line ${i + 1} was ${secs(by)} too ${by > 0 ? 'early' : 'late'}` });
   });
@@ -453,6 +520,7 @@ export function judge(all: LyricLine[], heard: HeardWord[], voice: Voice, opts: 
   all.forEach((l, i) => {
     const seen = new Set<number>();
     for (const w of toks[i]) if (nearest(w, H, w.t, 0.4)) seen.add(w.word);
+    if (level[i]) sung![i].words!.forEach((w, k) => w.apart <= 0.15 && w.clear >= 0.1 && seen.add(k));
     if (after[i]) return;
     there += seen.size;
     const n = l.text.split(/\s+/).filter(Boolean).length;
@@ -460,20 +528,23 @@ export function judge(all: LyricLine[], heard: HeardWord[], voice: Voice, opts: 
   });
 
   const unsure = lines.flatMap((l, i) => (l.sure < SURE && !after[i] ? [i] : []));
-  const vouched = lines.flatMap((l, i) => (l.sure >= SURE && known[i] < SURE && !opts.settled?.has(i) ? [i] : []));
+  const vouched = lines.flatMap((l, i) => (l.sure >= SURE && known[i] < SURE && level[i] !== 2 && !opts.settled?.has(i) ? [i] : []));
   const words = { total, heard: there, guessed };
   const from = { fit: mean, voice: { by: overall.by, stands: overall.stands, here: overall.here } };
-  const out = { lines, unsure, vouched, repairs, extra, words, from };
+  const out = { lines, unsure, vouched, repairs, extra, words, timing, from };
   const late = after.filter(Boolean).length;
   // (a line that is only early or late has the right words)
   const lost = sure.filter((s, i) => s < SURE && !after[i] && !opts.settled?.has(i)).length;
   const settledAll = all.every((_, i) => opts.settled?.has(i));
   if (late === all.length) return { ...out, verdict: 'wrong', say: 'All of these come after the song has ended. They are for another version of it.' };
   if (settledAll) return { ...out, verdict: 'good', say: 'You listened to every line.' };
-  if (H.length < Math.max(6, total * 0.12)) return { ...out, verdict: 'listen', say: 'Hum couldn’t make out enough of the singing to check these.' };
-  if (mean < 0.08 || (mean < 0.16 && lost > inside.length * 0.6)) return { ...out, verdict: 'wrong', say: 'These don’t match what Hum hears. They may be another song’s words, or the singing is hard to make out.' };
+  // (most of it was plainly sung as written, whatever the listener made of it)
+  const plainly = level.filter((x) => x === 2).length >= Math.max(3, inside.length * 0.5);
+  if (!plainly && H.length < Math.max(6, total * 0.12)) return { ...out, verdict: 'listen', say: 'Hum couldn’t make out enough of the singing to check these.' };
+  if (!plainly && (mean < 0.08 || (mean < 0.16 && lost > inside.length * 0.6))) return { ...out, verdict: 'wrong', say: 'These don’t match what Hum hears. They may be another song’s words, or the singing is hard to make out.' };
   const shiftAll = repairs.find((r) => r.kind === 'shift' && r.from === 0 && r.to === all.length - 1);
   if (shiftAll && Math.abs(shiftAll.by) > FINE) return { ...out, verdict: 'listen', say: `${shiftAll.say}.` };
+  if (!unsure.length && !extra.length && !sung && !opts.worded) return { ...out, verdict: 'good', say: `The words are right and about in time. ${ROUGHLY[timing as keyof typeof ROUGHLY]}` };
   if (!unsure.length && !extra.length) return { ...out, verdict: 'good', say: late ? `The words are right and in time. ${late === 1 ? 'The last line comes' : `The last ${late} lines come`} after this version of the song has ended.` : 'The words are right and in time.' };
   const bits = [
     unsure.length ? `${unsure.length} ${unsure.length === 1 ? 'line needs' : 'lines need'} a listen` : '',

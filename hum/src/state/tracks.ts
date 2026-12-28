@@ -287,7 +287,8 @@ const sameWords = (lines: LyricLine[], text: string) => lines.map((l) => tokens(
 export async function timeSong(buf: AudioBuffer, l: Lyrics, opts: Pick<HearOptions, 'language' | 'onProgress' | 'settled'> = {}): Promise<Timed> {
   const language = opts.language ?? guessLanguage(l.lines.map((x) => x.text).join('\n') || (l.plain ?? ''));
   const known = buf === lastBuf && lastHeard && lastHeardLang === language;
-  const r = await timeLyrics(buf, l, { ...opts, language, worded: l.source !== 'pasted' && wordedLines(l.lines) && !madeByHum(l, buf.duration), ...(known ? { heard: lastHeard!, twice: heardTwice } : {}) });
+  // (a phone doesn't get the second, larger model)
+  const r = await timeLyrics(buf, l, { ...opts, language, letters: canAutoSync(), worded: l.source !== 'pasted' && wordedLines(l.lines) && !madeByHum(l, buf.duration), ...(known ? { heard: lastHeard!, twice: heardTwice } : {}) });
   if (buf === lastBuf) [lastHeard, lastHeardLang, heardTwice] = [r.heard, language, r.twice];
   return r;
 }
@@ -306,7 +307,7 @@ let autoRunning = false;
 
 /**
  * Can this device listen to a song on its own? Computers yes. Phones and tablets keep the button:
- * the model is a ~95 MB download and listening is slow there. Data saver and very little memory too.
+ * the models are a ~95 and a ~197 MB download and listening is slow there. Data saver and very little memory too.
  */
 export function canAutoSync(): boolean {
   if (typeof navigator === 'undefined' || typeof Worker === 'undefined' || typeof OfflineAudioContext === 'undefined') return false;

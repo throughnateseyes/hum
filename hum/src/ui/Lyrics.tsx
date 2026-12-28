@@ -327,7 +327,7 @@ function LyricsBody({ onClose }: { onClose: () => void }) {
                 <div className="lyr-more">
                   {note && note !== who && <p className="lyr-p">{note}</p>}
                   {canAutoSync() && (
-                    <label className="sw lyr-auto" data-tip-title="Sync new songs by listening" data-tip="After a song loads, Hum times its lyrics to the singing by listening, unless they’re already timed word by word. The first time it downloads the listening model (about 95 MB).">
+                    <label className="sw lyr-auto" data-tip-title="Sync new songs by listening" data-tip="After a song loads, Hum times its lyrics to the singing by listening, unless they’re already timed word by word. The first time it downloads two listening models (about 95 and 197 MB).">
                       <Toggle on={autoSync} onChange={setLyricsAutoSync} label="Sync new songs by listening" />
                       Sync new songs by listening
                     </label>

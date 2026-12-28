@@ -1,6 +1,6 @@
 /**
  * From a song's sound and its lyrics to words that are known to be in time: listen, check, mend what is certain,
- * listen again (slower) where something is left, and say what a person should still hear for themselves. Free, and
+ * put each word where its letters are heard (letters.ts), listen again (slower) where something is left, and say what a person should still hear for themselves. Free, and
  * all of it on this computer. The app calls it (state/words.ts), and so can any page of the dev server, without the
  * app's screen:
  *
@@ -11,9 +11,10 @@
  */
 import type { LyricLine, Lyrics } from '../core/types';
 import { alignLyrics, ListenCancelled, listenForWords, listenStops, type HeardWord, type ListenProgress } from './align';
-import { judge, repaired, type CheckOptions, type Repair, type WordCheck } from './check';
+import { byLetters, judge, repaired, type CheckOptions, type Repair, type WordCheck } from './check';
 import { findLyrics, parseLRC } from './lyrics';
-import { placeWords } from './place';
+import { canHearLetters, hearLetters, spellable, timeByLetters, type Letters } from './letters';
+import { placeByLetters, placeWords, shiftByLetters } from './place';
 import { readTags } from './tags';
 import { listenToVoice, type Voice } from './voice';
 
@@ -44,6 +45,8 @@ export interface HearOptions {
   worded?: boolean;
   /** the same for the line times */
   timed?: boolean;
+  /** false: this device isn't up to the letter model (a phone), so the words are timed by the listener alone */
+  letters?: boolean;
 }
 
 /** are most lines timed word by word? */
@@ -104,8 +107,10 @@ function seamsOf(check: WordCheck, shifts: Repair[], count: number): number[] {
   return out;
 }
 
+type Settled = Omit<Timed, 'heard' | 'twice'> & { rules: CheckOptions };
+
 /** put the lines where the heard words and the voice say, as far as that is certain; then judge what came of it */
-function settle(l: Lyrics, heard: HeardWord[], voice: Voice, duration: number, opts: HearOptions): Omit<Timed, 'heard' | 'twice'> {
+function settle(l: Lyrics, heard: HeardWord[], voice: Voice, duration: number, opts: HearOptions): Settled {
   const timed = opts.timed ?? l.source !== 'pasted';
   const worded = opts.worded ?? (timed && wordedLines(l.lines));
   const seams = new Set<number>();
@@ -114,16 +119,16 @@ function settle(l: Lyrics, heard: HeardWord[], voice: Voice, duration: number, o
   let lines = l.lines;
   if (!l.synced || !lines.length) {
     lines = alignLyrics(l.plain ?? '', heard, duration).lines;
-    if (!lines.length) return { lyrics: l, check: judge([], heard, voice), mended, made: false };
+    if (!lines.length) return { lyrics: l, check: judge([], heard, voice), mended, made: false, rules };
     rules.timed = rules.worded = false;
     const check = judge(lines, heard, voice, rules);
-    if (check.verdict === 'wrong') return { lyrics: { ...l, lines, synced: true }, check, mended, made: !rules.worded };
+    if (check.verdict === 'wrong') return { lyrics: { ...l, lines, synced: true }, check, mended, made: !rules.worded, rules };
   }
   // stretches first, then single lines (that may change places), and once more: a line that was moved can put its
   // neighbours in another light
   for (let k = 0; k < 3; k++) {
     const check = judge(lines, heard, voice, rules);
-    if (check.verdict === 'wrong') return { lyrics: { ...l, lines, synced: true }, check, mended, made: !rules.worded };
+    if (check.verdict === 'wrong') return { lyrics: { ...l, lines, synced: true }, check, mended, made: !rules.worded, rules };
     const all = check.repairs.filter((r) => r.kind === 'move' || Math.abs(r.by) >= 0.12);
     const shifts = all.filter((r) => r.kind === 'shift');
     const sure = shifts.length ? shifts : all;
@@ -144,12 +149,28 @@ function settle(l: Lyrics, heard: HeardWord[], voice: Voice, duration: number, o
     mended.push(...sure.map((r) => r.say));
   }
   if (!rules.worded) lines = placeWords(lines, heard, voice, { keep: (i) => !!opts.settled?.has(i) });
-  return { lyrics: { ...l, lines, synced: true }, check: judge(lines, heard, voice, rules), mended, made: !rules.worded };
+  return { lyrics: { ...l, lines, synced: true }, check: judge(lines, heard, voice, rules), mended, made: !rules.worded, rules };
+}
+
+/** and then the words where their letters are heard, which settles the time of every line that was heard clearly */
+async function finer(r: Settled, letters: Letters | Exclude<WordCheck['timing'], 'letters'>, heard: HeardWord[], voice: Voice, opts: HearOptions): Promise<Settled> {
+  if (!r.lyrics.lines.length) return r;
+  const was = r.lyrics.lines;
+  // (seams are places in the lines as they were counted before: these are the same lines)
+  if (!Array.isArray(letters)) return { ...r, check: judge(was, heard, voice, { ...r.rules, letters }) };
+  const sung = await timeByLetters(letters, was);
+  const level = was.map((l, i) => byLetters(l, sung[i], heard));
+  const keep = (i: number) => !!opts.settled?.has(i);
+  const lines = r.made ? placeByLetters(was, sung, level, keep) : shiftByLetters(was, sung, level, keep);
+  const check = judge(lines, heard, voice, { ...r.rules, letters: sung });
+  return { ...r, lyrics: { ...r.lyrics, lines: check.verdict === 'wrong' ? was : lines }, check };
 }
 
 /** lyrics (timed or not) made to fit this file, with how sure that is */
 export async function timeLyrics(buf: AudioBuffer, l: Lyrics, opts: HearOptions = {}): Promise<Timed> {
-  const progress = opts.onProgress ?? (() => {});
+  // the listener, the letters and the second listen, as one bar
+  let [from, to] = [0, 0.5];
+  const progress = (p: ListenProgress) => opts.onProgress?.(p.stage === 'listening' ? { stage: 'listening', frac: from + (to - from) * p.frac } : p);
   const since = listenStops();
   const goOn = () => {
     if (listenStops() !== since) throw new ListenCancelled();
@@ -158,16 +179,33 @@ export async function timeLyrics(buf: AudioBuffer, l: Lyrics, opts: HearOptions 
   goOn();
   let heard = opts.heard ?? (await listenForWords(buf, progress, opts.language));
   let r = settle(l, heard, voice, buf.duration, opts);
-  if (opts.twice || !r.lyrics.lines.length) return { ...r, heard, twice: !!opts.twice };
+  goOn();
+  let letters: Parameters<typeof finer>[1] = !r.lyrics.lines.length || spellable(r.lyrics.lines) ? 'device' : 'alphabet';
+  if (opts.letters !== false && r.lyrics.lines.length && letters === 'device' && (await canHearLetters())) {
+    [from, to] = [0.5, 0.9];
+    try {
+      letters = await hearLetters(buf, progress);
+    } catch (e) {
+      if (e instanceof ListenCancelled) throw e;
+      // no network the first time, or no room for it: the words are timed the old way, and the check says so
+      console.warn('[hum] the letters could not be heard', e);
+      letters = 'failed';
+    }
+    goOn();
+  }
+  const done = (x: Settled, twice: boolean): Timed => ({ lyrics: x.lyrics, check: x.check, mended: x.mended, made: x.made, heard, twice });
+  r = await finer(r, letters, heard, voice, opts);
+  if (opts.twice || !r.lyrics.lines.length) return done(r, !!opts.twice);
   // the wrong words altogether: hearing it again won't make them right
-  if (r.check.verdict === 'wrong' && r.check.from.fit < 0.05) return { ...r, heard, twice: false };
+  if (r.check.verdict === 'wrong' && r.check.from.fit < 0.05) return done(r, false);
   const spans = spansOf(r.check, r.lyrics.lines, buf.duration);
   goOn();
   if (spans.length) {
+    [from, to] = [0.9, 1];
     heard = [...heard, ...(await hearMore(buf, spans, progress, opts.language))].sort((a, b) => a.t - b.t);
-    r = settle(l, heard, voice, buf.duration, opts);
+    r = await finer(settle(l, heard, voice, buf.duration, opts), letters, heard, voice, opts);
   }
-  return { ...r, heard, twice: true };
+  return done(r, true);
 }
 
 /** text as it comes: timed lines ([mm:ss.xx]) or only the words */

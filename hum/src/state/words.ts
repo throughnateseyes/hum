@@ -11,7 +11,7 @@
 import { create } from 'zustand';
 import type { LyricLine, Lyrics } from '../core/types';
 import { ListenCancelled } from '../audio/align';
-import type { WordCheck } from '../audio/check';
+import { ROUGHLY, type WordCheck } from '../audio/check';
 import type { Timed } from '../audio/hear';
 import { layOut } from '../audio/place';
 import { useStudio } from './store';
@@ -104,6 +104,18 @@ const printNow = () => {
 
 /** the word times in these lyrics came from listening, not from people (tracks.ts asks before it trusts them) */
 export const madeByHum = (l: Lyrics, duration: number) => !!readKept()[printOf(l, duration)]?.made;
+
+/**
+ * Why the times of these words are only good to some tenths of a second, or null where they are exact, set by people, or
+ * nothing is known. `before`: they were checked by a Hum that couldn't hear letters yet.
+ */
+export function timedRoughly(): { say: string; before: boolean } | null {
+  const l = useStudio.getState().lyrics;
+  const { check, by } = useWords.getState();
+  if (!l?.lines.length || !check || by === 'person' || !madeByHum(l, lengthNow())) return null;
+  if (!check.timing) return { say: 'These words were timed before Hum could hear single letters, so some can be half a second off or more. Check them again to have them timed exactly.', before: true };
+  return check.timing === 'letters' ? null : { say: ROUGHLY[check.timing], before: false };
+}
 
 /* ───────── what the rest of Hum asks ───────── */
 
@@ -218,7 +230,7 @@ export async function checkWords(): Promise<void> {
   const was = useWords.getState().settled;
   useWords.setState({ phase: 'checking', frac: 0, trouble: '' });
   try {
-    const r = await timeSong(buf, l, { settled: new Set(was), onProgress: (p) => useWords.setState({ frac: p.stage === 'listening' ? p.frac : p.frac * 0.05 }) });
+    const r = await timeSong(buf, l, { settled: new Set(was), onProgress: (p) => useWords.setState({ frac: p.stage === 'listening' ? p.frac : Math.max(useWords.getState().frac, p.frac * 0.05) }) });
     // other lyrics, or another song, while it listened
     if (useStudio.getState().lyrics !== l || songBuffer() !== buf) return adopt();
     const drop = seen;

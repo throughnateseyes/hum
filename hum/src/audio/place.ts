@@ -6,6 +6,7 @@
  */
 import type { LyricLine } from '../core/types';
 import { cleanHeard, HEARD_LAG, similarity, tokens, type HeardWord } from './align';
+import type { LineTime } from './ctc';
 import { onsetAt, type Voice } from './voice';
 
 const STEP = 0.02;
@@ -107,5 +108,79 @@ export function placeWords(lines: LyricLine[], heard: HeardWord[], voice: Voice,
     const tail = Math.min(1.2, Math.max(0.3, ((t[t.length - 1] - t[0]) / Math.max(1, all - sizes[sizes.length - 1])) * sizes[sizes.length - 1] || 0.4));
     const words = ws.map((text, w) => ({ text, t: t[w], end: t[w + 1] ?? t[w] + tail }));
     return { ...l, t: t[0], end: Math.max(words[words.length - 1].end, Math.min(l.end, words[words.length - 1].end + 0.6)), words };
+  });
+}
+
+/** how long the last word of a line may be shown for when nothing says when it ends */
+const LAST = 1.2;
+
+/**
+ * Lines whose letters were heard (`level` above 0) get their words where those are, as measured: nothing is pulled onto
+ * a beat. A line between them that wasn't heard goes along with its neighbours, and stays between them.
+ */
+export function placeByLetters(lines: LyricLine[], sung: LineTime[], level: number[], keep: (i: number) => boolean = () => false): LyricLine[] {
+  const given = (i: number) => !keep(i) && level[i] > 0 && !!sung[i].words;
+  const out = lines.map((l, i): LyricLine => {
+    if (!given(i)) return l;
+    const at = sung[i].words!;
+    const words = l.text.split(/\s+/).filter(Boolean).map((text, k) => ({ text, t: at[k].t, end: at[k].end }));
+    const n = words.length;
+    // a word lasts until the next one, and the last one about as long as the others did
+    for (let k = 0; k < n; k++) words[k].end = words[k + 1]?.t ?? Math.max(words[k].end + 0.15, words[k].t + Math.min(LAST, n > 1 ? Math.max(0.3, (words[k].t - words[0].t) / (n - 1)) : 0.4));
+    return { ...l, t: words[0].t, end: words[n - 1].end, words };
+  });
+  for (let i = 0; i < out.length; i++) {
+    if (given(i) || keep(i)) continue;
+    const l = lines[i];
+    const ws = l.text.split(/\s+/).filter(Boolean);
+    if (!ws.length) continue;
+    // as far as the nearest lines on either side were moved
+    const moves: number[] = [];
+    for (const d of [-1, 1]) {
+      let k = i + d;
+      while (k >= 0 && k < out.length && Math.abs(k - i) <= 3 && !given(k)) k += d;
+      if (k >= 0 && k < out.length && given(k)) moves.push(out[k].t - lines[k].t);
+    }
+    const by = moves.length === 2 ? (Math.abs(moves[0] - moves[1]) < 0.6 ? (moves[0] + moves[1]) / 2 : 0) : (moves[0] ?? 0);
+    const words = layOut(l, ws).map((w, k) => ({ text: ws[k], t: w.t + by, end: w.end + by }));
+    const before = i ? (out[i - 1].words?.at(-1)?.t ?? out[i - 1].t) + 0.15 : 0;
+    const after = (out[i + 1]?.t ?? Infinity) - 0.15;
+    const [a, b] = [words[0].t, words[words.length - 1].t];
+    // no room where it is: made to fit between them
+    if (after > before && (a < before || b > after)) {
+      const lo = Math.min(Math.max(a, before), Math.max(before, after - (b - a)));
+      const f = b > a ? Math.min(1, (after - lo) / (b - a)) : 1;
+      for (const w of words) [w.t, w.end] = [lo + (w.t - a) * f, lo + (w.end - a) * f];
+    }
+    const last = words[words.length - 1];
+    out[i] = { ...l, t: words[0].t, end: Math.max(last.end, last.t + 0.2), words };
+  }
+  // (a line's end is never past the beginning of the next)
+  return out.map((l, i) => {
+    const next = out[i + 1]?.t ?? Infinity;
+    const last = l.words?.at(-1);
+    if (keep(i) || !last || l.end <= next || next <= last.t + 0.05) return l;
+    return { ...l, end: next, words: [...l.words!.slice(0, -1), { ...last, end: Math.min(last.end, next) }] };
+  });
+}
+
+/**
+ * Words that people timed keep the spacing those gave them. What the letters add is how far they are off in this very
+ * file: a stretch of lines together, and a single line where all of it says so.
+ */
+export function shiftByLetters(lines: LyricLine[], sung: LineTime[], level: number[], keep: (i: number) => boolean = () => false): LyricLine[] {
+  const middle = (a: number[]) => [...a].sort((x, y) => x - y)[a.length >> 1];
+  const offs = lines.map((l, i) => (level[i] === 2 && l.words?.length === sung[i].words?.length ? sung[i].words!.flatMap((w, k) => (w.apart <= 0.15 ? [w.t - l.words![k].t] : [])) : []));
+  return lines.map((l, i) => {
+    if (keep(i)) return l;
+    const near = offs.slice(Math.max(0, i - 4), i + 5).flat();
+    let by = near.length >= 8 ? middle(near) : 0;
+    const own = offs[i];
+    if (own.length >= 3) {
+      const m = middle(own);
+      if (Math.abs(m - by) > 0.2 && own.filter((x) => Math.abs(x - m) <= 0.15).length >= own.length * 0.7) by = m;
+    }
+    if (Math.abs(by) < 0.05) return l;
+    return { ...l, t: l.t + by, end: l.end + by, words: l.words?.map((w) => ({ ...w, t: w.t + by, end: w.end + by })) };
   });
 }
