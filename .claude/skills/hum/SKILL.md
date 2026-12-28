@@ -69,6 +69,7 @@ Hum does the hearing: beat, parts, energy, and the time of every single word, ch
 ## Elsewhere
 
 - `references/world.md`: building shots. Read before the first one.
+- `references/kinds.md`: what can carry the film for this kind of music: fast words, drops, dance, no words, no people. Read before the three ideas.
 - `references/judging.md`: is it good? Read before showing anything.
 - `references/stops.md`: the words, and what is shown at each stop.
 - `references/painted.md`: the older way, flat painted places instead of 3D, with tall and square versions. Only when they ask for something painted, or go on with such a job.
