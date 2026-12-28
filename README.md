@@ -55,7 +55,7 @@ claude
 
 Then type `/hum`, drop your song into the chat, and send it. What happens next:
 
-1. **It listens.** Hum finds the beat, the parts of the song and the time of every word.
+1. **It listens.** Hum finds the beat, the parts of the song and the time of every word, by hearing the sung letters: most words land within a tenth or two of a second. Where it isn't sure, it asks you to listen. (The first time, this downloads two listening models, together about 290 MB. Your song never leaves your computer. Exact word times need words in the Latin alphabet, work best in English, and need a graphics card; elsewhere Hum says that they are rougher.)
 2. **It reads up.** What the song is about, who wrote it and why, with sources.
 3. **Three ideas**, each with a real picture. You pick one.
 4. **It checks itself.** Hum measures every frame for things that look broken: an arm through a blanket, a bent wrist, a cup that floats, somebody who freezes. Then a second Claude, which hasn't seen the scene before, looks over close-ups of every hand and face.

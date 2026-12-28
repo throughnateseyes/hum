@@ -255,7 +255,7 @@ song in a chat (`.claude/skills/hum`, its tool in `tools/draw-song`; see the [fr
   get no lyrics, but you can **paste them** in the chip. Hum then times each line by listening for
   the sung words on this computer (Whisper, about a 95 MB model downloaded once; the audio never
   leaves your machine). A second model (HuBERT, 197 MB, also once) then hears single letters, and each
-  word is put where its letters are sung: on the three songs it was measured on, 88 to 100 words in a
+  word is put where its letters are sung: on the three songs it was measured on, 86 to 100 words in a
   hundred came within 0.2 s. A line whose letters it can't hear is not called sure; you are asked to
   listen to it. This needs a computer whose browser can use the graphics card (WebGPU) and words in the
   Latin alphabet, and was made for English: anywhere else the words are timed by Whisper alone, some of
