@@ -45,7 +45,7 @@ export function stuff(o, g = {}) {
       #include <opaque_fragment>`);
     extra?.(s);
   };
-  m.customProgramCacheKey = () => 'stuff' + (extra ? 'x' : '');
+  m.customProgramCacheKey = () => 'stuff' + (extra ?? '');
   m.userData.made = [scale, bump, vary, stretch, sparkle, glow, String(extra)].join();
   return m;
 }
