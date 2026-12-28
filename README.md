@@ -6,46 +6,41 @@
 
 *Six songs, six worlds: a break-up ballad, rap, bass music, punk, bilingual pop, and a piece with no words at all. The ballad is a whole film; the other five are short tests.*
 
-## Two ways to use it
+Hum is an experiment in how you can carry the feeling of a song into something you can see. It asks two questions: what does this song feel like, and what is that feeling made of?
 
-| | **Hum for Claude** | **Hum Studio** |
-|---|---|---|
-| What it does | Claude researches your song, then invents a small 3D world only for it, with the lyrics as real things in the scene | You make the video yourself, from nearly 100 looks and your own photos and videos |
-| Where | In a chat, with [Claude Code](https://claude.com/claude-code). No app to learn | In your browser, on your own computer |
-| You do | Drop in a song, pick one of three ideas, give notes on a rough version | Pick, drag, cut and change every shot on a timeline |
-| Best for | One-off films, stories, characters | Templates, your own footage, quick clips for socials, fine control |
+To answer them, Hum takes the song apart: the drums, the bass, the melody, the voice, every word and when it is sung. It maps where the song waits, climbs, drops and breathes. Then that becomes a place, a story or a texture that moves because the music does.
 
-They go together: a film Claude made can be dropped into the Studio as a clip.
+There are two ways to use it:
 
-**Which one do I want?**
+- **[Hum for Claude](#hum-for-claude)**: give Claude a song in a chat, and it invents a 3D world for that song and films it. The lyrics are real things in the scene.
+- **[Hum Studio](#hum-studio)**: make the video yourself in your browser, with nearly 100 looks, your own clips and photos, and a timeline.
 
-| I want … | Use | How |
-|---|---|---|
-| a film with its own world, made for this one song: a story with characters, or no people at all | Hum for Claude | `/hum`, drop the MP3, and say anything you already know: "it's a break-up song", "no people", "only the first minute" |
-| to change something in that film | Hum for Claude | Say when, what and what instead: "at 0:14 the waves hit the platform", "the words come late in the chorus" |
-| a video in a minute, from a template | Hum Studio | Drop the song in and press Make |
-| my own clips and photos cut to the music | Hum Studio | Add them on the Video tab |
-| to choose every shot, cut and effect by hand | Hum Studio | The timeline |
-| tall or square versions for socials | Hum Studio | Pick 9:16, 4:5 or 1:1. A film from Claude is made wide, so cropping it can cut off words |
-| Claude's film mixed with my own footage | Both | Make the film with `/hum`, then add it in the Studio as a clip |
+They work together: a film from Claude can go into the Studio as a clip.
 
-**What can I make with it?**
+Want to know what happens underneath? [Every tool, and what it does](#every-tool-and-what-it-does).
 
-| I have … | Hum for Claude can make |
-|---|---|
-| a ballad or a story song | A short film with characters, where the words are part of the scene: signs, letters on a shelf, stars in a cloth |
-| rap, or anything with a lot of words | Words that hand over in one place at the speed they're sung, on something that can change, like shutters or a departure board |
-| dance music, bass or techno | A machine, a creature or a crowd that gains something every few bars, holds back in the build and lets go on the drop |
-| pop with a big hook | A move and a place for the hook that comes back bigger each time, with dancers |
-| an instrumental, ambient or film music | A film with no words: something that grows, travels or gets built, note by note |
-| a song in another language, or in two | Letters from any font, Korean and English side by side for instance |
-| only a minute for a teaser | The first minute, or any part you name |
+---
 
-It's a way of thinking, not a set of templates: two songs of the same kind get two different worlds. Rap, bass, punk, pop and ambient have each been tried on a short test song. Other kinds have written advice, but no test film yet.
+# Hum for Claude
 
-### Hum for Claude
+You bring a song. Claude finds out what it's about, comes up with a world for it, builds that world in 3D and films it. You decide the direction and give notes, in plain words.
 
-You need [Node.js](https://nodejs.org) 22 or newer, Google Chrome, [ffmpeg](https://ffmpeg.org), and Claude Code, signed in.
+No two songs get the same world. There are no templates here.
+
+## What you can make
+
+- **A ballad or story song:** a short film with characters.
+- **Rap, or lots of words:** lyrics that change as fast as they're sung, on shutters, signs or a departure board.
+- **Dance, bass or techno:** a machine, a creature or a crowd that holds back in the build and lets go on the drop.
+- **Pop with a big hook:** a dance and a place that come back bigger every chorus.
+- **No lyrics at all:** something that grows, travels or gets built, note by note.
+- **Another language, or two at once:** letters from any font, like Korean and English side by side.
+
+Ballad, rap, bass, punk, pop and ambient have been tried. Hum has written advice for other kinds of music, but no test film yet.
+
+## Start
+
+You need [Claude Code](https://claude.com/claude-code) (signed in), [Node.js](https://nodejs.org) 22 or newer, Google Chrome and [ffmpeg](https://ffmpeg.org).
 
 ```bash
 git clone https://github.com/throughnateseyes/hum.git
@@ -53,61 +48,64 @@ cd hum/hum && npm install && cd ..
 claude
 ```
 
-Then type `/hum`, drop your song into the chat, and send it. What happens next:
+Type `/hum`, drop your song into the chat and send it. Add anything you already know: "it's a break-up song", "no people", "only the first minute".
 
-1. **It listens.** Hum finds the beat, the parts of the song and the time of every word, by hearing the sung letters: most words land within a tenth or two of a second. Where it isn't sure, it asks you to listen. (The first time, this downloads two listening models, together about 290 MB. Your song never leaves your computer. Exact word times need words in the Latin alphabet, work best in English, and need a graphics card; elsewhere Hum says that they are rougher.)
-2. **It reads up.** What the song is about, who wrote it and why, with sources.
-3. **Three ideas**, each with a real picture. You pick one.
-4. **It checks itself.** Hum measures every frame for things that look broken: an arm through a blanket, a bent wrist, a cup that floats, somebody who freezes. Then a second Claude, which hasn't seen the scene before, looks over close-ups of every hand and face.
-5. **A draft**, with sound: the whole song, or only the first minute if you'd like to see that first. It is smaller and softer than the finished film. You say what should be different, as often as you like. Only the shots that changed are filmed again.
-6. **The finished film**, 2560 × 1440. It is drawn anew at that size, not blown up from the draft, so it is really sharper. This only needs your computer, no more of your Claude usage: expect about 40 minutes for each minute of song on an M4 laptop, plugged in. You can ask for 1080 (faster) or 4K (much slower) instead.
+To use it from any folder, install it as a plugin inside Claude Code, then type `/hum:hum`:
 
-It is a conversation, so you can step in anywhere: ask for another ending, a different coat, a slower camera, or a word a little earlier. Everything about a song stays in its own folder (`videos/<song>`), and `/hum go on with <song>` picks it up in a new chat.
-
-To have the skill in every folder, install it as a plugin: `/plugin install hum --marketplace throughnateseyes/hum`, then use `/hum:hum`.
-
-### Hum Studio
-
-```bash
-cd hum/hum
-npm install
-npm run dev
+```
+/plugin install hum --marketplace throughnateseyes/hum
 ```
 
-Open http://localhost:5173 and drop in a song. More under [Run it](#run-it), or [try it online](https://hum-pi-eight.vercel.app).
+## What happens
 
-Bring music you're allowed to use: making a video doesn't give you the right to publish somebody else's song.
+1. **It listens.** Hum finds the beat, the parts of the song and the time of every word. If it isn't sure about a line, it asks you to listen.
+2. **It reads up.** Claude looks up what the song is about and who wrote it, and keeps its sources.
+3. **You pick an idea.** You get three, each with a real picture.
+4. **It builds, then checks itself.** Hum measures every shot for things that look broken: an arm through a blanket, a bent wrist, a floating cup. Then a second Claude, which hasn't seen the scene, looks at every hand and face up close.
+5. **You watch a draft with sound**, and say what should change.
+6. **It films the finished version** at 2560 × 1440.
 
-## The idea
+## Changing things
 
-**Hum is an experiment in how texture can carry the feeling of a song.**
+Say when, what, and what you'd like instead:
 
-Drop in a track and Hum dissects it. It pulls apart the kick, snare and hats, the bass and the melody, and the voice. It maps how the song is built: where it waits, where it climbs, where it drops and where it breathes. Underneath that it reads the emotion: how much tension is building, when it releases, how warm or cold the song is, and how big each moment feels.
+- "At 0:14 the waves hit the platform."
+- "The words come late in the chorus."
+- "Give her a different coat, and a slower camera at the end."
 
-Then it turns all of that from audio into a space you can see. Concrete facades shift with the rhythm, and brutalist blocks strain into cantilevers through the build before slamming into a new shape on the drop. Fountains wait through the build, then fire all at once. Falling code freezes mid-air, an avenue of gold leaves lifts in a storm, ink prints onto paper, and gardens grow with the song. Each look is a study of one texture and how it might move if it could hear.
+Only the shots that changed are filmed again. Everything about a song stays in one folder on your computer, so you can pick it up in a new chat: type `/hum go on with <song>`.
+
+## Good to know
+
+- **Time.** The finished film takes about 40 minutes for each minute of song on an M4 laptop, plugged in. That part uses your computer, not your Claude usage. 1080 is faster, 4K much slower.
+- **Shape.** Films are wide. Cropping one to tall can cut off words; for tall and square videos, use the Studio.
+- **Word times.** Most words land within a tenth or two of a second. That needs a graphics card and words in the Latin alphabet, and works best in English. Hum tells you when its times are rougher.
+- **First run.** Hum downloads two listening models, about 290 MB together.
+
+---
+
+# Hum Studio
+
+A studio in your browser, running on your own computer. Drop in a song and Hum makes a first video right away. Then change as much or as little as you like.
 
 ![A grid of Hum looks: tumbling cubes, a neon branching organism and its botanical twin, a woodblock willow lake, butterfly wings, halftone flows, a heart of beads, a tower of lit rooms, scattered lyric words, a glass room, jellyfish, a shoal of fish, an orrery above the clouds and a night train](hum/docs/new-looks.jpg)
 
-It's a studio for experimenting rather than a video template. You can make music videos with it, and render what you see, but the real question it asks is: what does this song feel like, and what is that feeling made of?
+Each look is a study of one texture and how it might move if it could hear. Concrete strains through the build and slams into a new shape on the drop. Fountains wait, then fire all at once. Falling code freezes mid-air, and gardens grow with the song.
 
-## What the Studio does
+## What you can do
 
-- **Dissects the song.** Tempo, sections (intro, verse, chorus, build, drop, outro), drops rated by how big they are, drum hits, bass and lead notes, harmony and key changes, vocals, genre, instruments and mood. The **Breakdown** view (`B`) shows all of it on a timeline.
-- **Finds the feeling.** Hum turns that analysis into one emotional state every look shares: how intense the moment is, the tension winding up before a drop, the afterglow when it lands, and how warm it is. It also tracks a shared wind and a time of day that runs from dawn to dusk across the song, so a cut from one look to the next keeps the same weather and light.
-- **Textures that listen.** Nearly 100 hand-built looks: 3D places (concrete, water, gardens, night cities), shader fields, ink and print, paper cut-outs, particles, type and photo treatments. Each one is designed around its quiet parts, its build-up and its drop, not only the beat. Looks come in families of variations, and you can drag any audio layer onto any slider to make it react to that layer too.
-- **Lyrics, found and timed.** Lyrics come from the file's tags or from [LRCLIB](https://lrclib.net), a free lyrics library. You can also search LRCLIB or paste lyrics yourself; Hum then times each line by listening to the song on your computer. The lyric style follows the song's mood: soft fades, blur-ins, words that slam in, or a newspaper-cutout ransom note.
-- **Feels the words.** Hum (with Claude, or a small word list on its own) reads every sung line for its emotion, how much it matters and the word that carries it. In videos made from your footage, that and the sound decide what each part should feel like, where the picture waits for a word, and how a build winds up to its landing. The Breakdown shows it as a curve.
-- **Make a video.** Hum plans a look for every part of the song (with Claude, or offline) and cuts between them on musical phrases. The **Pace** setting makes it cut slower or faster.
-- **Edit it shot by shot.** The timeline shows one block per shot under the song's sections. Click to pick a shot (⌘/Ctrl-click or Shift-click for more), right-click for a menu, split with `C`, combine with `⌘/Ctrl+J`, and zoom in to work closely. The right panel has three tabs: **Video** for the whole video, **Part** for the picked shot (its look, five quick picks on `1`–`5`, hand-drawn, pop-ups, lyrics and fine-tuning) and **Render**. `X` skips the shot playing and `K` likes it, in full screen too.
-- **Nothing to save.** Every change is kept as you make it, `⌘/Ctrl+Z` and `⇧⌘Z` undo and redo all of it, and the song, your clips and your video come back after a reload.
-- **Your own footage.** Drop in video clips and the footage looks cut them on the beat in the song's colours, with graphics in six styles you can pick and shuffle. Where a clip runs slowly Hum draws the moments between its frames, so it glides. **Inside** goes further: Hum reads how deep each clip is, on your computer, and stands the lyrics and shapes in the place itself, so people and cars pass in front of them. Hum also finds the moments inside your clips and lands them on drops, words and beats. **Your footage** (Video tab) says how much of the video is yours: only yours, mostly yours, mixed, or mostly Hum's looks.
-- **Finishes.** A hand-drawn mode, an effect stack (dither, halftone, ASCII, grain…), an Impact knob, pop-up instrument windows, Knockout lyrics (one huge word at a time), and 9:16 / 4:5 / 1:1 frames for reels.
-- **Save it.** Render any stretch to MP4 with sound, at any size, make a clip for socials in one click, or save a still PNG.
-- **An AI director.** Describe a feeling and get a look, or a brand-new GLSL scene written and compiled live.
+- **Get a video from one song.** Hum picks a look for every part of the song and cuts on the musical phrases.
+- **Use your own clips and photos.** Hum finds the moments in your clips and lands them on drops, words and beats. **Inside** stands the lyrics in the footage itself, so people walk in front of them.
+- **Edit every shot.** Pick, split, combine and swap on a timeline. Everything can be undone, and your work is kept as you go.
+- **Style the lyrics.** Hum finds and times them for you, or you paste your own. They can fade, slam in, or fill the frame one word at a time.
+- **See how Hum hears the song.** The **Breakdown** (`B`) shows its sections, drops, drums, harmony, voice and feeling.
+- **Describe a feeling, get a look.** Claude can also write a brand-new scene for you, live.
+- **Add a finish.** Hand-drawn, dither, halftone, ASCII, grain and more.
+- **Export for anywhere.** MP4 with sound, in 9:16, 4:5, 1:1 or 16:9, or a ready clip for socials.
 
-## Run it
+## Start
 
-You need [Node.js](https://nodejs.org) 22 or newer.
+[Try it online](https://hum-pi-eight.vercel.app), or run it yourself. You need [Node.js](https://nodejs.org) 22 or newer.
 
 ```bash
 git clone https://github.com/throughnateseyes/hum.git
@@ -116,38 +114,163 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173 and drop a song onto the page, or pick one of the two built-in demo tracks.
+Open http://localhost:5173 and drop in a song, or pick one of the two demo tracks.
 
-### The AI director (optional)
+## Using Claude in the Studio (optional)
 
-Everything works without AI: the video planner and director have offline fallbacks. To plan videos and write looks with Claude, do one of these:
+The Studio works without AI: planning a video and finding a look both have an offline version. To have Claude do them, use one of these:
 
-- **Claude Code installed and signed in:** in `npm run dev`, Hum uses the `claude` command on your own computer, so there's no key to manage. It only answers requests from that computer.
-- **An Anthropic API key:** copy `hum/.env.example` to `hum/.env.local` and set `ANTHROPIC_API_KEY`. The key stays on the server and is never sent to the browser. `.env*` files are ignored by git.
+- **Claude Code, signed in.** `npm run dev` finds it by itself. No key needed.
+- **An Anthropic API key.** Copy `hum/.env.example` to `hum/.env.local` and set `ANTHROPIC_API_KEY`. The key stays on the server.
 
-More detail is in [hum/docs/DIRECTOR.md](hum/docs/DIRECTOR.md).
+The [full Studio guide](hum/README.md) has every feature, the keyboard shortcuts, and how to add your own looks.
+
+---
+
+# Every tool, and what it does
+
+**Claude does the inventing. Hum does the hearing, the timing, the checking and the filming.** The tools below are how they hand work to each other.
+
+## What Hum hears
+
+This runs on your own computer and doesn't use Claude. Both ways of using Hum build on it.
+
+- **Rhythm:** tempo, beats, bars, and every kick, snare and hat.
+- **Notes:** bass and lead notes, chords, key and key changes.
+- **Shape:** intro, verse, chorus, build, drop and outro, and how big each drop is.
+- **Voice:** when somebody sings, and when each word starts and ends.
+- **Feeling:** energy, tension, release and warmth, from moment to moment.
+
+## Hum for Claude: the tools
+
+Claude works with one command, `draw`, and runs it in the terminal for you. It lives in `.claude/skills/hum/scripts/draw`. Each call does one job and ends by saying what comes next.
+
+**Hear the song**
+
+| Tool | What it does |
+|---|---|
+| `draw start <file>` | Hears the song, finds its lyrics, times every word, and makes a folder for it |
+| `draw words <song>` | Lists every line with its time and how sure Hum is, and takes corrections like `12 late 0.3` |
+| `draw listen <song>` | Opens a sing-along of only the lines Hum isn't sure about |
+| `draw status <song>` | Says where the song stands and what comes next |
+
+**Find the idea**
+
+| Tool | What it does |
+|---|---|
+| `draw ask <song> research` | Writes down what Claude should find out about the song |
+| `draw take <song> research` | Checks what Claude found, and keeps it with its sources |
+
+**Build and film the world**
+
+| Tool | What it does |
+|---|---|
+| `draw world <song>` | Starts the 3D world: the song's times, a plan to fill in, and the file the shots go in |
+| `draw world <song> still` | Takes one picture of every shot, on one sheet |
+| `draw world <song> check` | Measures every shot: are the words readable while they're sung? Does anything go through something, float, jump or freeze? |
+| `draw world <song> look` | Makes close-ups of every hand and face, for a second Claude to review |
+| `draw world <song> rough` | Films the draft with sound, at 1280 × 720 |
+| `draw world <song> full` | Films the finished version at 2560 × 1440, or the `--size` you ask for. Goes on where it stopped |
+| `draw world <song> song` | Brings corrected word times into the world |
+
+`draw help` lists every option. An older way makes flat, painted places instead of 3D, with `ask`, `take`, `pick`, `yes`, `back`, `shot`, `look`, `film`, `save` and `cost`: see [painted.md](.claude/skills/hum/references/painted.md).
+
+**What the worlds are built from**
+
+Claude writes each shot as code, with [three.js](https://threejs.org) and these parts:
+
+| Part | What's in it |
+|---|---|
+| `hum-world` | Materials, shapes, light, cameras, and letters made as real objects |
+| `hum-world/music` | The song as movement: beats, hits, notes, builds, drops, voice |
+| `hum-world/words` | Lyrics at any speed, in any font and alphabet |
+| `hum-world/people` | Characters with a face, working hands and a walk |
+| `hum-world/dancing` | One dancer or two hundred, moving on the count |
+| `hum-world/growing` | Things that sprout, get drawn, wave or pass by |
+| `hum-world/camera` | Cameras that cut, orbit, ride, push and shake |
+
+## Hum Studio: the tools
+
+You press a button and Hum asks Claude one small question at a time. Each question comes with exactly one tool, which is a form for the answer. Hum checks the answer, then carries it out.
+
+**Plan the video**
+
+| Tool | What Claude gives back |
+|---|---|
+| `plan_video` | A look for every part of the song |
+| `edit_plan` | Only the parts that change, when you ask for something like "calmer verses" |
+| `choose_again` | Another choice for the parts you want redone |
+| `write_feeling` | The emotion of every line, how much it matters, and the word that carries it |
+
+**Make a look**
+
+| Tool | What Claude gives back |
+|---|---|
+| `make_preset` | A look from a sentence: scene, effects, colours, and what reacts to which sound |
+| `write_shader` | A brand-new scene, written as GLSL code |
+| `fixed_scene` | The same scene, mended when it doesn't run |
+| `review_scene` | What it sees in pictures of the scene, and a better version if it needs one |
+| `pick_version` | The better of two versions |
+
+**Cut your footage**
+
+| Tool | What Claude gives back |
+|---|---|
+| `write_notes` | What is in each clip and photo |
+| `write_story` | The idea of the video, and what each part of the song should show |
+| `choose_shots` | Which clip goes where, how it's framed, and what it should land on |
+| `check_cut` | The weak shots in the finished cut, each with a replacement |
+
+**Add drawings**
+
+| Tool | What Claude gives back |
+|---|---|
+| `choose_drawings` | What to draw for this song, in one shared style |
+| `draw` | One drawing, stroke by stroke |
+| `judge` | Whether the drawing reads as what it should be |
+| `line_figure` | One moving line figure |
+| `direct_art` | Where the drawings stand in your footage |
+| `check_drawings` | Which of them should change, once they're in place |
+
+**Draw this song** (a whole painted video, only on your own computer)
+
+| Tool | What Claude gives back |
+|---|---|
+| `song_brief` | What the song is about, and what its lines could be in a picture |
+| `pitch` | A style made up for this song, with a key picture |
+| `board` | The story, the places and the cast |
+| `rough_cut` | Every place in simple shapes |
+| `cast_member` | Somebody or something that comes back |
+| `place` | One finished place |
+| `review_place` | What works in a place, and what to change |
+| `mended` | Only the pieces that had to change |
+
+How these fit together, and which model does what: [DIRECTOR.md](hum/docs/DIRECTOR.md) and [PAINTED.md](hum/docs/PAINTED.md).
+
+## If you're an agent reading this
+
+- **Making a film for a song:** follow [SKILL.md](.claude/skills/hum/SKILL.md) from the top. Read [world.md](.claude/skills/hum/references/world.md) before the first shot, and [selfcheck.md](.claude/skills/hum/references/selfcheck.md) before the first `check`.
+- **Somebody wants templates, their own footage or a tall video:** run the Studio with `npm run dev` in `hum/`, and give them the address it prints.
+- **Changing Hum itself:** start with [how it's built](hum/README.md#how-its-built) and [the design decisions](hum/docs/DESIGN.md).
+- **The person brings the song.** Never download one.
+
+---
+
+# About Hum
 
 ## Privacy
 
-- Your audio never leaves your computer. Analysis and lyric timing run in the browser.
-- The last song, your video clips, your photos and the video you made are kept in the browser's own storage on your computer, so a reload brings them back. Loading another song replaces the saved one, and removing a clip forgets it.
-- Lyric lookup sends only the song's title, artist and length to LRCLIB.
-- The AI director sends a text description of the song (its sections, mood and tags, and lyrics when there are any) to Claude, and nothing else.
+- **Your audio never leaves your computer.** Hearing the song and timing the words happen there.
+- **Lyrics lookup** sends the title, artist and length to [LRCLIB](https://lrclib.net), a free lyrics library.
+- **Hum for Claude:** Claude reads the lyrics and what Hum heard, looks the song up on the web, and sees the pictures it makes. It never gets the audio.
+- **The Studio's AI,** if you use it, gets a description of the song and its lyrics. When it cuts your footage, it also gets still pictures of your clips and photos, never a whole clip.
+- **The Studio keeps your work** (the last song, clips, photos and video) in your browser's own storage.
 
-## Hosting it
+Bring music you're allowed to use. Making a video doesn't give you the right to publish somebody else's song.
 
-Hum is a static Vite app plus one serverless function (`hum/api/director.ts`) for the AI director. On Vercel, import the `hum` folder and set `ANTHROPIC_API_KEY`. These settings keep the bill small:
+## Hosting the Studio
 
-- `HUM_ACCESS_CODES` gives each person their own code, like `sam=river-42, jo=blue-moon`. Remove someone's entry to cut them off. (`HUM_ACCESS_CODE` still works as one shared code.)
-- `HUM_DAILY_BUDGET` is the most the AI may spend per day for everyone together, in dollars (default 5). `HUM_CODE_DAILY_BUDGET` is the most per code per day (default 1). Spending is counted from what each Claude call actually used.
-- `HUM_RATE_LIMIT` caps requests per visitor per hour (default 20).
-- Add Upstash Redis (free tier, through Vercel's Marketplace) so these counts are shared by every server instance. Without it, each instance counts on its own and the limits are only approximate.
-
-A Make a video costs about $0.04 on the default model. When a limit is hit, the offline director takes over, so the site keeps working. Also set a monthly spend limit on the API key in the Anthropic Console as a hard backstop.
-
-Without a key, the hosted site still works with the offline director.
-
-Visitors without a code can use everything except the AI. When they press an AI action (Make a video, describe a feeling, a new scene), Hum asks for a code and then carries on with that action. The same box links to this repo and explains how to run Hum on their own computer with their own Claude sign-in. If the site has no key at all, the box just says AI is off here. The server is the real check: codes and limits are enforced in `hum/server/`, never in the browser. The welcome screen asks for the code too, under the demos. A saved code can be changed or forgotten under Video → More.
+It's a static Vite app with one serverless function. On Vercel, import the `hum` folder and set `ANTHROPIC_API_KEY`; without a key it still works with the offline director. Access codes, daily budgets and what each action costs are in the [deploying guide](hum/README.md#deploying-eg-on-your-site).
 
 ## How I built it
 
@@ -175,11 +298,6 @@ A few things kept that loop honest:
 
 The decisions behind the design, and why, are in [hum/docs/DESIGN.md](hum/docs/DESIGN.md).
 
-## The full guide
-
-[hum/README.md](hum/README.md) explains every feature, the keyboard shortcuts, how the app is built, and how to add your own scenes, effects and looks.
-
 ## License
 
-[MIT](LICENSE): use it, change it, share it. Code and models Hum borrows keep their own licenses, listed in
-[hum/THIRD_PARTY.md](hum/THIRD_PARTY.md). The license covers Hum, not the songs, photos and videos you put into it.
+[MIT](LICENSE): use it, change it, share it. Code and models Hum borrows keep their own licenses, listed in [hum/THIRD_PARTY.md](hum/THIRD_PARTY.md). The license covers Hum, not the songs, photos and videos you put into it.
