@@ -24,7 +24,16 @@ Lay the small film out as stills and read them in order:
 ffmpeg -v error -y -i "<film>.mp4" -vf "fps=1/3,scale=320:-1,tile=6x6" "<job>/pictures/strip-%d.jpg"
 ```
 
-What is the story? Who wants what, what has changed at the end? If you can't tell, neither can anybody. The chorus should be the biggest picture, the quiet part the emptiest, and the last picture should answer the first.
+What is the story? Who wants what, what has changed at the end? If you can't tell, neither can anybody. (Not every film has a story: see below.) The chorus should be the biggest picture, the quiet part the emptiest, and the last picture should answer the first.
+
+## A film without a story: fast, danced or wordless
+
+- Say what it *does* in one sentence: "a house whose shutters say the verse", "something wakes on the drop". No sentence, no film.
+- Take the beat away in your mind. Is something still going somewhere, or does it only throb?
+- Lay sheets in small steps over the busiest second and over the drop. Can each group be read before it goes? Is the picture after the drop really another one?
+- The hook, each time side by side: what is new?
+- Dancers: feet on the ground, weight on one leg, nobody the twin of the next, and hands that don't go through anything.
+- Beside your last film: another material, light, size and way of moving? If both would fit one poster, begin again.
 
 ## The picture itself
 

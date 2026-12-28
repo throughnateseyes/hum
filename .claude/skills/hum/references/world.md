@@ -83,6 +83,7 @@ C.moves.push((t) => her.pose({ hip: [0, -0.04, 0], lean: 0.05, head: [0.1, -0.3,
 - **Backs of sets.** Look past the edges at both ends of the camera move for black holes, cut-off walls, things sticking through.
 - **Words that come late.** A letter that pops, falls or turns in needs time before it can be read: begin about 0.2 s before the word is sung, so that it stands there on the word. Starting on the word looks half a second late.
 - **Hands that bend like rubber.** Reaching up, into a cupboard, to the mouth: move the thing or the person until the elbow is bent and the wrist nearly straight. Then look at that second in small steps.
+- **Hands through blankets, arms through shelves.** An arm comes over the edge of a thing or lies on it, never out of its middle. `check` finds it; name the things (`.name = 'the quilt'`) so that it can say what. Say what is meant with `fine(who, what, why)`.
 - **Somebody who does a thing and then stands still.** Before it, a reason (a look); after it, the body goes on. Nobody is ever quite motionless.
 - **Background people as cones and boxes.** They are people too: a few with something to carry or do, instead of a crowd.
 - **The ends of moving parts.** Waves, wheels and belts run behind something solid at both ends, and never into what somebody stands on.
@@ -91,5 +92,5 @@ C.moves.push((t) => her.pose({ hip: [0, -0.04, 0], lean: 0.05, head: [0.1, -0.3,
 
 ## The commands
 
-`draw world "<song>" …`: `still` (a picture of every shot), `still --shot a,b` (three of each), `still --at 12.5,13,14` (a sheet of these moments), `still --at 12.5 --big`, `check` (words, and every frame moved into place without drawing it), `rough`, `rough --from 40 --to 60`, `full`. Pictures land in `world/stills/`, films in `films/`. A shot is filmed again when what it builds has changed; `--shot a` forces it. If a change to *movement* wasn't noticed, that is the way.
+`draw world "<song>" …`: `still` (a picture of every shot), `still --shot a,b` (three of each), `still --at 12.5,13,14` (a sheet of these moments), `still --at 12.5 --big`, `check` (words, every frame moved into place without drawing it, and whether anything goes through anything: `selfcheck.md`), `look` (sheets of every hand and face from near, for a reviewer), `rough`, `rough --from 40 --to 60`, `full`. Pictures land in `world/stills/`, films in `films/`. A shot is filmed again when what it builds has changed; `--shot a` forces it. If a change to *movement* wasn't noticed, that is the way.
 On an M4 laptop a two-minute song takes about 20 minutes rough, and about an hour at full quality.

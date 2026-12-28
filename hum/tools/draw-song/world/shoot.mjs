@@ -1,6 +1,6 @@
 /** One lane: pictures of the film, in a Chrome of its own. Started by ../lib/world.mjs with {dir, …} as JSON. */
 import { createServer } from 'node:http';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { rolldown } from 'rolldown';
@@ -9,14 +9,19 @@ import { CACHE, PROJECT } from '../lib/server.mjs';
 
 const HERE = fileURLToPath(new URL('.', import.meta.url));
 
+/** every folder in parts/ is there as hum-world/<its name> */
+const PARTS = Object.fromEntries(readdirSync(join(HERE, 'parts')).filter((d) => existsSync(join(HERE, 'parts', d, 'index.js'))).map((d) => [`hum-world/${d}`, join(HERE, 'parts', d, 'index.js')]));
+
 /** the song's own shots and the toolkit, as one script */
 export async function bundle(dir) {
   const b = await rolldown({
     input: join(HERE, 'main.js'),
     resolve: {
       modules: [join(PROJECT, 'node_modules')],
-      alias: { 'the-film': join(dir, 'shots.js'), 'the-song': join(dir, 'song.js'), 'hum-world/people': join(HERE, 'parts/people/index.js'), 'hum-world/felt-village': join(HERE, 'parts/felt-village/index.js'), 'hum-world': join(HERE, 'index.js') },
+      alias: { 'the-film': join(dir, 'shots.js'), 'the-song': join(dir, 'song.js'), ...PARTS, 'hum-world': join(HERE, 'index.js') },
     },
+    // (a font file can be imported: hum-world/words)
+    moduleTypes: { '.woff2': 'dataurl', '.woff': 'dataurl', '.ttf': 'dataurl', '.otf': 'dataurl' },
     logLevel: 'silent',
   });
   const { output } = await b.generate({ format: 'esm' });

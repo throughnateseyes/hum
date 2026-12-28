@@ -106,6 +106,14 @@ async function words() {
   };
 }
 
+/** what a world can be moved by: the exact tempo, every hit and note, how loud, the drops. Times in seconds, the rest 0 … 99 */
+function musicOf(a) {
+  const c = (l) => l.map((t) => +t.toFixed(3)), n = (l) => (l ?? []).map((q) => [+q.t.toFixed(3), +q.end.toFixed(3), q.midi, Math.round(q.v * 99)]), step = 0.2;
+  const thin = (l) => Array.from({ length: Math.ceil(a.duration / step) + 1 }, (_, i) => { const f = Math.max(1, (step / a.duration) * l.length), m = (i * step * l.length) / a.duration; let s = 0, k = 0; for (let j = Math.max(0, Math.round(m - f / 2)); j <= Math.min(l.length - 1, Math.round(m + f / 2)); j++) { s += l[j]; k++; } return k ? Math.round((s / k) * 99) : 0; });
+  const L = a.layers;
+  return { bpm: a.bpm, step, energy: thin(a.energyCurve), low: thin(a.lowCurve), mid: thin(a.midCurve), high: thin(a.highCurve), kick: c(L?.kick ?? []), snare: c(L?.snare ?? []), hat: c(L?.hat ?? []), bass: n(L?.bass), lead: n(L?.lead), drops: (a.dropInfo ?? a.drops.map((t) => ({ t, strength: 1 }))).map((d) => [+d.t.toFixed(3), +d.strength.toFixed(2)]), chords: (a.harmony?.chords ?? []).map((q) => [+q.t.toFixed(3), q.name]), kind: a.character?.genre ?? '', mood: a.character?.mood ?? '' };
+}
+
 /** everything that is to be kept of it. `hum`: where the project file goes */
 export async function readBack({ hum: to, still }) {
   // (Hum puts small changes away a moment after they were made)
@@ -136,6 +144,7 @@ export async function readBack({ hum: to, still }) {
   }
   await put(to, await zip(files));
   out.song = { name: s.track.name, title: s.songName?.title ?? '', artist: s.songName?.artist ?? '', duration: a.duration, bpm: Math.round(a.bpm), sections: a.sections.map((x) => ({ start: x.start, end: x.end, energy: x.energy, label: x.label ?? '' })) };
+  out.music = musicOf(a);
   return out;
 }
 /** where a still may go is only known once it is known which there are */

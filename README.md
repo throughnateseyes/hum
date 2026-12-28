@@ -2,7 +2,9 @@
 
 **Drop in a song. Hum hears what it's made of, finds the feeling in it, and turns it into a video.**
 
-![Two pictures from a film Claude made with Hum: a felt village on a snowy night, with somebody walking home with their dog](hum/docs/world.jpg)
+![Six worlds Claude made with Hum: a painted sky with a sun hauled up by hand, an apartment block that spells out a rap, glowing jellyfish around a small submarine, a heap of office chairs under pink letters, swimmers in a ring seen from above, and a heron built of driftwood](hum/docs/worlds.jpg)
+
+*Six songs, six worlds: a break-up ballad, rap, bass music, punk, bilingual pop, and a piece with no words at all. The ballad is a whole film; the other five are short tests.*
 
 ## Two ways to use it
 
@@ -19,13 +21,27 @@ They go together: a film Claude made can be dropped into the Studio as a clip.
 
 | I want … | Use | How |
 |---|---|---|
-| a film with its own story and characters, made for this one song | Hum for Claude | `/hum`, drop the MP3, and say anything you already know: "it's a break-up song", "no people", "only the first minute" |
+| a film with its own world, made for this one song: a story with characters, or no people at all | Hum for Claude | `/hum`, drop the MP3, and say anything you already know: "it's a break-up song", "no people", "only the first minute" |
 | to change something in that film | Hum for Claude | Say when, what and what instead: "at 0:14 the waves hit the platform", "the words come late in the chorus" |
 | a video in a minute, from a template | Hum Studio | Drop the song in and press Make |
 | my own clips and photos cut to the music | Hum Studio | Add them on the Video tab |
 | to choose every shot, cut and effect by hand | Hum Studio | The timeline |
 | tall or square versions for socials | Hum Studio | Pick 9:16, 4:5 or 1:1. A film from Claude is made wide, so cropping it can cut off words |
 | Claude's film mixed with my own footage | Both | Make the film with `/hum`, then add it in the Studio as a clip |
+
+**What can I make with it?**
+
+| I have … | Hum for Claude can make |
+|---|---|
+| a ballad or a story song | A short film with characters, where the words are part of the scene: signs, letters on a shelf, stars in a cloth |
+| rap, or anything with a lot of words | Words that hand over in one place at the speed they're sung, on something that can change, like shutters or a departure board |
+| dance music, bass or techno | A machine, a creature or a crowd that gains something every few bars, holds back in the build and lets go on the drop |
+| pop with a big hook | A move and a place for the hook that comes back bigger each time, with dancers |
+| an instrumental, ambient or film music | A film with no words: something that grows, travels or gets built, note by note |
+| a song in another language, or in two | Letters from any font, Korean and English side by side for instance |
+| only a minute for a teaser | The first minute, or any part you name |
+
+It's a way of thinking, not a set of templates: two songs of the same kind get two different worlds. Rap, bass, punk, pop and ambient have each been tried on a short test song. Other kinds have written advice, but no test film yet.
 
 ### Hum for Claude
 
@@ -42,8 +58,9 @@ Then type `/hum`, drop your song into the chat, and send it. What happens next:
 1. **It listens.** Hum finds the beat, the parts of the song and the time of every word.
 2. **It reads up.** What the song is about, who wrote it and why, with sources.
 3. **Three ideas**, each with a real picture. You pick one.
-4. **A rough version**, with sound: the whole song, or only the first minute if you'd like to see that first. You say what should be different, as often as you like. Only the shots that changed are filmed again.
-5. **The finished film**, 1920 × 1080. This part only needs your computer, no more of your Claude usage: about an hour for a two-minute song on an M4 laptop.
+4. **It checks itself.** Hum measures every frame for things that look broken: an arm through a blanket, a bent wrist, a cup that floats, somebody who freezes. Then a second Claude, which hasn't seen the scene before, looks over close-ups of every hand and face.
+5. **A draft**, with sound: the whole song, or only the first minute if you'd like to see that first. It is smaller and softer than the finished film. You say what should be different, as often as you like. Only the shots that changed are filmed again.
+6. **The finished film**, 2560 × 1440. It is drawn anew at that size, not blown up from the draft, so it is really sharper. This only needs your computer, no more of your Claude usage: expect about 40 minutes for each minute of song on an M4 laptop, plugged in. You can ask for 1080 (faster) or 4K (much slower) instead.
 
 It is a conversation, so you can step in anywhere: ask for another ending, a different coat, a slower camera, or a word a little earlier. Everything about a song stays in its own folder (`videos/<song>`), and `/hum go on with <song>` picks it up in a new chat.
 
