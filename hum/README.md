@@ -254,7 +254,12 @@ song in a chat (`.claude/skills/hum`, its tool in `tools/draw-song`; see the [fr
   to fit each part's look to the words. Songs that aren't on LRCLIB (unreleased ones, for example)
   get no lyrics, but you can **paste them** in the chip. Hum then times each line by listening for
   the sung words on this computer (Whisper, about a 95 MB model downloaded once; the audio never
-  leaves your machine). If a line is off, **Fix timing** lets you tap along as each line starts, and
+  leaves your machine). A second model (HuBERT, 197 MB, also once) then hears single letters, and each
+  word is put where its letters are sung: on the three songs it was measured on, 88 to 100 words in a
+  hundred came within 0.2 s. A line whose letters it can't hear is not called sure; you are asked to
+  listen to it. This needs a computer whose browser can use the graphics card (WebGPU) and words in the
+  Latin alphabet, and was made for English: anywhere else the words are timed by Whisper alone, some of
+  them half a second off or more, and Hum says so. If a line is off, **Fix timing** lets you tap along as each line starts, and
   **Shift all lines** moves them all earlier or later. Pasted or fixed lyrics are remembered for that
   song.
   **Synced on their own:** on a computer, once a song's lyrics are found (and the song has been

@@ -16,7 +16,9 @@ Show files with the chat's file tool (`SendUserFile`, `display: "render"`). Is t
 
 `late` = the word lights up after it is sung.
 
-Tell the user this once: where words come timed only line by line, one wrong line can slip through the check. Watching the rough cut with sound is what catches it.
+A locked line's words are put where their letters are heard in the song, mostly within 0.2 s; a line whose letters aren't heard is never locked by itself. Voices singing over each other, long held or shouted words are the hard places. Tell the user once that watching the rough cut with sound catches what is left.
+
+If `start` or `status` adds that the times are rough, pass that on in one sentence (other alphabets than the Latin one, or no graphics card: some words are half a second off or more). If it says the words were timed before Hum could hear letters, run `draw words "<song>" check`; it doesn't touch what a person has set. With a drawing begun: `draw world "<song>" song` afterwards.
 
 ## Three ideas
 
