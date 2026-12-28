@@ -33,7 +33,7 @@ export function outline(ch, f) {
     for (let k = 0; k < 4; k++) { const n = (k + 1) % 4; if (on[k] !== on[n]) (on[k] ? out : into).push(cross(...c[k], ...c[n])); }
     into.forEach((a, k) => next.set(out[(k + (into.length > 1 ? 1 : 0)) % out.length], a));
   }
-  const loops = []; while (next.size) { const l = []; let k = next.keys().next().value; while (next.has(k)) { l.push(pt.get(k)); const q = next.get(k); next.delete(k); k = q; } if (l.length > 8) loops.push(thin(l, 0.0011)); }
+  const loops = []; while (next.size) { const l = []; let k = next.keys().next().value; while (next.has(k)) { l.push(pt.get(k)); const q = next.get(k); next.delete(k); k = q; } if (l.length > 8) loops.push(corners(thin(l, 0.0011))); }
   kept.set(key, loops); return loops;
 }
 /** fewer points for the same line */
@@ -42,14 +42,31 @@ function thin(l, e) {
   const go = (a, b) => { const A = l[a], B = l[b % l.length], dx = B[0] - A[0], dy = B[1] - A[1], L = Math.hypot(dx, dy) || 1e-9; let m = 0, k = -1; for (let i = a + 1; i < b; i++) { const d = Math.abs((l[i][0] - A[0]) * dy - (l[i][1] - A[1]) * dx) / L; if (d > m) { m = d; k = i; } } if (m > e || b - a > 14) { if (k < 0) k = (a + b) >> 1; keep[k] = 1; go(a, k); go(k, b); } };
   go(0, far); go(far, l.length); return l.filter((_, i) => keep[i]);
 }
+/** a corner that the grid of dots has cut off is made a corner again: a run of tiny steps between two straight lines goes, for the point where the lines meet */
+function corners(l) {
+  const n = l.length, d = (i) => Math.hypot(l[(i + 1) % n][0] - l[i % n][0], l[(i + 1) % n][1] - l[i % n][1]), out = []; let s = 0; while (s < n && d(s) < 0.025) s++; if (s === n) return l;
+  for (let i = s; i < s + n; i++) {
+    let j = i + 1; while (j < s + n && d(j) < 0.012) j++; if (j === i + 1 || d(j) < 0.025 || d(i) < 0.025) { out.push(l[(i + 1) % n]); continue; }
+    const a = l[i % n], b = l[(i + 1) % n], c = l[j % n], e = l[(j + 1) % n], ux = b[0] - a[0], uy = b[1] - a[1], vx = e[0] - c[0], vy = e[1] - c[1], X = ux * vy - uy * vx, k = ((c[0] - b[0]) * vy - (c[1] - b[1]) * vx) / X, p = [b[0] + ux * k, b[1] + uy * k];
+    if (Math.abs(X) > 0.3 * Math.hypot(ux, uy) * Math.hypot(vx, vy) && Math.hypot(p[0] - b[0], p[1] - b[1]) < 0.015) { out.push(p); i = j - 1; } else out.push(b);
+  }
+  return out;
+}
 const area = (l) => l.reduce((s, p, i) => { const q = l[(i + 1) % l.length]; return s + p[0] * q[1] - q[0] * p[1]; }, 0) / 2;
 const inside = (p, l) => { let c = false; for (let i = 0, j = l.length - 1; i < l.length; j = i++) if (l[i][1] > p[1] !== l[j][1] > p[1] && p[0] < ((l[j][0] - l[i][0]) * (p[1] - l[i][1])) / (l[j][1] - l[i][1]) + l[i][0]) c = !c; return c; };
+/** is the face of this slab the letter, with nothing beside it? */
+function whole(g, loops) {
+  const p = g.attributes.position; g.computeBoundingBox(); const top = g.boundingBox.max.z - 1e-6, on = (x, y) => loops.reduce((c, a) => c !== inside([x, y], a.l), false);
+  for (let i = 0; i < p.count; i += 3) { if (p.getZ(i) < top || p.getZ(i + 1) < top || p.getZ(i + 2) < top) continue; for (let a = 1; a < 6; a++) for (let b = 1; b < 6 - a; b++) { const c = 6 - a - b, m = (f) => (a * p[f](i) + b * p[f](i + 1) + c * p[f](i + 2)) / 6; if (!on(m('getX'), m('getY'))) return false; } } return true;
+}
 /** a slab of the letter's shape, its edges a little rounded. All in font sizes; its middle is z 0 */
 function slab(ch, f, deep, edge) {
   const key = `s|${ch}|${spec(f, 1)}|${deep}|${edge}`; if (kept.has(key)) return kept.get(key);
   const loops = outline(ch, f).map((l) => ({ l, n: 0 })); for (const a of loops) a.n = loops.filter((b) => b !== a && inside(a.l[0], b.l)).length;
   const shapes = loops.filter((a) => a.n % 2 === 0).map((a) => { const s = new T.Shape((area(a.l) > 0 ? a.l : a.l.toReversed()).map((p) => new T.Vector2(...p))); s.holes = loops.filter((b) => b.n === a.n + 1 && inside(b.l[0], a.l)).map((b) => new T.Path((area(b.l) < 0 ? b.l : b.l.toReversed()).map((p) => new T.Vector2(...p)))); return s; });
-  const g = shapes.length ? toCreasedNormals(new T.ExtrudeGeometry(shapes, { depth: Math.max(0.002, deep - 2 * edge), bevelEnabled: edge > 0, bevelThickness: edge, bevelSize: edge, bevelOffset: -edge, bevelSegments: 3, curveSegments: 1 }).translate(0, 0, edge - deep / 2), 0.62) : new T.BufferGeometry();
+  const cutAt = (e) => new T.ExtrudeGeometry(shapes, { depth: Math.max(0.002, deep - 2 * e), bevelEnabled: e > 0, bevelThickness: e, bevelSize: e, bevelOffset: -e, bevelSegments: 3, curveSegments: 1 }).translate(0, 0, e - deep / 2);
+  // (an edge rounder than a letter's smallest part spoils its face: then it is made less round)
+  let g = new T.BufferGeometry(); if (shapes.length) { let e = edge; for (g = cutAt(e); e > 0 && !whole(g, loops); g = cutAt(e)) e = e > 0.003 ? e / 2 : 0; g = toCreasedNormals(g, 0.62); }
   kept.set(key, g); return g;
 }
 /** the letter blown up: as thick as each stroke is wide, times `puff` */
@@ -90,7 +107,8 @@ export function solid(R, { em, x = 0, y = 0, z = 0, font = 'Futura', weight = 70
 export const wide = (text, { font = 'Futura', weight = 700, style = '', caps = false, tight = 0 } = {}) => { pen.font = spec({ font, weight, style }, 1000); const xh = pen.measureText('x').actualBoundingBoxAscent; return pen.measureText(caps ? text.toUpperCase() : text).width / xh + tight * Math.max(0, text.length - 1); };
 
 // ---------- groups
-const part = (g, a, b) => ({ ...g, first: g.first + a, text: g.text.split(' ').slice(a, b).join(' '), at: g.at.slice(a, b), end: g.end.slice(a, b) });
+/** some words of a row or group as one of its own (a group broken by hand; give it from and to) */
+export const part = (g, a, b) => ({ ...g, first: g.first + a, text: g.text.split(' ').slice(a, b).join(' '), at: g.at.slice(a, b), end: g.end.slice(a, b) });
 /**
  * Fast lines in groups of a few words. Each group is a row (for `cut`, `solid`, `written`, `block`) with from and to: when
  * it is there to be read. It is broken where the voice pauses, stands at least `least` seconds, and goes when the next one
@@ -101,7 +119,7 @@ export function phrases(lines, { most = 4, chars = 18, least = 0.65, early = 0.1
   for (const line of [lines].flat()) {
     const w = LINES[line]; if (!w) throw new Error(`There is no line ${line}.`); C?.lines.add(Number(line));
     // of all ways to break it, the one with the best places: at pauses, evenly long, none too short to be read
-    const best = [{ c: 0, a: -1 }]; for (let b = 1; b <= w.length; b++) { best[b] = { c: Infinity }; for (let a = Math.max(0, b - most - 2); a < b; a++) { const n = b - a, len = w.slice(a, b).reduce((s, q) => s + q[0].length + 1, -1), dur = (w[b]?.[1] ?? w[b - 1][2] + stay) - w[a][1], rest = b < w.length ? w[b][1] - w[b - 1][2] : 1; const c = best[a].c + 1 + (n > most ? (n - most) * 4 : 0) + Math.max(0, len - chars) * 0.8 + Math.max(0, least - dur) * 14 + (rest > 0.12 ? 0 : 0.7) + (w[b - 1][0].length < 3 && b < w.length ? 0.9 : 0) + Math.abs(n - most * 0.8) * 0.15; if (c < best[b].c) best[b] = { c, a }; } }
+    const best = [{ c: 0, a: -1 }]; for (let b = 1; b <= w.length; b++) { best[b] = { c: Infinity }; for (let a = Math.max(0, b - most - 2); a < b; a++) { const n = b - a, len = w.slice(a, b).reduce((s, q) => s + q[0].length + 1, -1), dur = (w[b]?.[1] ?? w[b - 1][2] + stay) - w[a][1], rest = b < w.length ? w[b][1] - w[b - 1][2] : 1; const c = best[a].c + 1 + (n > most ? (n - most) * 4 : 0) + Math.max(0, len - chars) * 2.5 + Math.max(0, least - dur) * 14 + (rest > 0.12 ? 0 : 0.7) + (w[b - 1][0].length < 3 && b < w.length ? 0.9 : 0) + Math.abs(n - most * 0.8) * 0.15; if (c < best[b].c) best[b] = { c, a }; } }
     const cut = []; for (let b = w.length; b > 0; b = best[b].a) cut.unshift([best[b].a, b]);
     for (const [a, b] of cut) { const q = w.slice(a, b), len = q.map((o) => o[2] - o[1] + o[0].length * 0.03); out.push({ line: Number(line), first: a, text: q.map((o) => o[0]).join(' '), at: q.map((o) => o[1]), end: q.map((o) => o[2]), loud: len.indexOf(Math.max(...len)) }); }
   }
@@ -123,7 +141,7 @@ const ease = (x) => { const k = Math.min(1, Math.max(0, x)); return k * k * (3 -
  * 'cut' it is simply there; or (hold, a, b, group, i) => … with a, b: how far it has come and gone, 0 … 1. `far`: how far it moves
  */
 export function handover(groups, build, { way = 'push', go = 0.15, far = 0.8 } = {}) {
-  const F = { push: (h, a, b, p) => { h.position.y = p.y + far * (b - (1 - a)); h.scale.y = Math.max(0.02, Math.min(a, 1 - b)); }, turn: (h, a, b, p) => { const r = (1 - a - b) * Math.PI / 2; h.rotation.x = r; h.position.set(p.x, p.y - Math.sin(r) * far, p.z - (1 - Math.cos(r)) * far); }, slam: (h, a) => { h.scale.setScalar(1 + (1 - a) * 0.7); h.position.z = (1 - a) * far; }, cut: () => {} };
+  const F = { push: (h, a, b, p) => { h.position.y = p.y + far * (b - (1 - a)); h.scale.y = Math.max(0.02, Math.min(a, 1 - b)); }, turn: (h, a, b, p) => { const r = (1 - a - b) * Math.PI / 2; h.rotation.x = r; h.position.set(p.x, p.y - Math.sin(r) * far, p.z - (1 - Math.cos(r)) * far); }, slam: (h, a, b, p) => { h.scale.setScalar(1 + (1 - a) * 0.7); h.position.z = p.z + (1 - a) * far; }, cut: () => {} };
   return groups.map((g, i) => {
     const W = build(g, i), H = W.hold, p = H.position.clone(), old = groups[i - 1] && Math.abs(groups[i - 1].to - g.from) < 0.01, more = groups[i + 1] && Math.abs(groups[i + 1].from - g.to) < 0.01, move = typeof way === 'function' ? way : F[way];
     C.moves.push((t) => { const a = ease((t - g.from) / go), b = more ? ease((t - g.to) / go) : t < g.to ? 0 : 1; H.visible = t >= g.from && b < 1 && !(way === 'slam' && t >= g.to); if (H.visible) move(H, a, b, p, g, i); }); return Object.assign(W, { group: g, old });
