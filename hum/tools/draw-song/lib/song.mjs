@@ -14,7 +14,10 @@ export function tellWords(job, every = false) {
   const lines = job.read('words/lines.json');
   const n = w.ask.length + w.gaps.length;
   said(`Words: ${plural(w.count, 'line')}${w.phase === 'ready' ? `, checked and locked (${w.by === 'person' ? 'by an ear' : 'by listening'})` : n ? `, ${n} to be heard by somebody` : `, not settled yet${w.say ? ` (${w.say})` : ''}`}. Their text: ${job.at('words/lines.txt')}`);
-  if (w.roughly) said(`  ${w.roughly.say}${w.roughly.before ? `  words ${called(job)} check` : ''}`);
+  // (a job from before Hum could hear letters doesn't say anything about it)
+  const old = w.roughly === undefined && w.by === 'auto' && job.has('words', 'kept.json') && Object.values(job.read('words/kept.json')).some((k) => k.made && !k.check?.timing);
+  const roughly = old ? { say: 'These words were timed before Hum could hear single letters, so some can be half a second off or more. To have them timed exactly:', before: true } : w.roughly;
+  if (roughly) said(`  ${roughly.say}${roughly.before ? `  words ${called(job)} check` : ''}`);
   if (w.verdict === 'wrong') said('  WRONG WORDS, Hum thinks: they are for another song or another version. Give others:  words JOB --text <file>');
   const show = every ? lines : lines.filter((l) => l.ask);
   if (show.length) said(`  line  time    sure\n${show.map(row).join('\n')}`);

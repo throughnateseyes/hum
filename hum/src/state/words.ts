@@ -113,7 +113,7 @@ export function timedRoughly(): { say: string; before: boolean } | null {
   const l = useStudio.getState().lyrics;
   const { check, by } = useWords.getState();
   if (!l?.lines.length || !check || by === 'person' || !madeByHum(l, lengthNow())) return null;
-  if (!check.timing) return { say: 'These words were timed before Hum could hear single letters, so some can be half a second off or more. Check them again to have them timed exactly.', before: true };
+  if (!check.timing) return { say: 'These words were timed before Hum could hear single letters, so some can be half a second off or more. To have them timed exactly, check them again.', before: true };
   return check.timing === 'letters' ? null : { say: ROUGHLY[check.timing], before: false };
 }
 
